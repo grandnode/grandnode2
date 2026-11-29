@@ -16,6 +16,7 @@ public class GoogleAnalyticsScriptValueTests
     public void FixIllegalJavaScriptChars_StaysOneStringWithTheSameValue(string value)
     {
         var encoded = WidgetsGoogleAnalyticsViewComponent.FixIllegalJavaScriptChars(value);
+        Assert.IsNotNull(encoded);
 
         //nothing that could end the quoted string or the script block is left as it was
         Assert.AreEqual(-1, encoded.IndexOfAny(['\'', '"', '<', '>', '\n']), encoded);
