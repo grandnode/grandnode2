@@ -32,7 +32,6 @@ public class ProductControllerReservationDatesTests
 
     private readonly Mock<IAclService> _aclServiceMock = new();
     private readonly CatalogSettings _catalogSettings = new() { AllowViewUnpublishedProductPage = false };
-    private readonly IList<ShoppingCartItem> _cart = new List<ShoppingCartItem>();
     private readonly ProductController _controller;
     private readonly Customer _customer = new() { Id = "c1" };
     private readonly Mock<IPermissionService> _permissionServiceMock = new();
@@ -54,12 +53,10 @@ public class ProductControllerReservationDatesTests
         productServiceMock.Setup(x => x.GetProductById("p1", false)).ReturnsAsync(_product);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(true);
-        var shoppingCartServiceMock = new Mock<IShoppingCartService>();
-        shoppingCartServiceMock.Setup(x => x.GetShoppingCart(_customer, "s1"))
-            .ReturnsAsync(() => _cart);
         _reservationServiceMock
             .Setup(x => x.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(),
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(),
+                It.IsAny<bool>()))
             .ReturnsAsync(new PagedList<ProductReservation>());
 
         _controller = new ProductController(
@@ -67,7 +64,6 @@ public class ProductControllerReservationDatesTests
             contextAccessorMock.Object,
             new Mock<IRequestTranslationService>().Object,
             new Mock<IRecentlyViewedProductsService>().Object,
-            shoppingCartServiceMock.Object,
             _aclServiceMock.Object,
             _permissionServiceMock.Object,
             new Mock<IMediator>().Object,
@@ -85,7 +81,7 @@ public class ProductControllerReservationDatesTests
     {
         _reservationServiceMock
             .Setup(x => x.GetProductReservationsByProductId("p1", true, MonthStart, MonthStart.AddMonths(1), 0,
-                int.MaxValue, parameter))
+                int.MaxValue, parameter, true))
             .ReturnsAsync(new PagedList<ProductReservation>(slots, 0, int.MaxValue));
     }
 
@@ -101,8 +97,8 @@ public class ProductControllerReservationDatesTests
     private void AssertNoSlotQueried()
     {
         _reservationServiceMock.Verify(x => x.GetProductReservationsByProductId(It.IsAny<string>(),
-            It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()),
-            Times.Never);
+            It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(),
+            It.IsAny<bool>()), Times.Never);
     }
 
     [TestMethod]
@@ -214,20 +210,18 @@ public class ProductControllerReservationDatesTests
         await GetDates(month: now.Month, year: now.Year);
 
         _reservationServiceMock.Verify(x => x.GetProductReservationsByProductId("p1", true,
-            It.Is<DateTime?>(from => from >= now && from <= DateTime.UtcNow), nextMonth, 0, int.MaxValue, null),
+            It.Is<DateTime?>(from => from >= now && from <= DateTime.UtcNow), nextMonth, 0, int.MaxValue, null, true),
             Times.Once);
     }
 
     [TestMethod]
-    public async Task ReturnsIdAndDateOfOneSlotPerDate_OfTheParameter_WithoutCartSlots()
+    public async Task ReturnsIdAndDateOfOneSlotPerDate_OfTheParameter_NotHeldInACart()
     {
         var day = MonthStart.AddDays(4).AddHours(10);
-        //the parameter is filtered in the query, so only its slots come back
+        //the parameter and the slots held in a cart, the customer's own included, are filtered in the query
         GivenMonthSlots("Room A",
-            new ProductReservation { Id = "inCart", ProductId = "p1", Date = day.AddHours(-1), Parameter = "Room A" },
             new ProductReservation { Id = "r1", ProductId = "p1", Date = day, Parameter = "Room A", Resource = "x" },
             new ProductReservation { Id = "r2", ProductId = "p1", Date = day, Parameter = "Room A" });
-        _cart.Add(new ShoppingCartItem { ReservationId = "inCart" });
 
         var dates = await GetDates(parameter: "Room A");
 

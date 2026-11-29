@@ -13,7 +13,9 @@ public interface ICheckoutClaimService
     /// </summary>
     /// <param name="details">Place order container; its OrderId identifies the claim</param>
     /// <param name="orderCode">Order code, for the loyalty points history</param>
-    Task<CheckoutClaim> Claim(PlaceOrderContainer details, string orderCode);
+    /// <param name="orderItemIds">Order item identifier of each cart item, by the cart item identifier</param>
+    Task<CheckoutClaim> Claim(PlaceOrderContainer details, string orderCode,
+        IReadOnlyDictionary<string, string> orderItemIds);
 
     /// <summary>
     ///     Gives back everything the claim holds; a step that fails is logged and the others still run

@@ -1,5 +1,6 @@
 ﻿using Grand.Domain.Orders;
 using Grand.Domain.Audit;
+using Grand.Domain.Customers;
 
 namespace Grand.Domain.Catalog;
 
@@ -24,6 +25,27 @@ public class ProductReservation : BaseEntity
     /// </summary>
     [AuditReference(typeof(Order))]
     public string? OrderId { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the order item the slot is booked for
+    /// </summary>
+    public string? OrderItemId { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the shopping cart item holding the slot
+    /// </summary>
+    public string? ShoppingCartItemId { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the customer whose cart holds the slot
+    /// </summary>
+    [AuditReference(typeof(Customer))]
+    public string? HeldByCustomerId { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the end of the cart hold; afterwards the slot is free for other customers again
+    /// </summary>
+    public DateTime? HeldUntilUtc { get; set; }
 
     /// <summary>
     ///     Gets or sets resource name

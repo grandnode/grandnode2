@@ -304,7 +304,8 @@ public class PlaceOrderCommandHandlerApprovalTests
         private static ICheckoutClaimService Claims()
         {
             var claims = new Mock<ICheckoutClaimService>();
-            claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>()))
+            claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyDictionary<string, string>>()))
                 .ReturnsAsync(new CheckoutClaim { CustomerId = "", OrderCode = "", OrderId = "", StoreId = "", Succeeded = true });
             return claims.Object;
         }

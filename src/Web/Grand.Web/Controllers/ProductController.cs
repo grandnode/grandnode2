@@ -43,7 +43,6 @@ public class ProductController : BasePublicController
         IContextAccessor contextAccessor,
         IRequestTranslationService translationService,
         IRecentlyViewedProductsService recentlyViewedProductsService,
-        IShoppingCartService shoppingCartService,
         IAclService aclService,
         IPermissionService permissionService,
         IMediator mediator,
@@ -57,7 +56,6 @@ public class ProductController : BasePublicController
         _contextAccessor = contextAccessor;
         _translationService = translationService;
         _recentlyViewedProductsService = recentlyViewedProductsService;
-        _shoppingCartService = shoppingCartService;
         _aclService = aclService;
         _permissionService = permissionService;
         _mediator = mediator;
@@ -256,15 +254,9 @@ public class ProductController : BasePublicController
             return Json(Array.Empty<object>());
         var from = monthStart > now ? monthStart : now;
 
-        var reservations = (await productReservationService.GetProductReservationsByProductId(productId, true, from,
-            to, parameter: parameter)).ToList();
-        var inCart = (await _shoppingCartService.GetCurrentCart(_contextAccessor))
-            .Where(x => !string.IsNullOrEmpty(x.ReservationId)).ToList();
-        foreach (var cartItem in inCart)
-        {
-            var match = reservations.FirstOrDefault(x => x.Id == cartItem.ReservationId);
-            if (match != null) reservations.Remove(match);
-        }
+        //a slot in a cart, the customer's own included, is not offered
+        var reservations = await productReservationService.GetProductReservationsByProductId(productId, true, from,
+            to, parameter: parameter, excludeHeld: true);
 
         //the calendar script reads only these two fields
         var toReturn = reservations.GroupBy(x => x.Date).Select(x => new { x.First().Id, Date = x.Key }).ToList();
@@ -280,7 +272,6 @@ public class ProductController : BasePublicController
     private readonly IContextAccessor _contextAccessor;
     private readonly IRequestTranslationService _translationService;
     private readonly IRecentlyViewedProductsService _recentlyViewedProductsService;
-    private readonly IShoppingCartService _shoppingCartService;
     private readonly IAclService _aclService;
     private readonly IPermissionService _permissionService;
     private readonly IMediator _mediator;

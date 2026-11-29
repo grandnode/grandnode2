@@ -41,9 +41,11 @@ public class CheckoutClaimService : ICheckoutClaimService
         _logger = logger;
     }
 
-    public virtual async Task<CheckoutClaim> Claim(PlaceOrderContainer details, string orderCode)
+    public virtual async Task<CheckoutClaim> Claim(PlaceOrderContainer details, string orderCode,
+        IReadOnlyDictionary<string, string> orderItemIds)
     {
         ArgumentNullException.ThrowIfNull(details);
+        ArgumentNullException.ThrowIfNull(orderItemIds);
 
         var claim = new CheckoutClaim {
             OrderId = details.OrderId ?? throw new ArgumentException("The order id is not set", nameof(details)),
@@ -54,7 +56,7 @@ public class CheckoutClaimService : ICheckoutClaimService
         try
         {
             claim.Succeeded = await ClaimStock(details, claim)
-                              && await ClaimReservations(details, claim)
+                              && await ClaimReservations(details, claim, orderItemIds)
                               && await ClaimDiscounts(details, claim)
                               && await ClaimGiftVouchers(details, claim)
                               && await ClaimLoyaltyPoints(details, claim);
@@ -128,7 +130,8 @@ public class CheckoutClaimService : ICheckoutClaimService
         return true;
     }
 
-    private async Task<bool> ClaimReservations(PlaceOrderContainer details, CheckoutClaim claim)
+    private async Task<bool> ClaimReservations(PlaceOrderContainer details, CheckoutClaim claim,
+        IReadOnlyDictionary<string, string> orderItemIds)
     {
         //the stock was claimed line by line, so each line's product is already loaded
         foreach (var (sc, stock) in details.Cart.Zip(claim.Stock))
@@ -137,7 +140,8 @@ public class CheckoutClaimService : ICheckoutClaimService
                 continue;
 
             claim.ReservationSlotsBooked = true;
-            if (await _productReservationService.TryBook(stock.Product, sc, claim.OrderId) != null)
+            //the slots are booked for their order item, so a reservation belongs to a line of the order
+            if (await _productReservationService.TryBook(stock.Product, sc, claim.OrderId, orderItemIds[sc.Id]) != null)
                 continue;
 
             claim.Refusal = string.IsNullOrEmpty(sc.ReservationId)

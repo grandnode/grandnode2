@@ -29,15 +29,41 @@ public interface IProductReservationService
     Task DeleteProductReservation(ProductReservation productReservation);
 
     /// <summary>
-    ///     Books for an order the vacant slots a cart item names: its slot, or for a date range the slots held for it
-    ///     when it was added, else the slots of the first resource free for the whole period. Other checkouts of the
-    ///     product wait meanwhile, so a slot is booked once.
+    ///     Books for an order the slots a cart item names: its slot, or for a date range the slots it holds when they
+    ///     still cover the period, else the slots of the first resource free for the whole period. A slot held by
+    ///     another cart item is not free until its hold ends. Other checkouts of the product wait meanwhile, so a
+    ///     slot is booked once.
     /// </summary>
     /// <param name="product">Reservation product of the cart item</param>
     /// <param name="shoppingCartItem">Cart item</param>
     /// <param name="orderId">Identifier the order is inserted with</param>
-    /// <returns>The booked slots, or null when they are no longer vacant; nothing is booked then</returns>
-    Task<IList<ProductReservation>?> TryBook(Product product, ShoppingCartItem shoppingCartItem, string orderId);
+    /// <param name="orderItemId">Identifier of the order item the slots are booked for</param>
+    /// <returns>The booked slots, or null when they are no longer free; nothing is booked then</returns>
+    Task<IList<ProductReservation>?> TryBook(Product product, ShoppingCartItem shoppingCartItem, string orderId,
+        string orderItemId);
+
+    /// <summary>
+    ///     Holds for a cart item the slots it would book, for <see cref="ShoppingCartSettings.ReservationHoldMinutes" />;
+    ///     meanwhile no other cart item can hold or book them. The item's other slots are released.
+    /// </summary>
+    /// <param name="product">Reservation product of the cart item</param>
+    /// <param name="shoppingCartItem">Cart item</param>
+    /// <param name="customerId">Customer whose cart holds the item</param>
+    /// <returns>False when the slots are no longer free; the item keeps the slots it held then</returns>
+    Task<bool> TryHold(Product product, ShoppingCartItem shoppingCartItem, string customerId);
+
+    /// <summary>
+    ///     Gets whether a cart item would find free slots to book, without holding them
+    /// </summary>
+    /// <param name="product">Reservation product of the cart item</param>
+    /// <param name="shoppingCartItem">Cart item</param>
+    Task<bool> CanBook(Product product, ShoppingCartItem shoppingCartItem);
+
+    /// <summary>
+    ///     Ends the holds of a cart item on the slots not booked yet
+    /// </summary>
+    /// <param name="shoppingCartItem">Cart item</param>
+    Task ReleaseHolds(ShoppingCartItem shoppingCartItem);
 
     /// <summary>
     ///     Adds to the product's calendar the slots of a plan it does not have yet. A slot it has is one with the same
@@ -58,20 +84,20 @@ public interface IProductReservationService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <param name="parameter">Only the slots with this parameter; all when empty</param>
+    /// <param name="excludeHeld">Leave out the slots held in a cart now</param>
     /// <returns>Product reservations</returns>
     Task<IPagedList<ProductReservation>> GetProductReservationsByProductId(string productId, bool? showVacant,
         DateTime? from, DateTime? to,
-        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null);
+        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null, bool excludeHeld = false);
 
     /// <summary>
-    ///     Gets, for each parameter of the vacant slots of a product at or after a date, the date of its first slot
+    ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
+    ///     date of its first slot
     /// </summary>
     /// <param name="productId">Product Id</param>
     /// <param name="from">Earliest slot date (inclusive)</param>
-    /// <param name="excludedIds">Slots to leave out, e.g. the ones already in the customer's cart</param>
     /// <returns>One entry per parameter, the earliest first; empty when no vacant slot is left</returns>
-    Task<IList<FirstVacantDate>> GetFirstVacantDates(string productId, DateTime from,
-        IList<string>? excludedIds = null);
+    Task<IList<FirstVacantDate>> GetFirstVacantDates(string productId, DateTime from);
 
     /// <summary>
     ///     Gets product reservation for specified Id
@@ -81,42 +107,8 @@ public interface IProductReservationService
     Task<ProductReservation?> GetProductReservation(string? id);
 
     /// <summary>
-    ///     Adds customer reservations helper
-    /// </summary>
-    /// <param name="crh"></param>
-    Task InsertCustomerReservationsHelper(CustomerReservationsHelper crh);
-
-    /// <summary>
-    ///     Deletes customer reservations helper
-    /// </summary>
-    /// <param name="crh"></param>
-    Task DeleteCustomerReservationsHelper(CustomerReservationsHelper crh);
-
-    /// <summary>
     ///     Cancel reservations by orderId
     /// </summary>
     /// <param name="orderId"></param>
     Task CancelReservationsByOrderId(string orderId);
-
-    /// <summary>
-    ///     Gets customer reservations helper by id
-    /// </summary>
-    /// <param name="id"></param>
-    /// <returns>CustomerReservationsHelper</returns>
-    Task<CustomerReservationsHelper?> GetCustomerReservationsHelperById(string id);
-
-    /// <summary>
-    ///     Gets customer reservations helpers
-    /// </summary>
-    /// <param name="customerId">Customer ident</param>
-    /// <returns>
-    ///     List<CustomerReservationsHelper />
-    /// </returns>
-    Task<IList<CustomerReservationsHelper>> GetCustomerReservationsHelpers(string customerId);
-
-    /// <summary>
-    ///     Gets customer reservations helper by Shopping Cart Item id
-    /// </summary>
-    /// <param name="sciId">Sci ident</param>
-    Task<IList<CustomerReservationsHelper>> GetCustomerReservationsHelperBySciId(string sciId);
 }

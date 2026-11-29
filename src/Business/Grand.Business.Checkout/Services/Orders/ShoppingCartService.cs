@@ -28,7 +28,8 @@ public class ShoppingCartService : IShoppingCartService
         IMediator mediator,
         IShoppingCartValidator shoppingCartValidator,
         ITranslationService translationService,
-        ShoppingCartSettings shoppingCartSettings)
+        ShoppingCartSettings shoppingCartSettings,
+        IProductReservationService productReservationService)
     {
         _productService = productService;
         _customerService = customerService;
@@ -36,6 +37,7 @@ public class ShoppingCartService : IShoppingCartService
         _shoppingCartValidator = shoppingCartValidator;
         _translationService = translationService;
         _shoppingCartSettings = shoppingCartSettings;
+        _productReservationService = productReservationService;
     }
 
     #endregion
@@ -48,6 +50,7 @@ public class ShoppingCartService : IShoppingCartService
     private readonly IShoppingCartValidator _shoppingCartValidator;
     private readonly ITranslationService _translationService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
+    private readonly IProductReservationService _productReservationService;
 
     #endregion
 
@@ -252,33 +255,25 @@ public class ShoppingCartService : IShoppingCartService
                 language));
 
         if (warnings.Any()) return (warnings, shoppingCartItem);
+
+        //held before the item is saved: a slot another cart took since the check is not added at all
+        if (product.ProductTypeId == ProductType.Reservation && shoppingCartType == ShoppingCartType.ShoppingCart &&
+            !await _productReservationService.TryHold(product, shoppingCartItem, customer.Id))
+        {
+            warnings.Add(_translationService.GetResource(product.IntervalUnitId == IntervalUnit.Day
+                ? "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod"
+                : "ShoppingCart.Reservation.AlreadyReserved", language.Id));
+            return (warnings, shoppingCartItem);
+        }
+
         if (update) await UpdateExistingShoppingCartItem(shoppingCartItem, customer, attributes ?? []);
         else
             shoppingCartItem = await InsertNewItem(customer, product, shoppingCartItem, language,
                 automaticallyAddRequiredProductsIfEnabled);
-
-        if (product.ProductTypeId == ProductType.Reservation)
-            await _mediator.Send(new AddCustomerReservationCommand {
-                Customer = customer,
-                Product = product,
-                ShoppingCartItem = shoppingCartItem,
-                RentalStartDate = rentalStartDate,
-                RentalEndDate = rentalEndDate,
-                ReservationId = reservationId
-            });
         //reset checkout info
         await _customerService.ResetCheckoutData(customer, storeId);
 
         return (warnings, shoppingCartItem);
-    }
-
-    /// <summary>
-    ///     Compares a posted date with a stored one: a date without a kind is stored as local time, and the
-    ///     database reads it back as UTC (MongoDB) or local (LiteDB)
-    /// </summary>
-    private static bool SameInstant(DateTime? posted, DateTime? stored)
-    {
-        return posted?.ToUniversalTime() == stored?.ToUniversalTime();
     }
 
     private async Task UpdateExistingShoppingCartItem(ShoppingCartItem shoppingCartItem, Customer customer,
@@ -350,11 +345,6 @@ public class ShoppingCartService : IShoppingCartService
         {
             var product = await _productService.GetProductById(shoppingCartItem.ProductId);
             ArgumentNullException.ThrowIfNull(product);
-            //the slots held for the item follow a new slot or new dates, so the order books what the cart shows
-            var reservationChanged = product.ProductTypeId == ProductType.Reservation &&
-                                     ((reservationId != null && reservationId != shoppingCartItem.ReservationId) ||
-                                      !SameInstant(rentalStartDate, shoppingCartItem.RentalStartDateUtc) ||
-                                      !SameInstant(rentalEndDate, shoppingCartItem.RentalEndDateUtc));
             if (reservationId != null)
             {
                 shoppingCartItem.ReservationId = reservationId;
@@ -374,25 +364,11 @@ public class ShoppingCartService : IShoppingCartService
             shoppingCartItem.IsShipEnabled = product.IsShipEnabled;
             shoppingCartItem.IsTaxExempt = product.IsTaxExempt;
             shoppingCartItem.IsGiftVoucher = product.IsGiftVoucher;
-            //check warnings
+            //check warnings; the reservation check holds the item's new slots, so the order books what the cart
+            //shows - when they were taken meanwhile, the item keeps its old holds
             warnings.AddRange(await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem,
                 product, new ShoppingCartValidatorOptions(), language));
             if (warnings.Any()) return warnings;
-
-            //hold the new slots first: when they were taken meanwhile, the item keeps its old choice and holds
-            if (reservationChanged && !await _mediator.Send(new AddCustomerReservationCommand {
-                    Customer = customer,
-                    Product = product,
-                    ShoppingCartItem = shoppingCartItem,
-                    RentalStartDate = shoppingCartItem.RentalStartDateUtc,
-                    RentalEndDate = shoppingCartItem.RentalEndDateUtc,
-                    ReservationId = shoppingCartItem.ReservationId
-                }))
-            {
-                warnings.Add(_translationService.GetResource("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod",
-                    language.Id));
-                return warnings;
-            }
 
             //if everything is OK, then update a shopping cart item
             await _customerService.UpdateShoppingCartItem(customer.Id, shoppingCartItem);
@@ -472,6 +448,10 @@ public class ShoppingCartService : IShoppingCartService
                 (await _shoppingCartValidator.GetRequiredProductWarnings(fromCustomer, sci, product, sci.StoreId,
                     language)).Any())
                 continue;
+
+            //the item moves to a new cart item, which could not take the slots its old one still holds
+            if (product?.ProductTypeId == ProductType.Reservation)
+                await _productReservationService.ReleaseHolds(sci);
 
             await AddToCart(toCustomer, language, sci.ProductId, sci.ShoppingCartTypeId, sci.StoreId, sci.WarehouseId,
                 sci.Attributes, sci.EnteredPrice,

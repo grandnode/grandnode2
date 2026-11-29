@@ -1,5 +1,4 @@
 ﻿using Grand.Business.Checkout.Services.Orders;
-using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Common.Localization;
@@ -29,6 +28,7 @@ public class ShoppingCartServiceTests
     private Mock<ICustomerService> _customerServiceMock;
     private Mock<IMediator> _mediatorMock;
     private Mock<IProductService> _productServiceMock;
+    private Mock<IProductReservationService> _productReservationServiceMock;
     private ShoppingCartService _shoppingCartService;
     private ShoppingCartSettings _shoppingCartSettings;
     private Mock<IShoppingCartValidator> _shoppingCartValidatorMock;
@@ -49,10 +49,11 @@ public class ShoppingCartServiceTests
         _mediatorMock = new Mock<IMediator>();
         _shoppingCartValidatorMock = new Mock<IShoppingCartValidator>();
         _translationServiceMock = new Mock<ITranslationService>();
+        _productReservationServiceMock = new Mock<IProductReservationService>();
 
         _shoppingCartService = new ShoppingCartService(_productServiceMock.Object,
             _customerServiceMock.Object, _mediatorMock.Object, _shoppingCartValidatorMock.Object, _translationServiceMock.Object,
-            _shoppingCartSettings);
+            _shoppingCartSettings, _productReservationServiceMock.Object);
     }
 
     [TestMethod]
@@ -184,8 +185,6 @@ public class ShoppingCartServiceTests
                 It.IsAny<ShoppingCartItem>(), It.IsAny<Product>(), It.IsAny<ShoppingCartValidatorOptions>(),
                 It.IsAny<Language>()))
             .ReturnsAsync(new List<string>());
-        _mediatorMock.Setup(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
         return customer;
     }
 
@@ -211,9 +210,10 @@ public class ShoppingCartServiceTests
         Assert.AreEqual("2h", item.Duration);
         _customerServiceMock.Verify(x => x.UpdateShoppingCartItem("c1",
             It.Is<ShoppingCartItem>(s => s.ReservationId == "advanced")), Times.Once);
-        _mediatorMock.Verify(x => x.Send(It.Is<AddCustomerReservationCommand>(c =>
-                c.ShoppingCartItem == item && c.ReservationId == "advanced"), It.IsAny<CancellationToken>()),
-            Times.Once);
+        //the reservation check holds the slot the item is validated with
+        _shoppingCartValidatorMock.Verify(x => x.GetShoppingCartItemWarnings(customer,
+            It.Is<ShoppingCartItem>(s => s.ReservationId == "advanced"), It.IsAny<Product>(),
+            It.IsAny<ShoppingCartValidatorOptions>(), Language), Times.Once);
     }
 
     [TestMethod]
@@ -235,10 +235,7 @@ public class ShoppingCartServiceTests
         Assert.IsEmpty(warnings);
         Assert.AreEqual(start.AddDays(5), item.RentalStartDateUtc);
         Assert.AreEqual(start.AddDays(7), item.RentalEndDateUtc);
-        _mediatorMock.Verify(x => x.Send(It.Is<AddCustomerReservationCommand>(c =>
-                c.ShoppingCartItem == item && c.RentalStartDate == start.AddDays(5) &&
-                c.RentalEndDate == start.AddDays(7)), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _customerServiceMock.Verify(x => x.UpdateShoppingCartItem("c1", item), Times.Once);
     }
 
     [TestMethod]
@@ -260,8 +257,6 @@ public class ShoppingCartServiceTests
         Assert.AreEqual("beginner", item.ReservationId);
         Assert.AreEqual("Beginner", item.Parameter);
         Assert.AreEqual("1h", item.Duration);
-        _mediatorMock.Verify(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()),
-            Times.Never);
     }
 
     [TestMethod]
@@ -274,11 +269,11 @@ public class ShoppingCartServiceTests
             RentalStartDateUtc = start, RentalEndDateUtc = start.AddDays(2)
         };
         var customer = CustomerWithReservationItem(IntervalUnit.Day, item);
-        //the dates passed validation, but another request held them before this one
-        _mediatorMock.Setup(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod",
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("NoFreeReservationsInThisPeriod");
+        //another cart holds the new dates, so the reservation check cannot hold them
+        _shoppingCartValidatorMock.Setup(x => x.GetShoppingCartItemWarnings(It.IsAny<Customer>(),
+                It.IsAny<ShoppingCartItem>(), It.IsAny<Product>(), It.IsAny<ShoppingCartValidatorOptions>(),
+                It.IsAny<Language>()))
+            .ReturnsAsync(new List<string> { "NoFreeReservationsInThisPeriod" });
 
         //Act
         var warnings = await _shoppingCartService.UpdateShoppingCartItem(customer, Language, item.Id, null, [],
@@ -290,27 +285,109 @@ public class ShoppingCartServiceTests
             Times.Never);
     }
 
-    [TestMethod]
-    public async Task UpdateShoppingCartItem_DayItemSameDates_KeepsItsHolds()
+    private Customer ReservationAddSetup(IntervalUnit intervalUnit)
     {
-        //Arrange
-        var start = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(1).Date, DateTimeKind.Unspecified);
-        var item = new ShoppingCartItem {
-            ProductId = "p1", Quantity = 1, ShoppingCartTypeId = ShoppingCartType.ShoppingCart,
-            //the datepicker date has no kind: it was stored as local time and is read back as UTC
-            ReservationId = null, RentalStartDateUtc = start.ToUniversalTime(),
-            RentalEndDateUtc = start.AddDays(2).ToUniversalTime()
-        };
-        var customer = CustomerWithReservationItem(IntervalUnit.Day, item);
+        _productServiceMock.Setup(a => a.GetProductById("p1", false)).ReturnsAsync(() => new Product {
+            Id = "p1", Published = true, ProductTypeId = ProductType.Reservation, IntervalUnitId = intervalUnit
+        });
+        _shoppingCartValidatorMock.Setup(x => x.CheckCommonWarnings(It.IsAny<Customer>(),
+                It.IsAny<IList<ShoppingCartItem>>(), It.IsAny<Product>(), It.IsAny<ShoppingCartType>(),
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<Language>()))
+            .ReturnsAsync(new List<string>());
+        _shoppingCartValidatorMock.Setup(x => x.GetShoppingCartItemWarnings(It.IsAny<Customer>(),
+                It.IsAny<ShoppingCartItem>(), It.IsAny<Product>(), It.IsAny<ShoppingCartValidatorOptions>(),
+                It.IsAny<Language>()))
+            .ReturnsAsync(new List<string>());
+        _shoppingCartValidatorMock.Setup(x => x.GetRequiredProductWarnings(It.IsAny<Customer>(),
+                It.IsAny<ShoppingCartItem>(), It.IsAny<Product>(), It.IsAny<string>(), It.IsAny<Language>()))
+            .ReturnsAsync(new List<string>());
+        _translationServiceMock.Setup(x => x.GetResource(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<bool>())).Returns((string key, string _, string _, bool _) => key);
+        return new Customer { Id = "c1" };
+    }
 
-        //Act - the edit popup posts the same dates and, for a day product, no slot
-        var warnings = await _shoppingCartService.UpdateShoppingCartItem(customer, Language, item.Id, null, [],
-            null, start, start.AddDays(2), 1);
+    [TestMethod]
+    public async Task AddToCart_ReservationSlot_HeldForTheCustomerBeforeItIsSaved()
+    {
+        var customer = ReservationAddSetup(IntervalUnit.Hour);
+        var calls = new List<string>();
+        _productReservationServiceMock.Setup(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(), "c1"))
+            .Callback(() => calls.Add("hold")).ReturnsAsync(true);
+        _customerServiceMock.Setup(x => x.InsertShoppingCartItem("c1", It.IsAny<ShoppingCartItem>()))
+            .Callback(() => calls.Add("insert"));
 
-        //Assert
+        var (warnings, item) = await _shoppingCartService.AddToCart(customer, Language, "p1",
+            ShoppingCartType.ShoppingCart, "", reservationId: "slot1");
+
         Assert.IsEmpty(warnings);
-        _mediatorMock.Verify(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()),
+        CollectionAssert.AreEqual(new[] { "hold", "insert" }, calls);
+        _productReservationServiceMock.Verify(x => x.TryHold(It.Is<Product>(p => p.Id == "p1"), item!, "c1"),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task AddToCart_ReservationSlotTakenSinceTheCheck_NotAdded()
+    {
+        var customer = ReservationAddSetup(IntervalUnit.Hour);
+        _productReservationServiceMock.Setup(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(), "c1"))
+            .ReturnsAsync(false);
+
+        var (warnings, _) = await _shoppingCartService.AddToCart(customer, Language, "p1",
+            ShoppingCartType.ShoppingCart, "", reservationId: "slot1");
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.Reservation.AlreadyReserved" }, warnings.ToArray());
+        Assert.IsEmpty(customer.ShoppingCartItems);
+        _customerServiceMock.Verify(x => x.InsertShoppingCartItem(It.IsAny<string>(), It.IsAny<ShoppingCartItem>()),
             Times.Never);
+    }
+
+    [TestMethod]
+    public async Task AddToCart_DayRangeTakenSinceTheCheck_NamesThePeriod()
+    {
+        var customer = ReservationAddSetup(IntervalUnit.Day);
+        _productReservationServiceMock.Setup(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(), "c1"))
+            .ReturnsAsync(false);
+
+        var (warnings, _) = await _shoppingCartService.AddToCart(customer, Language, "p1",
+            ShoppingCartType.ShoppingCart, "", rentalStartDate: DateTime.UtcNow.AddDays(1).Date,
+            rentalEndDate: DateTime.UtcNow.AddDays(2).Date);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod" },
+            warnings.ToArray());
+    }
+
+    [TestMethod]
+    public async Task AddToCart_ReservationToTheWishlist_HoldsNothing()
+    {
+        var customer = ReservationAddSetup(IntervalUnit.Hour);
+
+        var (warnings, _) = await _shoppingCartService.AddToCart(customer, Language, "p1",
+            ShoppingCartType.Wishlist, "", reservationId: "slot1");
+
+        Assert.IsEmpty(warnings);
+        _productReservationServiceMock.Verify(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task MigrateShoppingCart_ReservationItem_ReleasesTheGuestHoldBeforeTheAccountHoldsIt()
+    {
+        var customer = ReservationAddSetup(IntervalUnit.Hour);
+        var guest = new Customer { Id = "guest" };
+        var guestItem = new ShoppingCartItem {
+            ProductId = "p1", Quantity = 1, ShoppingCartTypeId = ShoppingCartType.ShoppingCart, ReservationId = "slot1"
+        };
+        guest.ShoppingCartItems.Add(guestItem);
+        var calls = new List<string>();
+        _productReservationServiceMock.Setup(x => x.ReleaseHolds(guestItem)).Callback(() => calls.Add("release"))
+            .Returns(Task.CompletedTask);
+        _productReservationServiceMock.Setup(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(), "c1"))
+            .Callback(() => calls.Add("hold")).ReturnsAsync(true);
+
+        await _shoppingCartService.MigrateShoppingCart(guest, customer, "", Language, false);
+
+        CollectionAssert.AreEqual(new[] { "release", "hold" }, calls);
+        Assert.AreEqual("slot1", customer.ShoppingCartItems.Single().ReservationId);
     }
 
     [TestMethod]

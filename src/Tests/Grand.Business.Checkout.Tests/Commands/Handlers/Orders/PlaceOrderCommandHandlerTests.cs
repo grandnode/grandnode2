@@ -174,9 +174,10 @@ public class PlaceOrderCommandHandlerTests
         var calls = new List<string>();
 
         var claims = new Mock<ICheckoutClaimService>();
-        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>()))
+        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyDictionary<string, string>>()))
             .Callback(() => calls.Add("claim"))
-            .ReturnsAsync((PlaceOrderContainer d, string _) => new CheckoutClaim { CustomerId = "", OrderCode = "", StoreId = "", OrderId = d.OrderId ?? "", Succeeded = true });
+            .ReturnsAsync((PlaceOrderContainer d, string _, IReadOnlyDictionary<string, string> _) => new CheckoutClaim { CustomerId = "", OrderCode = "", StoreId = "", OrderId = d.OrderId ?? "", Succeeded = true });
         var orders = new Mock<IOrderService>();
         var inventory = new Mock<IInventoryManageService>();
         var giftVouchers = new Mock<IGiftVoucherService>();
@@ -184,8 +185,6 @@ public class PlaceOrderCommandHandlerTests
         var products = new Mock<IProductService>();
         products.Setup(x => x.GetProductById("p1", false)).ReturnsAsync(new Product { Id = "p1" });
         var reservations = new Mock<IProductReservationService>();
-        reservations.Setup(x => x.GetCustomerReservationsHelpers(It.IsAny<string>()))
-            .ReturnsAsync(new List<CustomerReservationsHelper>());
         _reservations = reservations;
         var placement = new Mock<IOrderPlacementService>();
         placement.Setup(x => x.Evaluate(It.IsAny<IList<ShoppingCartItem>>(), It.IsAny<CalculationContext>(),
@@ -218,7 +217,8 @@ public class PlaceOrderCommandHandlerTests
     public async Task Handle_ClaimRefused_ReturnsErrorAndSkipsPayment()
     {
         var (handler, claims, orders, _, _, _, details, _) = ClaimSetup();
-        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>()))
+        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyDictionary<string, string>>()))
             .ReturnsAsync(new CheckoutClaim { CustomerId = "", OrderCode = "", OrderId = "", StoreId = "", Succeeded = false });
 
         var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
@@ -232,7 +232,8 @@ public class PlaceOrderCommandHandlerTests
     public async Task Handle_ClaimRefusedWithReason_ReturnsTheReason()
     {
         var (handler, claims, _, _, _, _, details, _) = ClaimSetup();
-        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>()))
+        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyDictionary<string, string>>()))
             .ReturnsAsync(new CheckoutClaim {
                 CustomerId = "", OrderCode = "", OrderId = "", StoreId = "", Succeeded = false,
                 Refusal = "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod"
@@ -252,7 +253,8 @@ public class PlaceOrderCommandHandlerTests
     public async Task Handle_ClaimRefused_RecordsWhyOnThePaymentTransaction()
     {
         var (handler, claims, _, _, _, _, details, _) = ClaimSetup();
-        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>()))
+        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyDictionary<string, string>>()))
             .ReturnsAsync(new CheckoutClaim { CustomerId = "", OrderCode = "", OrderId = "", StoreId = "", Succeeded = false });
 
         await handler.Handle(ClaimCommand(details), CancellationToken.None);
@@ -352,7 +354,10 @@ public class PlaceOrderCommandHandlerTests
         Assert.IsFalse(string.IsNullOrEmpty(details.OrderId));
         Assert.IsNotNull(inserted);
         Assert.AreEqual(details.OrderId, inserted.Id);
-        claims.Verify(x => x.Claim(details, "CODE1"), Times.Once);
+        //each cart line is claimed with the id its order item is inserted with
+        claims.Verify(x => x.Claim(details, "CODE1", It.Is<IReadOnlyDictionary<string, string>>(ids =>
+            ids.Count == details.Cart.Count && ids.ContainsKey(details.Cart[0].Id) &&
+            ids[details.Cart[0].Id] == inserted.OrderItems.First().Id)), Times.Once);
         claims.Verify(x => x.Release(It.IsAny<CheckoutClaim>()), Times.Never);
     }
 
@@ -363,9 +368,7 @@ public class PlaceOrderCommandHandlerTests
         details.Cart[0].ReservationId = "slot1";
         details.Cart[0].RentalStartDateUtc = DateTime.UtcNow.AddDays(1);
         details.Cart[0].RentalEndDateUtc = DateTime.UtcNow.AddDays(2);
-        var helper = new CustomerReservationsHelper { CustomerId = "buyer", ReservationId = "slot1" };
         Assert.IsNotNull(_reservations);
-        _reservations.Setup(x => x.GetCustomerReservationsHelpers("buyer")).ReturnsAsync([helper]);
 
         var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
 
@@ -373,8 +376,10 @@ public class PlaceOrderCommandHandlerTests
         _reservations.Verify(x => x.UpdateProductReservation(It.IsAny<ProductReservation>()), Times.Never);
         _reservations.Verify(x => x.GetProductReservation(It.IsAny<string>()), Times.Never);
         _reservations.Verify(x => x.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(),
-            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
-        _reservations.Verify(x => x.DeleteCustomerReservationsHelper(helper), Times.Once);
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(),
+            It.IsAny<bool>()), Times.Never);
+        _reservations.Verify(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(), It.IsAny<string>()),
+            Times.Never);
     }
 
     [TestMethod]

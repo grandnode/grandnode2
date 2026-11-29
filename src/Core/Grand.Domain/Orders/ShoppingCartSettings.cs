@@ -124,4 +124,9 @@ public class ShoppingCartSettings : ISettings
     ///     Gets or sets a value reservation format date
     /// </summary>
     public string? ReservationDateFormat { get; set; }
+
+    /// <summary>
+    ///     Gets or sets how many minutes a reservation slot added to a cart is held for the customer; 0 = not held
+    /// </summary>
+    public int ReservationHoldMinutes { get; set; } = 10;
 }

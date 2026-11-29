@@ -36,7 +36,6 @@ public class ProductControllerReviewHelpfulnessTests
             contextAccessorMock.Object,
             new Mock<IRequestTranslationService>().Object,
             new Mock<IRecentlyViewedProductsService>().Object,
-            new Mock<IShoppingCartService>().Object,
             new Mock<IAclService>().Object,
             new Mock<IPermissionService>().Object,
             new Mock<IMediator>().Object,

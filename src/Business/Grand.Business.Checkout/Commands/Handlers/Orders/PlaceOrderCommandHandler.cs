@@ -228,7 +228,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             //what the order spends is taken before the payment, so no payment is taken for what is already gone
             var orderCode = paymentTransaction.OrderCode ??
                             throw new GrandException("The order code was not prepared");
-            var claim = await _checkoutClaimService.Claim(details, orderCode);
+            var claim = await _checkoutClaimService.Claim(details, orderCode,
+                orderItems.ToDictionary(x => x.ShoppingCartItem.Id, x => x.OrderItem.Id));
             if (!claim.Succeeded)
             {
                 var changed = _translationService.GetResource(claim.Refusal ?? "ShoppingCart.ChangedDuringCheckout",
@@ -896,13 +897,6 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         }
     }
 
-    protected virtual async Task UpdateProductReservation(Order order, PlaceOrderContainer details)
-    {
-        //the slots were booked for the order by the checkout claim; the cart's holds on them go with the cart
-        var reserved = await _productReservationService.GetCustomerReservationsHelpers(details.Customer.Id);
-        foreach (var res in reserved) await _productReservationService.DeleteCustomerReservationsHelper(res);
-    }
-
     protected virtual async Task UpdateAuctionEnded(ShoppingCartItem sc, Product product, Order order)
     {
         if (product.ProductTypeId == ProductType.Auction && sc.ShoppingCartTypeId == ShoppingCartType.ShoppingCart)
@@ -1079,9 +1073,6 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     /// <param name="order">Order</param>
     protected virtual async Task CompleteOrderDetails(PlaceOrderContainer details, Order order)
     {
-        //update reservation
-        await UpdateProductReservation(order, details);
-
         //update bids
         await UpdateBids(order, details);
 
