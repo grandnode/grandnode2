@@ -56,10 +56,11 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                     return;
                 }
 
+                //the item's own hold does not count, so an edited item may keep its slot but not take another item's
                 var reservations = await productReservationService.GetCustomerReservationsHelpers(value.Customer.Id);
-                if (value.Customer.ShoppingCartItems.All(x => x.Id != value.ShoppingCartItem.Id))
-                    if (reservations.Any(x => x.ReservationId == value.ShoppingCartItem.ReservationId))
-                        context.AddFailure(translationService.GetResource("ShoppingCart.AlreadyReservation", value.Language.Id));
+                if (reservations.Any(x => x.ReservationId == value.ShoppingCartItem.ReservationId &&
+                                          x.ShoppingCartItemId != value.ShoppingCartItem.Id))
+                    context.AddFailure(translationService.GetResource("ShoppingCart.AlreadyReservation", value.Language.Id));
             }
 
             if (value.ShoppingCartItem.RentalStartDateUtc.HasValue && value.ShoppingCartItem.RentalEndDateUtc.HasValue)
@@ -129,32 +130,22 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                             translationService.GetResource(
                                 "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
 
+                    //only the holds within the item's current dates count: an edit to new dates replaces the older
+                    //ones, and whether the dates can be booked at all was checked above
                     if (value.Customer.ShoppingCartItems.Any(x => x.Id == value.ShoppingCartItem.Id))
-                    {
-                        var reserved =
-                            await productReservationService.GetCustomerReservationsHelperBySciId(value.ShoppingCartItem
-                                .Id);
-                        if (!reserved.Any())
+                        foreach (var item in await productReservationService.GetCustomerReservationsHelperBySciId(
+                                     value.ShoppingCartItem.Id))
+                        {
+                            var reservedSlot = await productReservationService.GetProductReservation(item.ReservationId);
+                            if (reservedSlot == null || string.IsNullOrEmpty(reservedSlot.OrderId) ||
+                                !new[] { reservedSlot }.InRentalPeriod(value.Product,
+                                    value.ShoppingCartItem.RentalStartDateUtc.Value,
+                                    value.ShoppingCartItem.RentalEndDateUtc.Value).Any())
+                                continue;
                             context.AddFailure(
-                                translationService.GetResource("ShoppingCart.Reservation.ReservationNotExists", value.Language.Id));
-                        else
-                            foreach (var item in reserved)
-                            {
-                                var reservedSlot =
-                                    await productReservationService.GetProductReservation(item.ReservationId);
-                                if (reservedSlot == null)
-                                {
-                                    context.AddFailure(
-                                        translationService.GetResource("ShoppingCart.Reservation.ReservationDeleted", value.Language.Id));
-                                    break;
-                                }
-
-                                if (string.IsNullOrEmpty(reservedSlot.OrderId)) continue;
-                                context.AddFailure(
-                                    translationService.GetResource("ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
-                                break;
-                            }
-                    }
+                                translationService.GetResource("ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
+                            break;
+                        }
                 }
             }
         });

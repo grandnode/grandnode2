@@ -2,6 +2,7 @@
 using Grand.Business.Core.Events.Checkout.ShoppingCart;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Catalog;
@@ -26,12 +27,14 @@ public class ShoppingCartService : IShoppingCartService
         ICustomerService customerService,
         IMediator mediator,
         IShoppingCartValidator shoppingCartValidator,
+        ITranslationService translationService,
         ShoppingCartSettings shoppingCartSettings)
     {
         _productService = productService;
         _customerService = customerService;
         _mediator = mediator;
         _shoppingCartValidator = shoppingCartValidator;
+        _translationService = translationService;
         _shoppingCartSettings = shoppingCartSettings;
     }
 
@@ -43,6 +46,7 @@ public class ShoppingCartService : IShoppingCartService
     private readonly ICustomerService _customerService;
     private readonly IMediator _mediator;
     private readonly IShoppingCartValidator _shoppingCartValidator;
+    private readonly ITranslationService _translationService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
 
     #endregion
@@ -268,6 +272,15 @@ public class ShoppingCartService : IShoppingCartService
         return (warnings, shoppingCartItem);
     }
 
+    /// <summary>
+    ///     Compares a posted date with a stored one: a date without a kind is stored as local time, and the
+    ///     database reads it back as UTC (MongoDB) or local (LiteDB)
+    /// </summary>
+    private static bool SameInstant(DateTime? posted, DateTime? stored)
+    {
+        return posted?.ToUniversalTime() == stored?.ToUniversalTime();
+    }
+
     private async Task UpdateExistingShoppingCartItem(ShoppingCartItem shoppingCartItem, Customer customer,
         IList<CustomAttribute> attributes)
     {
@@ -313,14 +326,16 @@ public class ShoppingCartService : IShoppingCartService
     /// <param name="rentalEndDate">Rental end date</param>
     /// <param name="quantity">New shopping cart item quantity</param>
     /// <param name="resetCheckoutData">A value indicating whether to reset checkout data</param>
-    /// <param name="reservationId"></param>
-    /// <param name="sciId"></param>
+    /// <param name="reservationId">Reservation slot ident; null keeps the item's slot, parameter and duration</param>
+    /// <param name="parameter">Parameter for reservation</param>
+    /// <param name="duration">Duration for reservation</param>
     /// <returns>Warnings</returns>
     public virtual async Task<IList<string>> UpdateShoppingCartItem(Customer customer, Language language,
         string shoppingCartItemId, string? warehouseId, IList<CustomAttribute> attributes,
         double? customerEnteredPrice = null,
         DateTime? rentalStartDate = null, DateTime? rentalEndDate = null,
-        int quantity = 1, bool resetCheckoutData = true, string? reservationId = "", string sciId = "")
+        int quantity = 1, bool resetCheckoutData = true,
+        string? reservationId = null, string? parameter = null, string? duration = null)
     {
         ArgumentNullException.ThrowIfNull(customer);
 
@@ -335,6 +350,18 @@ public class ShoppingCartService : IShoppingCartService
         {
             var product = await _productService.GetProductById(shoppingCartItem.ProductId);
             ArgumentNullException.ThrowIfNull(product);
+            //the slots held for the item follow a new slot or new dates, so the order books what the cart shows
+            var reservationChanged = product.ProductTypeId == ProductType.Reservation &&
+                                     ((reservationId != null && reservationId != shoppingCartItem.ReservationId) ||
+                                      !SameInstant(rentalStartDate, shoppingCartItem.RentalStartDateUtc) ||
+                                      !SameInstant(rentalEndDate, shoppingCartItem.RentalEndDateUtc));
+            if (reservationId != null)
+            {
+                shoppingCartItem.ReservationId = reservationId;
+                shoppingCartItem.Parameter = parameter;
+                shoppingCartItem.Duration = duration;
+            }
+
             shoppingCartItem.Quantity = quantity;
             shoppingCartItem.WarehouseId = warehouseId;
             shoppingCartItem.Attributes = attributes;
@@ -351,6 +378,22 @@ public class ShoppingCartService : IShoppingCartService
             warnings.AddRange(await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem,
                 product, new ShoppingCartValidatorOptions(), language));
             if (warnings.Any()) return warnings;
+
+            //hold the new slots first: when they were taken meanwhile, the item keeps its old choice and holds
+            if (reservationChanged && !await _mediator.Send(new AddCustomerReservationCommand {
+                    Customer = customer,
+                    Product = product,
+                    ShoppingCartItem = shoppingCartItem,
+                    RentalStartDate = shoppingCartItem.RentalStartDateUtc,
+                    RentalEndDate = shoppingCartItem.RentalEndDateUtc,
+                    ReservationId = shoppingCartItem.ReservationId
+                }))
+            {
+                warnings.Add(_translationService.GetResource("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod",
+                    language.Id));
+                return warnings;
+            }
+
             //if everything is OK, then update a shopping cart item
             await _customerService.UpdateShoppingCartItem(customer.Id, shoppingCartItem);
 

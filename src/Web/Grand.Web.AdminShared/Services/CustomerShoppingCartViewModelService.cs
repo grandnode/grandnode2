@@ -102,9 +102,7 @@ public class CustomerShoppingCartViewModelService(
                 cart.RentalStartDateUtc,
                 cart.RentalEndDateUtc,
                 cart.Quantity,
-                true,
-                cart.ReservationId,
-                shoppingCartId);
+                true);
         return new List<string>();
     }
 }
