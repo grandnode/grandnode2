@@ -108,6 +108,15 @@ public class ProductReservationService : IProductReservationService
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(plan.Interval);
 
+        //a second generation of the product reading the slots before this one wrote them would add them again
+        await using (await _resourceLock.Acquire([LockKey(product.Id)]))
+        {
+            return await AddMissingSlots(product, plan);
+        }
+    }
+
+    private async Task<ReservationCalendarResult> AddMissingSlots(Product product, ReservationCalendarPlan plan)
+    {
         var byDays = plan.IntervalUnit == IntervalUnit.Day;
         //a day range books a resource and an hour slot is booked alone, so the slots of a product are all of one kind
         if (byDays != (product.IntervalUnitId == IntervalUnit.Day) &&
@@ -115,17 +124,19 @@ public class ProductReservationService : IProductReservationService
                 _productReservationRepository.Table.Where(x => x.ProductId == product.Id)))
             return new ReservationCalendarResult(0, 0, IntervalUnitChanged: true);
 
-        var resource = byDays ? plan.Resource ?? "" : "";
-        var parameter = byDays ? "" : plan.Parameter ?? "";
+        //stored as the slots generated before: FindGroupToBook groups day slots by the resource as stored, null included
+        var resource = byDays ? plan.Resource : "";
+        var parameter = byDays ? "" : plan.Parameter;
         var quantity = byDays ? 1 : plan.Quantity;
 
         var from = plan.StartDate.Date;
-        var to = plan.EndDate.Date.AddDays(1);
+        //the last tick of the end date: a day added to the last date of the calendar would not exist
+        var to = plan.EndDate.Date.AddTicks(TimeSpan.TicksPerDay - 1);
         var inRange = await _productReservationRepository.ToListAsync(_productReservationRepository.Table
-            .Where(x => x.ProductId == product.Id && x.Date >= from && x.Date < to));
+            .Where(x => x.ProductId == product.Id && x.Date >= from && x.Date <= to));
         //compared in UTC: a slot is read back in UTC (MongoDB) or local time (LiteDB), the plan is in neither
         var existing = inRange
-            .Where(x => (x.Resource ?? "") == resource && (x.Parameter ?? "") == parameter)
+            .Where(x => (x.Resource ?? "") == (resource ?? "") && (x.Parameter ?? "") == (parameter ?? ""))
             .CountBy(x => x.Date.ToUniversalTime())
             .ToDictionary();
 

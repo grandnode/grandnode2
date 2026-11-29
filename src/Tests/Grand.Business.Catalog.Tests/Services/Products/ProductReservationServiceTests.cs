@@ -530,4 +530,44 @@ public class ProductReservationServiceTests
 
         Assert.AreEqual(new ReservationCalendarResult(1, 0), result);
     }
+
+    //FindGroupToBook groups by the stored resource: a slot without one must stay null, as slots generated before
+    [TestMethod]
+    public async Task GenerateCalendar_NoResourceOrParameter_StoresNullAsBefore()
+    {
+        await _service.GenerateCalendar(DayProduct, Plan(IntervalUnit.Day, Monday(), Monday(), [DayOfWeek.Monday]));
+        var hourProduct = new Product { Id = "p2", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+        await _service.GenerateCalendar(hourProduct, Plan(IntervalUnit.Hour, Monday(), Monday(), [DayOfWeek.Monday]));
+
+        var day = _repository.Table.Single(x => x.ProductId == "p1");
+        var hour = _repository.Table.Single(x => x.ProductId == "p2");
+        Assert.IsNull(day.Resource);
+        Assert.AreEqual("", day.Parameter);
+        Assert.AreEqual("", hour.Resource);
+        Assert.IsNull(hour.Parameter);
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_TwiceAtOnce_CreatesThePlanOnce()
+    {
+        var plan = Plan(IntervalUnit.Hour, Monday(), Monday(6), [DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Friday],
+            1, "08:00", "17:00", quantity: 2, parameter: "P");
+
+        var results = await Task.WhenAll(_service.GenerateCalendar(HourProduct, plan),
+            _service.GenerateCalendar(HourProduct, plan));
+
+        Assert.AreEqual(60, _repository.Table.Count());
+        Assert.AreEqual(60, results.Sum(x => x.Created));
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_LastDayOfTheCalendar_DoesNotOverflow()
+    {
+        var last = DateTime.MaxValue.Date;
+
+        var result = await _service.GenerateCalendar(DayProduct,
+            Plan(IntervalUnit.Day, last, last, [last.DayOfWeek], resource: "A"));
+
+        Assert.AreEqual(new ReservationCalendarResult(1, 0), result);
+    }
 }

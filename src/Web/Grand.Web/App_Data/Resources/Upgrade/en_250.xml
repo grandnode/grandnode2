@@ -2883,4 +2883,7 @@
 	<Resource Name="Vendor.Catalog.Products.Calendar.LimitReached" Area="Vendor">
 		<Value>This would add more than {0} slots. Generate a shorter period.</Value>
 	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay" Area="Admin">
+		<Value>Slots by minutes or hours need an interval shorter than a day. Use days for a longer one.</Value>
+	</Resource>
 </Language>

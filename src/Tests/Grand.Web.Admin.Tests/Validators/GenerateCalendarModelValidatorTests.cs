@@ -87,6 +87,31 @@ public class GenerateCalendarModelValidatorTests
         await AssertInvalid(model, nameof(model.Interval));
     }
 
+    //slots by minutes or hours fill the hours of each day; a longer step is a calendar by days
+    [TestMethod]
+    [DataRow(IntervalUnit.Minute, 24 * 60)]
+    [DataRow(IntervalUnit.Hour, 24)]
+    [DataRow(IntervalUnit.Hour, 3_000_000)]
+    public async Task IntervalOfADayOrMoreByMinutesOrHours_IsInvalid(IntervalUnit unit, int interval)
+    {
+        var model = Model(unit);
+        model.Interval = interval;
+
+        await AssertInvalid(model, nameof(model.Interval));
+    }
+
+    [TestMethod]
+    [DataRow(IntervalUnit.Minute, 24 * 60 - 1)]
+    [DataRow(IntervalUnit.Hour, 23)]
+    [DataRow(IntervalUnit.Day, 48)]
+    public async Task IntervalShorterThanADayOrByDays_IsValid(IntervalUnit unit, int interval)
+    {
+        var model = Model(unit);
+        model.Interval = interval;
+
+        Assert.IsTrue((await _validator.ValidateAsync(model)).IsValid);
+    }
+
     [TestMethod]
     public async Task UnknownIntervalUnit_IsInvalid()
     {

@@ -32,6 +32,10 @@ public class GenerateCalendarModelValidator : BaseGrandValidator<ProductModel.Ge
         //a calendar by days has a slot a day per resource, with no times and no quantity
         When(x => x.IntervalUnit != (int)IntervalUnit.Day, () =>
         {
+            //the slots fill the hours of each day, so a step of a day or more is a calendar by days
+            RuleFor(x => x.Interval)
+                .Must((x, interval) => x.IntervalUnit == (int)IntervalUnit.Hour ? interval < 24 : interval < 24 * 60)
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay"));
             //the end time is the last slot of a day
             RuleFor(x => x.EndTime).Must((x, endTime) => endTime.TimeOfDay >= x.StartTime.TimeOfDay)
                 .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.EndTime.BeforeStartTime"));
