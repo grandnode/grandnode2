@@ -3,6 +3,7 @@ using Grand.Data;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
+using Grand.Infrastructure.Events;
 using Grand.Mediator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -300,6 +301,90 @@ public class ProductReservationServiceTests
 
         Assert.IsNull(booked);
         Assert.AreEqual(0, _repository.Table.Count(x => x.OrderId == "o1"));
+    }
+
+    private async Task Hold(ShoppingCartItem item, params ProductReservation[] slots)
+    {
+        foreach (var slot in slots)
+            await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper
+                { CustomerId = "c1", ShoppingCartItemId = item.Id, ReservationId = slot.Id });
+    }
+
+    [TestMethod]
+    public async Task TryBook_DayRange_BooksTheHeldResource()
+    {
+        await InsertSlot(Day(10), "A");
+        await InsertSlot(Day(11), "A");
+        var b10 = await InsertSlot(Day(10), "B");
+        var b11 = await InsertSlot(Day(11), "B");
+        var item = DayRange(10, 12);
+        item.Id = "sci1";
+        await Hold(item, b10, b11);
+
+        var booked = await _service.TryBook(DayProduct, item, "o1");
+
+        Assert.IsNotNull(booked);
+        CollectionAssert.AreEquivalent(new[] { b10.Id, b11.Id }, booked.Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
+    public async Task TryBook_DayRangeHeldSlotTaken_BooksAnotherResource()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+        var b10 = await InsertSlot(Day(10), "B");
+        var b11 = await InsertSlot(Day(11), "B", "other");
+        var item = DayRange(10, 12);
+        item.Id = "sci1";
+        await Hold(item, b10, b11);
+
+        var booked = await _service.TryBook(DayProduct, item, "o1");
+
+        Assert.IsNotNull(booked);
+        CollectionAssert.AreEquivalent(new[] { a10.Id, a11.Id }, booked.Select(x => x.Id).ToList());
+        Assert.AreEqual("", (await _repository.GetByIdAsync(b10.Id))!.OrderId);
+    }
+
+    [TestMethod]
+    public async Task TryBook_DayRange_TakesTheResourceFirstByDate()
+    {
+        //B was added first, but A's slots come earlier in the day - the order the cart sees them in
+        await InsertSlot(Day(10).AddHours(1), "B");
+        await InsertSlot(Day(11).AddHours(1), "B");
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+
+        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1");
+
+        Assert.IsNotNull(booked);
+        CollectionAssert.AreEquivalent(new[] { a10.Id, a11.Id }, booked.Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
+    public async Task TryBook_DayRange_PublishesAnEventPerSlot()
+    {
+        await InsertSlot(Day(10), "A");
+        await InsertSlot(Day(11), "A");
+
+        await _service.TryBook(DayProduct, DayRange(10, 12), "o1");
+
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.OrderId == "o1"),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task CancelReservationsByOrderId_PublishesAnEventPerSlot()
+    {
+        await InsertSlot(Day(10), "A", "o1");
+        await InsertSlot(Day(11), "A", "o1");
+        await InsertSlot(Day(12), "A", "o2");
+
+        await _service.CancelReservationsByOrderId("o1");
+
+        Assert.AreEqual(0, _repository.Table.Count(x => x.OrderId == "o1"));
+        Assert.AreEqual(1, _repository.Table.Count(x => x.OrderId == "o2"));
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.OrderId == ""),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [TestMethod]

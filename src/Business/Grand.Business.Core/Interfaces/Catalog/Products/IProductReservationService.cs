@@ -28,8 +28,9 @@ public interface IProductReservationService
     Task DeleteProductReservation(ProductReservation productReservation);
 
     /// <summary>
-    ///     Books for an order the vacant slots a cart item names: its slot, or for a date range the slots of the first
-    ///     resource free for the whole period. Other checkouts of the product wait meanwhile, so a slot is booked once.
+    ///     Books for an order the vacant slots a cart item names: its slot, or for a date range the slots held for it
+    ///     when it was added, else the slots of the first resource free for the whole period. Other checkouts of the
+    ///     product wait meanwhile, so a slot is booked once.
     /// </summary>
     /// <param name="product">Reservation product of the cart item</param>
     /// <param name="shoppingCartItem">Cart item</param>

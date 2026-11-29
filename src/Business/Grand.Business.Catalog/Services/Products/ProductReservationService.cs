@@ -71,16 +71,21 @@ public class ProductReservationService : IProductReservationService
         ArgumentNullException.ThrowIfNull(shoppingCartItem);
         ArgumentException.ThrowIfNullOrEmpty(orderId);
 
-        await using var _ = await _resourceLock.Acquire([LockKey(product.Id)]);
+        IList<ProductReservation> slots;
+        await using (await _resourceLock.Acquire([LockKey(product.Id)]))
+        {
+            slots = await VacantSlotsToBook(product, shoppingCartItem);
+            //a cart item with no slot to book would be paid for and get none
+            if (slots.Count == 0)
+                return null;
 
-        var slots = await VacantSlotsToBook(product, shoppingCartItem);
-        //a cart item with no slot to book would be paid for and get none
-        if (slots.Count == 0)
-            return null;
+            var ids = slots.Select(x => x.Id).ToList();
+            await _productReservationRepository.UpdateManyAsync(x => ids.Contains(x.Id),
+                UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, orderId));
+        }
 
         foreach (var slot in slots)
         {
-            await _productReservationRepository.UpdateField(slot.Id, x => x.OrderId, orderId);
             slot.OrderId = orderId;
 
             //event
@@ -177,9 +182,24 @@ public class ProductReservationService : IProductReservationService
     /// <param name="orderId"></param>
     public virtual async Task CancelReservationsByOrderId(string orderId)
     {
-        if (!string.IsNullOrEmpty(orderId))
-            await _productReservationRepository.UpdateManyAsync(x => x.OrderId == orderId,
-                UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, ""));
+        if (string.IsNullOrEmpty(orderId))
+            return;
+
+        var slots = await _productReservationRepository.ToListAsync(
+            _productReservationRepository.Table.Where(x => x.OrderId == orderId));
+        if (slots.Count == 0)
+            return;
+
+        await _productReservationRepository.UpdateManyAsync(x => x.OrderId == orderId,
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, ""));
+
+        foreach (var slot in slots)
+        {
+            slot.OrderId = "";
+
+            //event
+            await _mediator.EntityUpdated(slot);
+        }
     }
 
     /// <summary>
@@ -230,13 +250,35 @@ public class ProductReservationService : IProductReservationService
 
         if (!shoppingCartItem.RentalStartDateUtc.HasValue || !shoppingCartItem.RentalEndDateUtc.HasValue)
             return [];
+        var start = shoppingCartItem.RentalStartDateUtc.Value;
+        var end = shoppingCartItem.RentalEndDateUtc.Value;
 
-        var vacant = await _productReservationRepository.ToListAsync(_productReservationRepository.Table
-            .Where(x => x.ProductId == product.Id && (x.OrderId == "" || x.OrderId == null)));
-        var groupToBook = vacant.FindGroupToBook(product, shoppingCartItem.RentalStartDateUtc.Value,
-            shoppingCartItem.RentalEndDateUtc.Value);
-        return groupToBook?.InRentalPeriod(product, shoppingCartItem.RentalStartDateUtc.Value,
-            shoppingCartItem.RentalEndDateUtc.Value).ToList() ?? [];
+        //the slots held for the cart item when it was added, so the order gets the resource the customer was shown
+        var held = (await GetCustomerReservationsHelperBySciId(shoppingCartItem.Id))
+            .Select(x => x.ReservationId).ToList();
+        if (held.Count > 0)
+        {
+            var heldSlots = await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
+                .Where(x => held.Contains(x.Id)));
+            var heldGroup = heldSlots.FindGroupToBook(product, start, end);
+            if (heldGroup != null)
+                return heldGroup.InRentalPeriod(product, start, end).ToList();
+        }
+
+        //only the date part of a stored slot counts, so a day either side covers any time-of-day offset
+        var from = start.Date.AddDays(-1);
+        var to = end.Date.AddDays(2);
+        var vacant = await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
+            .Where(x => x.Date >= from && x.Date < to)
+            .OrderBy(x => x.Date));
+        var groupToBook = vacant.FindGroupToBook(product, start, end);
+        return groupToBook?.InRentalPeriod(product, start, end).ToList() ?? [];
+    }
+
+    private IQueryable<ProductReservation> VacantSlots(string productId)
+    {
+        return _productReservationRepository.Table
+            .Where(x => x.ProductId == productId && (x.OrderId == "" || x.OrderId == null));
     }
 
     private static string LockKey(string productId)
