@@ -163,6 +163,48 @@ public class ActionCartController : BasePublicController
         return customerEnteredPriceConverted;
     }
 
+    /// <summary>
+    ///     Reads what a reservation product is put in the cart with: the slot of an hour/minute product or the dates of a day product
+    /// </summary>
+    private async Task<(JsonResult? fail, DateTime? rentalStartDate, DateTime? rentalEndDate, string? parameter,
+        string? duration)> GetReservation(Product product, ProductDetailsCart model)
+    {
+        product.ParseReservationDates(model.ReservationDatepickerFrom, model.ReservationDatepickerTo,
+            out var rentalStartDate, out var rentalEndDate);
+
+        switch (product.IntervalUnitId)
+        {
+            case IntervalUnit.Hour or IntervalUnit.Minute when string.IsNullOrEmpty(model.Reservation):
+                return (Json(new {
+                    success = false,
+                    message = _translationService.GetResource("Product.Addtocart.Reservation.Required")
+                }), null, null, "", "");
+            case IntervalUnit.Hour or IntervalUnit.Minute:
+            {
+                var reservation = await _productReservationService.GetProductReservation(model.Reservation);
+                if (reservation == null || reservation.ProductId != product.Id)
+                    return (Json(new {
+                        success = false,
+                        message = _translationService.GetResource("ShoppingCart.Reservation.NoReservationFound")
+                    }), null, null, "", "");
+                return (null, reservation.Date, rentalEndDate, reservation.Parameter, reservation.Duration);
+            }
+            case IntervalUnit.Day:
+            {
+                const string datePickerFormat = "MM/dd/yyyy";
+                if (!string.IsNullOrEmpty(model.ReservationDatepickerFrom))
+                    rentalStartDate = DateTime.ParseExact(model.ReservationDatepickerFrom, datePickerFormat,
+                        CultureInfo.InvariantCulture);
+                if (!string.IsNullOrEmpty(model.ReservationDatepickerTo))
+                    rentalEndDate = DateTime.ParseExact(model.ReservationDatepickerTo, datePickerFormat,
+                        CultureInfo.InvariantCulture);
+                break;
+            }
+        }
+
+        return (null, rentalStartDate, rentalEndDate, "", "");
+    }
+
     #endregion
 
     #region Public methods
@@ -348,50 +390,18 @@ public class ActionCartController : BasePublicController
                 model.SenderName,
                 model.SenderEmail,
                 model.Message).ToList();
-        //rental attributes
+        //product reservation
         DateTime? rentalStartDate = null;
         DateTime? rentalEndDate = null;
+        string? parameter = "";
+        string? duration = "";
         if (product.ProductTypeId == ProductType.Reservation)
-            product.ParseReservationDates(model.ReservationDatepickerFrom, model.ReservationDatepickerTo,
-                out rentalStartDate, out rentalEndDate);
-
-        //product reservation
-        var parameter = "";
-        var duration = "";
-        if (product.ProductTypeId == ProductType.Reservation)
-            switch (product.IntervalUnitId)
-            {
-                case IntervalUnit.Hour or IntervalUnit.Minute when string.IsNullOrEmpty(model.Reservation):
-                    return Json(new {
-                        success = false,
-                        message = _translationService.GetResource("Product.Addtocart.Reservation.Required")
-                    });
-                case IntervalUnit.Hour or IntervalUnit.Minute:
-                {
-                    var reservation = await _productReservationService.GetProductReservation(model.Reservation);
-                    if (reservation == null || reservation.ProductId != product.Id)
-                        return Json(new {
-                            success = false,
-                            message = _translationService.GetResource("ShoppingCart.Reservation.NoReservationFound")
-                        });
-                    duration = reservation.Duration;
-                    rentalStartDate = reservation.Date;
-                    parameter = reservation.Parameter;
-                    break;
-                }
-                case IntervalUnit.Day:
-                {
-                    const string datePickerFormat = "MM/dd/yyyy";
-                    if (!string.IsNullOrEmpty(model.ReservationDatepickerFrom))
-                        rentalStartDate = DateTime.ParseExact(model.ReservationDatepickerFrom, datePickerFormat,
-                            CultureInfo.InvariantCulture);
-                    if (!string.IsNullOrEmpty(model.ReservationDatepickerTo))
-                        rentalEndDate = DateTime.ParseExact(model.ReservationDatepickerTo, datePickerFormat,
-                            CultureInfo.InvariantCulture);
-
-                    break;
-                }
-            }
+        {
+            JsonResult? fail;
+            (fail, rentalStartDate, rentalEndDate, parameter, duration) = await GetReservation(product, model);
+            if (fail != null)
+                return fail;
+        }
 
         //save item
         var addToCartWarnings = new List<string>();
@@ -593,47 +603,20 @@ public class ActionCartController : BasePublicController
                 model.SenderEmail,
                 model.Message).ToList();
 
-        //rental attributes
+        //product reservation; a product of another type keeps the item's dates and has no slot
         var rentalStartDate = cart.RentalStartDateUtc;
         var rentalEndDate = cart.RentalEndDateUtc;
+        string? reservationId = null;
+        string? parameter = null;
+        string? duration = null;
         if (product.ProductTypeId == ProductType.Reservation)
-            product.ParseReservationDates(model.ReservationDatepickerFrom, model.ReservationDatepickerTo,
-                out rentalStartDate, out rentalEndDate);
-
-        //product reservation
-        if (product.ProductTypeId == ProductType.Reservation)
-            switch (product.IntervalUnitId)
-            {
-                case IntervalUnit.Hour or IntervalUnit.Minute when string.IsNullOrEmpty(model.Reservation):
-                    return Json(new {
-                        success = false,
-                        message = _translationService.GetResource("Product.Addtocart.Reservation.Required")
-                    });
-                case IntervalUnit.Hour or IntervalUnit.Minute:
-                {
-                    var reservation = await _productReservationService.GetProductReservation(model.Reservation);
-                    if (reservation == null || reservation.ProductId != product.Id)
-                        return Json(new {
-                            success = false,
-                            message = _translationService.GetResource("ShoppingCart.Reservation.NoReservationFound")
-                        });
-
-                    rentalStartDate = reservation.Date;
-                    break;
-                }
-                case IntervalUnit.Day:
-                {
-                    const string datePickerFormat = "MM/dd/yyyy";
-                    if (!string.IsNullOrEmpty(model.ReservationDatepickerFrom))
-                        rentalStartDate = DateTime.ParseExact(model.ReservationDatepickerFrom, datePickerFormat,
-                            CultureInfo.InvariantCulture);
-                    if (!string.IsNullOrEmpty(model.ReservationDatepickerTo))
-                        rentalEndDate = DateTime.ParseExact(model.ReservationDatepickerTo, datePickerFormat,
-                            CultureInfo.InvariantCulture);
-
-                    break;
-                }
-            }
+        {
+            JsonResult? fail;
+            (fail, rentalStartDate, rentalEndDate, parameter, duration) = await GetReservation(product, model);
+            if (fail != null)
+                return fail;
+            reservationId = model.Reservation ?? "";
+        }
 
         //save item
         var addToCartWarnings = new List<string>();
@@ -644,7 +627,8 @@ public class ActionCartController : BasePublicController
         addToCartWarnings.AddRange(await _shoppingCartService.UpdateShoppingCartItem(_contextAccessor.WorkContext.CurrentCustomer,
             _contextAccessor.WorkContext.WorkingLanguage,
             cart.Id, warehouseId, attributes,
-            customerEnteredPriceConverted, rentalStartDate, rentalEndDate, model.EnteredQuantity));
+            customerEnteredPriceConverted, rentalStartDate, rentalEndDate, model.EnteredQuantity, true,
+            reservationId, parameter, duration));
 
         if (addToCartWarnings.Any())
             //cannot be updated the cart/wishlist

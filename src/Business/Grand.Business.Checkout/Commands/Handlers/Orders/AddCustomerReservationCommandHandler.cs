@@ -17,6 +17,11 @@ public class AddCustomerReservationCommandHandler : IRequestHandler<AddCustomerR
 
     public async Task<bool> Handle(AddCustomerReservationCommand request, CancellationToken cancellationToken)
     {
+        //a cart item holds only the slots of its current choice; an edited item frees its old ones first
+        foreach (var held in await _productReservationService.GetCustomerReservationsHelperBySciId(
+                     request.ShoppingCartItem.Id))
+            await _productReservationService.DeleteCustomerReservationsHelper(held);
+
         if (request.RentalStartDate.HasValue && request.RentalEndDate.HasValue)
         {
             var reservations =

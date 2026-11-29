@@ -313,14 +313,16 @@ public class ShoppingCartService : IShoppingCartService
     /// <param name="rentalEndDate">Rental end date</param>
     /// <param name="quantity">New shopping cart item quantity</param>
     /// <param name="resetCheckoutData">A value indicating whether to reset checkout data</param>
-    /// <param name="reservationId"></param>
-    /// <param name="sciId"></param>
+    /// <param name="reservationId">Reservation slot ident; null keeps the item's slot, parameter and duration</param>
+    /// <param name="parameter">Parameter for reservation</param>
+    /// <param name="duration">Duration for reservation</param>
     /// <returns>Warnings</returns>
     public virtual async Task<IList<string>> UpdateShoppingCartItem(Customer customer, Language language,
         string shoppingCartItemId, string? warehouseId, IList<CustomAttribute> attributes,
         double? customerEnteredPrice = null,
         DateTime? rentalStartDate = null, DateTime? rentalEndDate = null,
-        int quantity = 1, bool resetCheckoutData = true, string? reservationId = "", string sciId = "")
+        int quantity = 1, bool resetCheckoutData = true,
+        string? reservationId = null, string? parameter = null, string? duration = null)
     {
         ArgumentNullException.ThrowIfNull(customer);
 
@@ -335,6 +337,18 @@ public class ShoppingCartService : IShoppingCartService
         {
             var product = await _productService.GetProductById(shoppingCartItem.ProductId);
             ArgumentNullException.ThrowIfNull(product);
+            //the slots held for the item follow a new slot or new dates, so the order books what the cart shows
+            var reservationChanged = product.ProductTypeId == ProductType.Reservation &&
+                                     ((reservationId != null && reservationId != shoppingCartItem.ReservationId) ||
+                                      rentalStartDate != shoppingCartItem.RentalStartDateUtc ||
+                                      rentalEndDate != shoppingCartItem.RentalEndDateUtc);
+            if (reservationId != null)
+            {
+                shoppingCartItem.ReservationId = reservationId;
+                shoppingCartItem.Parameter = parameter;
+                shoppingCartItem.Duration = duration;
+            }
+
             shoppingCartItem.Quantity = quantity;
             shoppingCartItem.WarehouseId = warehouseId;
             shoppingCartItem.Attributes = attributes;
@@ -353,6 +367,16 @@ public class ShoppingCartService : IShoppingCartService
             if (warnings.Any()) return warnings;
             //if everything is OK, then update a shopping cart item
             await _customerService.UpdateShoppingCartItem(customer.Id, shoppingCartItem);
+
+            if (reservationChanged)
+                await _mediator.Send(new AddCustomerReservationCommand {
+                    Customer = customer,
+                    Product = product,
+                    ShoppingCartItem = shoppingCartItem,
+                    RentalStartDate = shoppingCartItem.RentalStartDateUtc,
+                    RentalEndDate = shoppingCartItem.RentalEndDateUtc,
+                    ReservationId = shoppingCartItem.ReservationId
+                });
 
             //event notification
             await _mediator.EntityUpdated(shoppingCartItem);

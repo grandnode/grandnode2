@@ -591,6 +591,70 @@ public class ShoppingCartValidatorsTests
     }
 
     [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_EditedItemKeepsItsOwnSlot_Success()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        var shoppingCartItem = new ShoppingCartItem { Id = "sci1", ProductId = "1", Quantity = 1, ReservationId = "slot1" };
+        var customer = new Customer { Id = "c1" };
+        customer.ShoppingCartItems.Add(shoppingCartItem);
+        _productReservationServiceMock.Setup(x => x.GetCustomerReservationsHelpers("c1"))
+            .ReturnsAsync(new List<CustomerReservationsHelper> {
+                new() { CustomerId = "c1", ReservationId = "slot1", ShoppingCartItemId = "sci1" }
+            });
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot1"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot1", ProductId = "1" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(customer, product, shoppingCartItem, Language));
+
+        //Assert
+        Assert.IsTrue(result.IsValid);
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_EditedItemTakesSlotOfAnotherItem_Fail()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.AlreadyReservation",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("AlreadyReservation");
+        //the item is edited onto slot2, which the customer's other cart item holds
+        var shoppingCartItem = new ShoppingCartItem { Id = "sci1", ProductId = "1", Quantity = 1, ReservationId = "slot2" };
+        var customer = new Customer { Id = "c1" };
+        customer.ShoppingCartItems.Add(shoppingCartItem);
+        customer.ShoppingCartItems.Add(new ShoppingCartItem { Id = "sci2", ProductId = "1", Quantity = 1, ReservationId = "slot2" });
+        _productReservationServiceMock.Setup(x => x.GetCustomerReservationsHelpers("c1"))
+            .ReturnsAsync(new List<CustomerReservationsHelper> {
+                new() { CustomerId = "c1", ReservationId = "slot1", ShoppingCartItemId = "sci1" },
+                new() { CustomerId = "c1", ReservationId = "slot2", ShoppingCartItemId = "sci2" }
+            });
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot2"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot2", ProductId = "1" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(customer, product, shoppingCartItem, Language));
+
+        //Assert
+        Assert.IsFalse(result.IsValid);
+        Assert.IsTrue(result.Errors.Any(x => x.ErrorMessage == "AlreadyReservation"));
+    }
+
+    [TestMethod]
     public async Task ShoppingCartReservationProductValidator_SlotOfAnotherProduct_Fail()
     {
         //Arrange

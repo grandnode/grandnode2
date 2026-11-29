@@ -56,10 +56,11 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                     return;
                 }
 
+                //the item's own hold does not count, so an edited item may keep its slot but not take another item's
                 var reservations = await productReservationService.GetCustomerReservationsHelpers(value.Customer.Id);
-                if (value.Customer.ShoppingCartItems.All(x => x.Id != value.ShoppingCartItem.Id))
-                    if (reservations.Any(x => x.ReservationId == value.ShoppingCartItem.ReservationId))
-                        context.AddFailure(translationService.GetResource("ShoppingCart.AlreadyReservation", value.Language.Id));
+                if (reservations.Any(x => x.ReservationId == value.ShoppingCartItem.ReservationId &&
+                                          x.ShoppingCartItemId != value.ShoppingCartItem.Id))
+                    context.AddFailure(translationService.GetResource("ShoppingCart.AlreadyReservation", value.Language.Id));
             }
 
             if (value.ShoppingCartItem.RentalStartDateUtc.HasValue && value.ShoppingCartItem.RentalEndDateUtc.HasValue)
