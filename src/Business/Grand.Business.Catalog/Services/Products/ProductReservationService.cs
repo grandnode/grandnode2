@@ -92,6 +92,7 @@ public class ProductReservationService : IProductReservationService
             .GroupBy(x => x.Parameter ?? "")
             .Select(g => new FirstVacantDate(g.Key, g.Min(x => x.Date)))
             .OrderBy(x => x.Date)
+            .ThenBy(x => x.Parameter, StringComparer.Ordinal)
             .ToList();
     }
 

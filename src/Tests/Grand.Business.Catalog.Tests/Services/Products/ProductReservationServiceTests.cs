@@ -92,6 +92,19 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public async Task GetFirstVacantDates_SameFirstDate_OrderedByParameter()
+    {
+        var from = new DateTime(2030, 3, 10, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var parameter in new[] { "Beginner", "Advanced", "Expert" })
+            await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from, Parameter = parameter });
+
+        var result = await _service.GetFirstVacantDates("1", from);
+
+        CollectionAssert.AreEqual(new[] { "Advanced", "Beginner", "Expert" },
+            result.Select(x => x.Parameter).ToArray());
+    }
+
+    [TestMethod]
     public async Task GetFirstVacantDates_SkipsExcludedSlots()
     {
         var from = new DateTime(2030, 3, 10, 0, 0, 0, DateTimeKind.Utc);
