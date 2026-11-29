@@ -175,7 +175,7 @@ public class ShippingPointRateProvider : IShippingRateCalculationProvider
 
     public ShippingRateCalculationType ShippingRateCalculationType => ShippingRateCalculationType.Off;
 
-    public IShipmentTracker ShipmentTracker => null;
+    public IShipmentTracker? ShipmentTracker => null;
 
     public string ConfigurationUrl => ShippingPointRateDefaults.ConfigurationUrl;
 
