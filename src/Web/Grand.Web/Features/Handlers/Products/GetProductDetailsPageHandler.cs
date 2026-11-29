@@ -1135,26 +1135,12 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
             if (updateCartItem == null)
             {
-                var reservations =
-                    await _productReservationService.GetProductReservationsByProductId(product.Id, true, null);
-                var inCart = _contextAccessor.WorkContext.CurrentCustomer.ShoppingCartItems
-                    .Where(x => !string.IsNullOrEmpty(x.ReservationId)).ToList();
-                foreach (var cartItem in inCart)
-                {
-                    var matching = reservations.Where(x => x.Id == cartItem.ReservationId);
-                    if (matching.Any()) reservations.Remove(matching.First());
-                }
+                //where the calendar opens; the month list itself leaves out the slots already in the cart
+                var now = DateTime.UtcNow;
+                model.StartDate = await _productReservationService.GetFirstVacantDate(product.Id, now) ?? now;
 
-                if (reservations.Any())
-                {
-                    var first = reservations.Where(x => x.Date >= DateTime.UtcNow).MinBy(x => x.Date);
-                    model.StartDate = first?.Date ?? DateTime.UtcNow;
-                }
-
-                var list = reservations.GroupBy(x => x.Parameter).ToList().Select(x => x.Key);
-                foreach (var item in list)
-                    if (!string.IsNullOrEmpty(item))
-                        model.Parameters.Add(new SelectListItem { Text = item, Value = item });
+                foreach (var item in await _productReservationService.GetVacantParameters(product.Id, now))
+                    model.Parameters.Add(new SelectListItem { Text = item, Value = item });
 
                 if (model.Parameters.Any()) model.Parameters.Insert(0, new SelectListItem { Text = "", Value = "" });
             }

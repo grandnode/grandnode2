@@ -240,12 +240,24 @@ public class ProductController : BasePublicController
     #region Calendar
 
     [HttpPost]
-    public virtual async Task<IActionResult> GetDatesForMonth(string productId, int month, string parameter, int year,
+    public virtual async Task<IActionResult> GetDatesForMonth(string productId, int month, string? parameter, int year,
         [FromServices] IProductReservationService productReservationService)
     {
-        var allReservations = await productReservationService.GetProductReservationsByProductId(productId, true, null);
-        var query = allReservations.Where(
-            x => x.Date.Month == month && x.Date.Year == year && x.Date >= DateTime.UtcNow);
+        var product = await _productService.GetProductById(productId);
+        if (product == null || !await CanViewOnStorefront(product))
+            return Json(Array.Empty<object>());
+
+        if (month is < 1 or > 12 || year is < 1 or > 9998)
+            return Json(Array.Empty<object>());
+        var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = monthStart.AddMonths(1);
+        var now = DateTime.UtcNow;
+        if (to <= now)
+            return Json(Array.Empty<object>());
+        var from = monthStart > now ? monthStart : now;
+
+        IEnumerable<ProductReservation> query =
+            await productReservationService.GetProductReservationsByProductId(productId, true, from, to);
         if (!string.IsNullOrEmpty(parameter)) query = query.Where(x => x.Parameter == parameter);
 
         var reservations = query.ToList();
@@ -257,7 +269,8 @@ public class ProductController : BasePublicController
             if (match != null) reservations.Remove(match);
         }
 
-        var toReturn = reservations.GroupBy(x => x.Date).Select(x => x.First()).ToList();
+        //the calendar script reads only these two fields
+        var toReturn = reservations.GroupBy(x => x.Date).Select(x => new { x.First().Id, Date = x.Key }).ToList();
 
         return Json(toReturn);
     }
@@ -282,6 +295,18 @@ public class ProductController : BasePublicController
     #endregion
 
     #region Utilities
+
+    //the same rules as the product page: published (or previewed by a catalog manager), customer groups, store
+    private async Task<bool> CanViewOnStorefront(Product product)
+    {
+        var customer = _contextAccessor.WorkContext.CurrentCustomer;
+        if (!product.Published && !_catalogSettings.AllowViewUnpublishedProductPage &&
+            !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
+            return false;
+
+        return _aclService.Authorize(product, customer) &&
+               _aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id);
+    }
 
     //the view counter is statistics only - a failed write must not fail the page
     private async Task CountProductView(Product product)

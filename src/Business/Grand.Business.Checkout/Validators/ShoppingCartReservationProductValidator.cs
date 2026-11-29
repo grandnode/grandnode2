@@ -66,7 +66,7 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
             if (value.ShoppingCartItem.RentalStartDateUtc.HasValue && value.ShoppingCartItem.RentalEndDateUtc.HasValue)
             {
                 var reservations =
-                    await productReservationService.GetProductReservationsByProductId(value.Product.Id, true, null);
+                    await productReservationService.GetProductReservationsByProductId(value.Product.Id, true, null, null);
                 var reserved = await productReservationService.GetCustomerReservationsHelpers(value.Customer.Id);
                 foreach (var item in reserved.Where(x => x.ShoppingCartItemId != value.ShoppingCartItem.Id))
                 {

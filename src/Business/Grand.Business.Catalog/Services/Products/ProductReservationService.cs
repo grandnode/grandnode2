@@ -38,12 +38,13 @@ public class ProductReservationService : IProductReservationService
     /// </summary>
     /// <param name="productId">Product Id</param>
     /// <param name="showVacant">Show vacant</param>
-    /// <param name="date">Date</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <param name="to">Slot date the range ends before (exclusive)</param>
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <returns>Product reservations</returns>
     public virtual async Task<IPagedList<ProductReservation>> GetProductReservationsByProductId(string productId,
-        bool? showVacant, DateTime? date,
+        bool? showVacant, DateTime? from, DateTime? to,
         int pageIndex = 0, int pageSize = int.MaxValue)
     {
         var query = _productReservationRepository.Table.Where(x => x.ProductId == productId);
@@ -53,16 +54,43 @@ public class ProductReservationService : IProductReservationService
                 ? query.Where(x => x.OrderId == "" || x.OrderId == null)
                 : query.Where(x => x.OrderId != "" && x.OrderId != null);
 
-        if (date.HasValue)
-        {
-            var min = new DateTime(date.Value.Year, date.Value.Month, date.Value.Day, 0, 0, 0, 0);
-            var max = new DateTime(date.Value.Year, date.Value.Month, date.Value.Day, 23, 59, 59, 999);
+        if (from.HasValue)
+            query = query.Where(x => x.Date >= from.Value);
 
-            query = query.Where(x => x.Date >= min && x.Date <= max);
-        }
+        if (to.HasValue)
+            query = query.Where(x => x.Date < to.Value);
 
         query = query.OrderBy(x => x.Date);
         return await _productReservationRepository.PagedAsync(query, pageIndex, pageSize);
+    }
+
+    /// <summary>
+    ///     Gets the date of the first vacant slot of a product at or after a date
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <returns>Date of the slot, or null when no vacant slot is left</returns>
+    public virtual async Task<DateTime?> GetFirstVacantDate(string productId, DateTime from)
+    {
+        var query = VacantSlots(productId).Where(x => x.Date >= from).OrderBy(x => x.Date);
+        var first = await _productReservationRepository.FirstOrDefaultAsync(query);
+        return first?.Date;
+    }
+
+    /// <summary>
+    ///     Gets the parameters of the vacant slots of a product at or after a date, each once
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <returns>Non-empty parameters</returns>
+    public virtual async Task<IList<string>> GetVacantParameters(string productId, DateTime from)
+    {
+        var query = VacantSlots(productId)
+            .Where(x => x.Date >= from && x.Parameter != "" && x.Parameter != null)
+            .Select(x => x.Parameter!)
+            .Distinct();
+        //a distinct result has no order of its own
+        return (await _productReservationRepository.ToListAsync(query)).Order(StringComparer.Ordinal).ToList();
     }
 
     public virtual async Task<IList<ProductReservation>?> TryBook(Product product,

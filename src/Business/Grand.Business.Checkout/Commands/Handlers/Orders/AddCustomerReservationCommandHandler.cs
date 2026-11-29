@@ -21,7 +21,7 @@ public class AddCustomerReservationCommandHandler : IRequestHandler<AddCustomerR
         if (request.RentalStartDate.HasValue && request.RentalEndDate.HasValue)
         {
             var reservations =
-                await _productReservationService.GetProductReservationsByProductId(request.Product.Id, true, null);
+                await _productReservationService.GetProductReservationsByProductId(request.Product.Id, true, null, null);
             //the item's own holds are about to be replaced, so its old slots are free for its new range
             var reserved = await _productReservationService.GetCustomerReservationsHelpers(request.Customer.Id);
             foreach (var item in reserved.Where(x => x.ShoppingCartItemId != request.ShoppingCartItem.Id))

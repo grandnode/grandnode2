@@ -53,13 +53,30 @@ public interface IProductReservationService
     /// </summary>
     /// <param name="productId">Product Id</param>
     /// <param name="showVacant">Show vacant</param>
-    /// <param name="date">Date</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <param name="to">Slot date the range ends before (exclusive)</param>
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <returns>Product reservations</returns>
     Task<IPagedList<ProductReservation>> GetProductReservationsByProductId(string productId, bool? showVacant,
-        DateTime? date,
+        DateTime? from, DateTime? to,
         int pageIndex = 0, int pageSize = int.MaxValue);
+
+    /// <summary>
+    ///     Gets the date of the first vacant slot of a product at or after a date
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <returns>Date of the slot, or null when no vacant slot is left</returns>
+    Task<DateTime?> GetFirstVacantDate(string productId, DateTime from);
+
+    /// <summary>
+    ///     Gets the parameters of the vacant slots of a product at or after a date, each once
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <returns>Non-empty parameters</returns>
+    Task<IList<string>> GetVacantParameters(string productId, DateTime from);
 
     /// <summary>
     ///     Gets product reservation for specified Id
