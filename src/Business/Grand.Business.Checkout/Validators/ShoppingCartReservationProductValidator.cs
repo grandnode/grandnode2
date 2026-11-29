@@ -22,6 +22,16 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
     {
         RuleFor(x => x).CustomAsync(async (value, context, _) =>
         {
+            //a day product is booked by its dates and an hour/minute product by its slot only;
+            //a slot id on a day product or an end date on a slot product would book more than is paid for
+            if (value.Product.IntervalUnitId == IntervalUnit.Day
+                    ? !string.IsNullOrEmpty(value.ShoppingCartItem.ReservationId)
+                    : value.ShoppingCartItem.RentalEndDateUtc.HasValue)
+            {
+                context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.NoReservationFound", value.Language.Id));
+                return;
+            }
+
             ProductReservation? reservation = null;
             if (!string.IsNullOrEmpty(value.ShoppingCartItem.ReservationId))
             {
