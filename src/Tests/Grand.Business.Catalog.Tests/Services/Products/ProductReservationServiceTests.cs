@@ -1,4 +1,5 @@
 ﻿using Grand.Business.Catalog.Services.Products;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Catalog;
@@ -395,5 +396,138 @@ public class ProductReservationServiceTests
         Assert.IsNull(await _service.TryBook(HourProduct, new ShoppingCartItem(), "o1"));
         //an empty period covers no day
         Assert.IsNull(await _service.TryBook(DayProduct, DayRange(10, 10), "o1"));
+    }
+
+    // --- GenerateCalendar ------------------------------------------------------------------------------
+
+    //2030-01-07 is a Monday; unspecified kind, as the admin form posts the dates
+    private static DateTime Monday(int addDays = 0) => new DateTime(2030, 1, 7).AddDays(addDays);
+
+    private static ReservationCalendarPlan Plan(IntervalUnit unit, DateTime start, DateTime end,
+        DayOfWeek[] weekDays, int interval = 1, string from = "08:00", string to = "08:00", int quantity = 1,
+        string? resource = null, string? parameter = null) =>
+        new(start, end, TimeSpan.Parse(from), TimeSpan.Parse(to), unit, interval, weekDays, quantity, resource,
+            parameter, $"{interval} {unit}");
+
+    [TestMethod]
+    public async Task GenerateCalendar_Day_CreatesASlotPerSelectedDayForTheResource()
+    {
+        var plan = Plan(IntervalUnit.Day, Monday(), Monday(6), [DayOfWeek.Monday, DayOfWeek.Wednesday],
+            quantity: 5, resource: "A", parameter: "ignored");
+
+        var result = await _service.GenerateCalendar(DayProduct, plan);
+
+        Assert.AreEqual(new ReservationCalendarResult(2, 0), result);
+        var slots = _repository.Table.OrderBy(x => x.Date).ToList();
+        CollectionAssert.AreEqual(new[] { Monday(), Monday(2) }, slots.Select(x => x.Date.ToLocalTime()).ToArray());
+        Assert.IsTrue(slots.All(x => x is { ProductId: "p1", Resource: "A", Parameter: "", OrderId: "", Duration: "1 Day" }));
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<EntityInserted<ProductReservation>>(),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_Minutes_StartAtTheStartTimeAndEndAtTheEndTimeIncluded()
+    {
+        var plan = Plan(IntervalUnit.Minute, Monday(), Monday(), [DayOfWeek.Monday], 90, "08:00", "11:00",
+            quantity: 2, resource: "ignored", parameter: "P");
+
+        var result = await _service.GenerateCalendar(HourProduct, plan);
+
+        Assert.AreEqual(new ReservationCalendarResult(6, 0), result);
+        var times = _repository.Table.OrderBy(x => x.Date).ToList().Select(x => x.Date.ToLocalTime().TimeOfDay);
+        CollectionAssert.AreEqual(
+            new[] { "08:00", "08:00", "09:30", "09:30", "11:00", "11:00" }.Select(TimeSpan.Parse).ToArray(),
+            times.ToArray());
+        Assert.IsTrue(_repository.Table.ToList().All(x => x is { Resource: "", Parameter: "P" }));
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_Hours_SkipTheDaysOfTheWeekNotSelected()
+    {
+        var plan = Plan(IntervalUnit.Hour, Monday(), Monday(6), [DayOfWeek.Sunday], 1, "08:00", "09:00");
+
+        var result = await _service.GenerateCalendar(HourProduct, plan);
+
+        Assert.AreEqual(new ReservationCalendarResult(2, 0), result);
+        Assert.IsTrue(_repository.Table.ToList().All(x => x.Date.ToLocalTime().Date == Monday(6)));
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_RunAgain_AddsOnlyTheMissingQuantity()
+    {
+        var plan = Plan(IntervalUnit.Hour, Monday(), Monday(), [DayOfWeek.Monday], 1, "08:00", "10:00",
+            quantity: 2, parameter: "P");
+        await _service.GenerateCalendar(HourProduct, plan);
+
+        var again = await _service.GenerateCalendar(HourProduct, plan);
+        var more = await _service.GenerateCalendar(HourProduct, plan with { Quantity = 3 });
+
+        Assert.AreEqual(new ReservationCalendarResult(0, 6), again);
+        Assert.AreEqual(new ReservationCalendarResult(3, 6), more);
+        Assert.AreEqual(9, _repository.Table.Count());
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_RunAgain_ASlotOfAnotherParameterOrResourceIsNotADuplicate()
+    {
+        var hours = Plan(IntervalUnit.Hour, Monday(), Monday(), [DayOfWeek.Monday], parameter: "P");
+        await _service.GenerateCalendar(HourProduct, hours);
+        var days = Plan(IntervalUnit.Day, Monday(), Monday(1), [DayOfWeek.Monday, DayOfWeek.Tuesday], resource: "A");
+        var dayProduct = new Product { Id = "p2", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day };
+        await _service.GenerateCalendar(dayProduct, days with { EndDate = Monday() });
+
+        var otherParameter = await _service.GenerateCalendar(HourProduct, hours with { Parameter = "Q" });
+        var otherResource = await _service.GenerateCalendar(dayProduct, days with { Resource = "B" });
+        var sameResource = await _service.GenerateCalendar(dayProduct, days);
+
+        Assert.AreEqual(new ReservationCalendarResult(1, 0), otherParameter);
+        Assert.AreEqual(new ReservationCalendarResult(2, 0), otherResource);
+        Assert.AreEqual(new ReservationCalendarResult(1, 1), sameResource);
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_MoreSlotsThanTheLimit_CreatesNothing()
+    {
+        //a slot every minute of a day: 1440
+        var plan = Plan(IntervalUnit.Minute, Monday(), Monday(), [DayOfWeek.Monday], 1, "00:00", "23:59");
+
+        var result = await _service.GenerateCalendar(HourProduct, plan);
+
+        Assert.IsTrue(result.LimitReached);
+        Assert.AreEqual(0, result.Created);
+        Assert.AreEqual(0, _repository.Table.Count());
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_SlotsByDays_RejectsAPlanByHours()
+    {
+        await _service.GenerateCalendar(DayProduct, Plan(IntervalUnit.Day, Monday(), Monday(), [DayOfWeek.Monday], resource: "A"));
+
+        var result = await _service.GenerateCalendar(DayProduct,
+            Plan(IntervalUnit.Hour, Monday(1), Monday(1), [DayOfWeek.Tuesday]));
+
+        Assert.IsTrue(result.IntervalUnitChanged);
+        Assert.AreEqual(1, _repository.Table.Count());
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_SlotsByHours_RejectsAPlanByDays()
+    {
+        await _service.GenerateCalendar(HourProduct, Plan(IntervalUnit.Hour, Monday(), Monday(), [DayOfWeek.Monday]));
+
+        var result = await _service.GenerateCalendar(HourProduct,
+            Plan(IntervalUnit.Day, Monday(1), Monday(1), [DayOfWeek.Tuesday], resource: "A"));
+
+        Assert.IsTrue(result.IntervalUnitChanged);
+        Assert.AreEqual(1, _repository.Table.Count());
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_NoSlotsYet_AcceptsAnotherUnit()
+    {
+        var result = await _service.GenerateCalendar(DayProduct,
+            Plan(IntervalUnit.Hour, Monday(), Monday(), [DayOfWeek.Monday]));
+
+        Assert.AreEqual(new ReservationCalendarResult(1, 0), result);
     }
 }

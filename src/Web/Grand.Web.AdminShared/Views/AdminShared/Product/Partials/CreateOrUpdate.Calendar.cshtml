@@ -69,6 +69,8 @@
                     <i class="bi bi-calendar-x"></i> @Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Clearcalendar"]
                 </button>
             </card-actions>
+            @* what Generate calendar did: the slots added and skipped, or why it added none *@
+            <div id="generateCalendarResult" class="alert m-3" role="status" style="white-space: pre-line" hidden></div>
         }
         <admin-grid id="reservations-grid"
                     read-only="@readOnly"
@@ -179,18 +181,26 @@
                     data: postData,
                     success: function (data) {
                         if (data.success) {
+                            showGenerateResult(data.message, "success");
                             var grid = GrandAdmin.grids.get("#reservations-grid");
                             grid.dataSource.read();
                         }
                         else {
-                            alert(data.errors);
+                            showGenerateResult(data.errors, "danger");
                         }
                     },
                     error: function () {
-                        alert('Error');
+                        showGenerateResult('Error', "danger");
                     }
                 });
             });
+
+            function showGenerateResult(text, variant) {
+                var result = document.getElementById("generateCalendarResult");
+                result.className = "alert alert-" + variant + " m-3";
+                result.textContent = text;
+                result.hidden = false;
+            }
 
             $("#clearCalendar").click(function () {
                 GrandAdmin.modal.confirm('@Loc[$"{Scope.ResourceKeyPrefix}.Common.AreYouSure"]', {

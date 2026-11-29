@@ -2847,4 +2847,40 @@
 	<Resource Name="ShoppingCart.Reservation.QuantityMustBeOne" Area="Front">
 		<Value>A reservation can only be booked with a quantity of 1</Value>
 	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Generated" Area="Admin">
+		<Value>Slots added: {0}. Already in the calendar: {1}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.LimitReached" Area="Admin">
+		<Value>This would add more than {0} slots. Generate a shorter period.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.WeekDay.Required" Area="Admin">
+		<Value>Select at least one day of the week.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndDate.BeforeStartDate" Area="Admin">
+		<Value>The end date can't be before the start date.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndDate.Required" Area="Admin">
+		<Value>Enter the end date.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndTime.BeforeStartTime" Area="Admin">
+		<Value>The end time can't be before the start time.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Interval.Positive" Area="Admin">
+		<Value>The interval must be greater than 0.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.IntervalUnit.Invalid" Area="Admin">
+		<Value>Select a valid interval unit.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Quantity.Positive" Area="Admin">
+		<Value>The quantity must be greater than 0.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.StartDate.Required" Area="Admin">
+		<Value>Enter the start date.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Generated" Area="Vendor">
+		<Value>Slots added: {0}. Already in the calendar: {1}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.LimitReached" Area="Vendor">
+		<Value>This would add more than {0} slots. Generate a shorter period.</Value>
+	</Resource>
 </Language>

@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Catalog;
@@ -93,6 +94,95 @@ public class ProductReservationService : IProductReservationService
         }
 
         return slots;
+    }
+
+    /// <summary>
+    ///     Adds to the product's calendar the slots of a plan it does not have yet
+    /// </summary>
+    /// <param name="product">Reservation product</param>
+    /// <param name="plan">Slots to generate</param>
+    /// <returns>Slots created and skipped</returns>
+    public virtual async Task<ReservationCalendarResult> GenerateCalendar(Product product, ReservationCalendarPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(plan.Interval);
+
+        var byDays = plan.IntervalUnit == IntervalUnit.Day;
+        //a day range books a resource and an hour slot is booked alone, so the slots of a product are all of one kind
+        if (byDays != (product.IntervalUnitId == IntervalUnit.Day) &&
+            await _productReservationRepository.AnyAsync(
+                _productReservationRepository.Table.Where(x => x.ProductId == product.Id)))
+            return new ReservationCalendarResult(0, 0, IntervalUnitChanged: true);
+
+        var resource = byDays ? plan.Resource ?? "" : "";
+        var parameter = byDays ? "" : plan.Parameter ?? "";
+        var quantity = byDays ? 1 : plan.Quantity;
+
+        var from = plan.StartDate.Date;
+        var to = plan.EndDate.Date.AddDays(1);
+        var inRange = await _productReservationRepository.ToListAsync(_productReservationRepository.Table
+            .Where(x => x.ProductId == product.Id && x.Date >= from && x.Date < to));
+        //compared in UTC: a slot is read back in UTC (MongoDB) or local time (LiteDB), the plan is in neither
+        var existing = inRange
+            .Where(x => (x.Resource ?? "") == resource && (x.Parameter ?? "") == parameter)
+            .CountBy(x => x.Date.ToUniversalTime())
+            .ToDictionary();
+
+        var slots = new List<ProductReservation>();
+        var skipped = 0;
+        foreach (var date in SlotDates(plan))
+        {
+            var has = existing.GetValueOrDefault(date.ToUniversalTime());
+            skipped += Math.Min(has, quantity);
+            for (var i = has; i < quantity; i++)
+            {
+                //a partial calendar would leave the admin to find where it stopped
+                if (slots.Count == ReservationCalendarPlan.MaxSlots)
+                    return new ReservationCalendarResult(0, 0, LimitReached: true);
+
+                slots.Add(new ProductReservation {
+                    ProductId = product.Id,
+                    Date = date,
+                    OrderId = "",
+                    Resource = resource,
+                    Parameter = parameter,
+                    Duration = plan.Duration
+                });
+            }
+        }
+
+        foreach (var slot in slots)
+            await InsertProductReservation(slot);
+
+        return new ReservationCalendarResult(slots.Count, skipped);
+    }
+
+    //a day of a calendar by days, or each time from the start to the end time of a day of a calendar by minutes or hours
+    private static IEnumerable<DateTime> SlotDates(ReservationCalendarPlan plan)
+    {
+        var byDays = plan.IntervalUnit == IntervalUnit.Day;
+        var dayStep = byDays ? plan.Interval : 1;
+        var timeStep = plan.IntervalUnit == IntervalUnit.Hour
+            ? TimeSpan.FromHours(plan.Interval)
+            : TimeSpan.FromMinutes(plan.Interval);
+
+        var days = (plan.EndDate.Date - plan.StartDate.Date).Days;
+        for (long offset = 0; offset <= days; offset += dayStep)
+        {
+            var day = plan.StartDate.Date.AddDays(offset);
+            if (!plan.WeekDays.Contains(day.DayOfWeek))
+                continue;
+
+            if (byDays)
+            {
+                yield return day;
+                continue;
+            }
+
+            for (var time = plan.StartTime; time <= plan.EndTime; time += timeStep)
+                yield return day + time;
+        }
     }
 
     /// <summary>
