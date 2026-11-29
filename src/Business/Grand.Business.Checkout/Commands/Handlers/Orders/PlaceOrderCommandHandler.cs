@@ -231,7 +231,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             var claim = await _checkoutClaimService.Claim(details, orderCode);
             if (!claim.Succeeded)
             {
-                var changed = _translationService.GetResource("ShoppingCart.ChangedDuringCheckout",
+                var changed = _translationService.GetResource(claim.Refusal ?? "ShoppingCart.ChangedDuringCheckout",
                     command.Language.Id);
                 await _paymentTransactionService.SetError(paymentTransaction.Id, [changed]);
                 result.AddError(changed);
@@ -898,47 +898,9 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
 
     protected virtual async Task UpdateProductReservation(Order order, PlaceOrderContainer details)
     {
-        var reservationsToUpdate = new List<ProductReservation>();
-        foreach (var sc in details.Cart.Where(x =>
-                     (x.RentalStartDateUtc.HasValue && x.RentalEndDateUtc.HasValue) ||
-                     !string.IsNullOrEmpty(x.ReservationId)))
-        {
-            var product = await _productService.GetProductById(sc.ProductId);
-            if (!string.IsNullOrEmpty(sc.ReservationId))
-            {
-                var reservation = await _productReservationService.GetProductReservation(sc.ReservationId);
-                if (reservation != null)
-                    reservationsToUpdate.Add(reservation);
-            }
-
-            if (product == null || !sc.RentalStartDateUtc.HasValue || !sc.RentalEndDateUtc.HasValue) continue;
-            var reservations =
-                await _productReservationService.GetProductReservationsByProductId(product.Id, true, null);
-            var groupToBook = reservations.FindGroupToBook(product, sc.RentalStartDateUtc.Value,
-                sc.RentalEndDateUtc.Value);
-
-            if (groupToBook == null) throw new Exception("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod");
-
-            var temp = groupToBook.InRentalPeriod(product, sc.RentalStartDateUtc.Value, sc.RentalEndDateUtc.Value)
-                .ToList();
-
-            foreach (var item in temp)
-            {
-                item.OrderId = order.OrderGuid.ToString();
-                await _productReservationService.UpdateProductReservation(item);
-            }
-
-            reservationsToUpdate.AddRange(temp);
-        }
-
+        //the slots were booked for the order by the checkout claim; the cart's holds on them go with the cart
         var reserved = await _productReservationService.GetCustomerReservationsHelpers(details.Customer.Id);
         foreach (var res in reserved) await _productReservationService.DeleteCustomerReservationsHelper(res);
-
-        foreach (var resToUpdate in reservationsToUpdate)
-        {
-            resToUpdate.OrderId = order.Id;
-            await _productReservationService.UpdateProductReservation(resToUpdate);
-        }
     }
 
     protected virtual async Task UpdateAuctionEnded(ShoppingCartItem sc, Product product, Order order)

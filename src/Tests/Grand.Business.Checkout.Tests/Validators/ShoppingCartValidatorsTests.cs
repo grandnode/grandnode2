@@ -710,6 +710,32 @@ public class ShoppingCartValidatorsTests
     }
 
     [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_QuantityAboveOne_Fail()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.QuantityMustBeOne",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("QuantityMustBeOne");
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot1"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot1", ProductId = "1" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        //Act - one slot is booked, three would be paid for
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product,
+                new ShoppingCartItem { ProductId = "1", Quantity = 3, ReservationId = "slot1" }, Language));
+
+        //Assert
+        Assert.IsFalse(result.IsValid);
+        Assert.IsTrue(result.Errors.Any(x => x.ErrorMessage == "QuantityMustBeOne"));
+    }
+
+    [TestMethod]
     public async Task ShoppingCartReservationProductValidator_HourSlotDeleted_Fail()
     {
         //Arrange

@@ -32,6 +32,13 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                 return;
             }
 
+            //a cart item books one slot or one resource for its period, whatever its quantity is paid for
+            if (value.ShoppingCartItem.Quantity != 1)
+            {
+                context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.QuantityMustBeOne", value.Language.Id));
+                return;
+            }
+
             ProductReservation? reservation = null;
             if (!string.IsNullOrEmpty(value.ShoppingCartItem.ReservationId))
             {

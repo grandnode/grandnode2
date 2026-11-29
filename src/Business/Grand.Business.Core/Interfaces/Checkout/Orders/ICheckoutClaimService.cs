@@ -3,8 +3,8 @@ using Grand.Business.Core.Utilities.Checkout;
 namespace Grand.Business.Core.Interfaces.Checkout.Orders;
 
 /// <summary>
-///     Takes what an order spends - stock, limited discounts and single-use coupons, gift voucher balances, loyalty
-///     points - before the payment, and gives it back when no order comes of it
+///     Takes what an order spends - stock, reservation slots, limited discounts and single-use coupons, gift voucher
+///     balances, loyalty points - before the payment, and gives it back when no order comes of it
 /// </summary>
 public interface ICheckoutClaimService
 {

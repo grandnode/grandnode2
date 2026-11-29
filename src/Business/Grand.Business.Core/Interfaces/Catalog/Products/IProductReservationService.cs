@@ -1,5 +1,6 @@
 ﻿using Grand.Domain;
 using Grand.Domain.Catalog;
+using Grand.Domain.Orders;
 
 namespace Grand.Business.Core.Interfaces.Catalog.Products;
 
@@ -25,6 +26,17 @@ public interface IProductReservationService
     /// </summary>
     /// <param name="productReservation">Product reservation</param>
     Task DeleteProductReservation(ProductReservation productReservation);
+
+    /// <summary>
+    ///     Books for an order the vacant slots a cart item names: its slot, or for a date range the slots held for it
+    ///     when it was added, else the slots of the first resource free for the whole period. Other checkouts of the
+    ///     product wait meanwhile, so a slot is booked once.
+    /// </summary>
+    /// <param name="product">Reservation product of the cart item</param>
+    /// <param name="shoppingCartItem">Cart item</param>
+    /// <param name="orderId">Identifier the order is inserted with</param>
+    /// <returns>The booked slots, or null when they are no longer vacant; nothing is booked then</returns>
+    Task<IList<ProductReservation>?> TryBook(Product product, ShoppingCartItem shoppingCartItem, string orderId);
 
     /// <summary>
     ///     Gets product reservations for product Id
