@@ -562,6 +562,180 @@ public class ShoppingCartValidatorsTests
     }
 
     [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_HourSlotOfProduct_Success()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _productReservationServiceMock.Setup(x => x.GetCustomerReservationsHelpers(It.IsAny<string>()))
+            .Returns(() => Task.FromResult((IList<CustomerReservationsHelper>)new List<CustomerReservationsHelper>()));
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot1"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot1", ProductId = "1" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(
+                new Customer(),
+                product,
+                new ShoppingCartItem { ProductId = "1", Quantity = 1, ReservationId = "slot1" },
+                Language
+            ));
+
+        //Assert
+        Assert.IsTrue(result.IsValid);
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_SlotOfAnotherProduct_Fail()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.NoReservationFound",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("NoReservationFound");
+        _productReservationServiceMock.Setup(x => x.GetCustomerReservationsHelpers(It.IsAny<string>()))
+            .Returns(() => Task.FromResult((IList<CustomerReservationsHelper>)new List<CustomerReservationsHelper>()));
+        //a vacant slot, but of another (more expensive) product
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot2"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot2", ProductId = "2" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product,
+                new ShoppingCartItem { ProductId = "1", Quantity = 1, ReservationId = "slot2" }, Language));
+
+        //Assert
+        Assert.IsFalse(result.IsValid);
+        Assert.IsTrue(result.Errors.Any(x => x.ErrorMessage == "NoReservationFound"));
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_DayProductWithSlotId_Fail()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.NoReservationFound",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("NoReservationFound");
+        //a slot of the same product, already ordered by another customer
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot2"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot2", ProductId = "1", OrderId = "order1" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day };
+        var shoppingCartItem = new ShoppingCartItem {
+            ProductId = "1", Quantity = 1, ReservationId = "slot2",
+            RentalStartDateUtc = DateTime.UtcNow.AddDays(1).Date,
+            RentalEndDateUtc = DateTime.UtcNow.AddDays(2).Date
+        };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, shoppingCartItem, Language));
+
+        //Assert
+        Assert.IsFalse(result.IsValid);
+        Assert.IsTrue(result.Errors.Any(x => x.ErrorMessage == "NoReservationFound"));
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_HourProductWithEndDate_Fail()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.NoReservationFound",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("NoReservationFound");
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot1"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot1", ProductId = "1" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+        //an end date would book every vacant slot up to it
+        var shoppingCartItem = new ShoppingCartItem {
+            ProductId = "1", Quantity = 1, ReservationId = "slot1",
+            RentalStartDateUtc = DateTime.UtcNow.AddDays(1).Date,
+            RentalEndDateUtc = DateTime.UtcNow.AddDays(30).Date
+        };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, shoppingCartItem, Language));
+
+        //Assert
+        Assert.IsFalse(result.IsValid);
+        Assert.IsTrue(result.Errors.Any(x => x.ErrorMessage == "NoReservationFound"));
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_HourSlotAlreadyOrdered_Fail()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.AlreadyReserved",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("AlreadyReserved");
+        _productReservationServiceMock.Setup(x => x.GetCustomerReservationsHelpers(It.IsAny<string>()))
+            .Returns(() => Task.FromResult((IList<CustomerReservationsHelper>)new List<CustomerReservationsHelper>()));
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot1"))
+            .ReturnsAsync(() => new ProductReservation { Id = "slot1", ProductId = "1", OrderId = "order1" });
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product,
+                new ShoppingCartItem { ProductId = "1", Quantity = 1, ReservationId = "slot1" }, Language));
+
+        //Assert
+        Assert.IsFalse(result.IsValid);
+        Assert.IsTrue(result.Errors.Any(x => x.ErrorMessage == "AlreadyReserved"));
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_HourSlotDeleted_Fail()
+    {
+        //Arrange
+        var shoppingCartReservationProductValidator =
+            new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
+                _productReservationServiceMock.Object);
+
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.ReservationDeleted",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("ReservationDeleted");
+        _productReservationServiceMock.Setup(x => x.GetProductReservation("slot1"))
+            .ReturnsAsync(() => null);
+
+        var product = new Product
+            { Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        //Act
+        var result = await shoppingCartReservationProductValidator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product,
+                new ShoppingCartItem { ProductId = "1", Quantity = 1, ReservationId = "slot1" }, Language));
+
+        //Assert
+        Assert.IsFalse(result.IsValid);
+        Assert.IsTrue(result.Errors.Any(x => x.ErrorMessage == "ReservationDeleted"));
+    }
+
+    [TestMethod]
     public async Task ShoppingCartCommonWarningsValidator_Success()
     {
         //Arrange

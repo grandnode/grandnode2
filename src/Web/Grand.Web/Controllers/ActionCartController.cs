@@ -369,10 +369,10 @@ public class ActionCartController : BasePublicController
                 case IntervalUnit.Hour or IntervalUnit.Minute:
                 {
                     var reservation = await _productReservationService.GetProductReservation(model.Reservation);
-                    if (reservation == null)
+                    if (reservation == null || reservation.ProductId != product.Id)
                         return Json(new {
                             success = false,
-                            message = "No reservation found"
+                            message = _translationService.GetResource("ShoppingCart.Reservation.NoReservationFound")
                         });
                     duration = reservation.Duration;
                     rentalStartDate = reservation.Date;
@@ -612,10 +612,10 @@ public class ActionCartController : BasePublicController
                 case IntervalUnit.Hour or IntervalUnit.Minute:
                 {
                     var reservation = await _productReservationService.GetProductReservation(model.Reservation);
-                    if (reservation == null)
+                    if (reservation == null || reservation.ProductId != product.Id)
                         return Json(new {
                             success = false,
-                            message = "No reservation found"
+                            message = _translationService.GetResource("ShoppingCart.Reservation.NoReservationFound")
                         });
 
                     rentalStartDate = reservation.Date;
