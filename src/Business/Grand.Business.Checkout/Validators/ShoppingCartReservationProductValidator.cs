@@ -22,8 +22,23 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
     {
         RuleFor(x => x).CustomAsync(async (value, context, _) =>
         {
+            ProductReservation? reservation = null;
             if (!string.IsNullOrEmpty(value.ShoppingCartItem.ReservationId))
             {
+                reservation = await productReservationService.GetProductReservation(value.ShoppingCartItem.ReservationId);
+                if (reservation == null)
+                {
+                    context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.ReservationDeleted", value.Language.Id));
+                    return;
+                }
+
+                //the slot is booked by its id, so a slot of another product would be sold at this product's price
+                if (reservation.ProductId != value.Product.Id)
+                {
+                    context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.NoReservationFound", value.Language.Id));
+                    return;
+                }
+
                 var reservations = await productReservationService.GetCustomerReservationsHelpers(value.Customer.Id);
                 if (value.Customer.ShoppingCartItems.All(x => x.Id != value.ShoppingCartItem.Id))
                     if (reservations.Any(x => x.ReservationId == value.ShoppingCartItem.ReservationId))
@@ -62,17 +77,8 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
 
             if (value.Product.IntervalUnitId != IntervalUnit.Day)
             {
-                var reservation =
-                    await productReservationService.GetProductReservation(value.ShoppingCartItem.ReservationId);
-                if (reservation == null)
-                {
-                    context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.ReservationDeleted", value.Language.Id));
-                }
-                else
-                {
-                    if (!string.IsNullOrEmpty(reservation.OrderId))
-                        context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
-                }
+                if (!string.IsNullOrEmpty(reservation?.OrderId))
+                    context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
             }
             else
             {
@@ -117,16 +123,16 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                         else
                             foreach (var item in reserved)
                             {
-                                var reservation =
+                                var reservedSlot =
                                     await productReservationService.GetProductReservation(item.ReservationId);
-                                if (reservation == null)
+                                if (reservedSlot == null)
                                 {
                                     context.AddFailure(
                                         translationService.GetResource("ShoppingCart.Reservation.ReservationDeleted", value.Language.Id));
                                     break;
                                 }
 
-                                if (string.IsNullOrEmpty(reservation.OrderId)) continue;
+                                if (string.IsNullOrEmpty(reservedSlot.OrderId)) continue;
                                 context.AddFailure(
                                     translationService.GetResource("ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
                                 break;
