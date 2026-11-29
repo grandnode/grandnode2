@@ -1,7 +1,9 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Products;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Catalog;
+using Grand.Domain.Orders;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
 
@@ -15,15 +17,18 @@ public class ProductReservationService : IProductReservationService
     private readonly IRepository<CustomerReservationsHelper> _customerReservationsHelperRepository;
     private readonly IMediator _mediator;
     private readonly IRepository<ProductReservation> _productReservationRepository;
+    private readonly IResourceLock _resourceLock;
 
     public ProductReservationService(
         IRepository<ProductReservation> productReservationRepository,
         IRepository<CustomerReservationsHelper> customerReservationsHelperRepository,
-        IMediator mediator)
+        IMediator mediator,
+        IResourceLock resourceLock)
     {
         _productReservationRepository = productReservationRepository;
         _customerReservationsHelperRepository = customerReservationsHelperRepository;
         _mediator = mediator;
+        _resourceLock = resourceLock;
     }
 
 
@@ -57,6 +62,32 @@ public class ProductReservationService : IProductReservationService
 
         query = query.OrderBy(x => x.Date);
         return await _productReservationRepository.PagedAsync(query, pageIndex, pageSize);
+    }
+
+    public virtual async Task<IList<ProductReservation>?> TryBook(Product product,
+        ShoppingCartItem shoppingCartItem, string orderId)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(shoppingCartItem);
+        ArgumentException.ThrowIfNullOrEmpty(orderId);
+
+        await using var _ = await _resourceLock.Acquire([LockKey(product.Id)]);
+
+        var slots = await VacantSlotsToBook(product, shoppingCartItem);
+        //a cart item with no slot to book would be paid for and get none
+        if (slots.Count == 0)
+            return null;
+
+        foreach (var slot in slots)
+        {
+            await _productReservationRepository.UpdateField(slot.Id, x => x.OrderId, orderId);
+            slot.OrderId = orderId;
+
+            //event
+            await _mediator.EntityUpdated(slot);
+        }
+
+        return slots;
     }
 
     /// <summary>
@@ -184,5 +215,32 @@ public class ProductReservationService : IProductReservationService
     {
         return await _customerReservationsHelperRepository.ToListAsync(
             _customerReservationsHelperRepository.Table.Where(x => x.ShoppingCartItemId == sciId));
+    }
+
+    private async Task<IList<ProductReservation>> VacantSlotsToBook(Product product,
+        ShoppingCartItem shoppingCartItem)
+    {
+        if (!string.IsNullOrEmpty(shoppingCartItem.ReservationId))
+        {
+            var slot = await _productReservationRepository.GetByIdAsync(shoppingCartItem.ReservationId);
+            return slot != null && slot.ProductId == product.Id && string.IsNullOrEmpty(slot.OrderId)
+                ? [slot]
+                : [];
+        }
+
+        if (!shoppingCartItem.RentalStartDateUtc.HasValue || !shoppingCartItem.RentalEndDateUtc.HasValue)
+            return [];
+
+        var vacant = await _productReservationRepository.ToListAsync(_productReservationRepository.Table
+            .Where(x => x.ProductId == product.Id && (x.OrderId == "" || x.OrderId == null)));
+        var groupToBook = vacant.FindGroupToBook(product, shoppingCartItem.RentalStartDateUtc.Value,
+            shoppingCartItem.RentalEndDateUtc.Value);
+        return groupToBook?.InRentalPeriod(product, shoppingCartItem.RentalStartDateUtc.Value,
+            shoppingCartItem.RentalEndDateUtc.Value).ToList() ?? [];
+    }
+
+    private static string LockKey(string productId)
+    {
+        return $"{nameof(ProductReservation)}:{productId}";
     }
 }

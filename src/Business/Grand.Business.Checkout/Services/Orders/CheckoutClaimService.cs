@@ -5,6 +5,7 @@ using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Data;
+using Grand.Domain.Catalog;
 using Grand.Domain.Discounts;
 using Microsoft.Extensions.Logging;
 
@@ -20,6 +21,7 @@ public class CheckoutClaimService : ICheckoutClaimService
     private readonly IInventoryManageService _inventoryManageService;
     private readonly ILogger<CheckoutClaimService> _logger;
     private readonly ILoyaltyPointsService _loyaltyPointsService;
+    private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
 
     public CheckoutClaimService(IInventoryManageService inventoryManageService,
@@ -27,6 +29,7 @@ public class CheckoutClaimService : ICheckoutClaimService
         IGiftVoucherService giftVoucherService,
         ILoyaltyPointsService loyaltyPointsService,
         IProductService productService,
+        IProductReservationService productReservationService,
         ILogger<CheckoutClaimService> logger)
     {
         _inventoryManageService = inventoryManageService;
@@ -34,6 +37,7 @@ public class CheckoutClaimService : ICheckoutClaimService
         _giftVoucherService = giftVoucherService;
         _loyaltyPointsService = loyaltyPointsService;
         _productService = productService;
+        _productReservationService = productReservationService;
         _logger = logger;
     }
 
@@ -50,6 +54,7 @@ public class CheckoutClaimService : ICheckoutClaimService
         try
         {
             claim.Succeeded = await ClaimStock(details, claim)
+                              && await ClaimReservations(details, claim)
                               && await ClaimDiscounts(details, claim)
                               && await ClaimGiftVouchers(details, claim)
                               && await ClaimLoyaltyPoints(details, claim);
@@ -93,6 +98,12 @@ public class CheckoutClaimService : ICheckoutClaimService
             await GiveBack(claim, "discount", () => _discountService.ReleaseDiscountUsageHistory(usage));
         claim.DiscountUsages.Clear();
 
+        //the slots carry the order id, which no inserted order holds
+        if (claim.Reservations.Count > 0)
+            await GiveBack(claim, "reservation slots",
+                () => _productReservationService.CancelReservationsByOrderId(claim.OrderId));
+        claim.Reservations.Clear();
+
         foreach (var stock in claim.Stock.Reverse())
             await GiveBack(claim, "stock", () => _inventoryManageService.CancelReservation(stock.Product,
                 stock.Quantity, stock.Attributes, stock.WarehouseId));
@@ -112,6 +123,25 @@ public class CheckoutClaimService : ICheckoutClaimService
                 return false;
 
             claim.Stock.Add(new ClaimedStock(product, sc.Quantity, sc.Attributes, warehouseId));
+        }
+
+        return true;
+    }
+
+    private async Task<bool> ClaimReservations(PlaceOrderContainer details, CheckoutClaim claim)
+    {
+        foreach (var sc in details.Cart)
+        {
+            var product = await _productService.GetProductById(sc.ProductId);
+            if (product is not { ProductTypeId: ProductType.Reservation })
+                continue;
+
+            var slots = await _productReservationService.TryBook(product, sc, claim.OrderId);
+            if (slots == null)
+                return false;
+
+            foreach (var slot in slots)
+                claim.Reservations.Add(slot);
         }
 
         return true;

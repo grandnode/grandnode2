@@ -143,6 +143,7 @@ public class PlaceOrderCommandHandlerTests
 
     private Mock<IPaymentTransactionService>? _paymentTransactions;
     private Mock<IPaymentTransactionHistoryService>? _history;
+    private Mock<IProductReservationService>? _reservations;
 
     private (ClaimTestHandler handler, Mock<ICheckoutClaimService> claims, Mock<IOrderService> orders,
         Mock<IInventoryManageService> inventory, Mock<IGiftVoucherService> giftVouchers,
@@ -184,6 +185,7 @@ public class PlaceOrderCommandHandlerTests
         var reservations = new Mock<IProductReservationService>();
         reservations.Setup(x => x.GetCustomerReservationsHelpers(It.IsAny<string>()))
             .ReturnsAsync(new List<CustomerReservationsHelper>());
+        _reservations = reservations;
         var placement = new Mock<IOrderPlacementService>();
         placement.Setup(x => x.Evaluate(It.IsAny<IList<ShoppingCartItem>>(), It.IsAny<CalculationContext>(),
                 It.IsAny<Language>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -330,6 +332,27 @@ public class PlaceOrderCommandHandlerTests
         Assert.AreEqual(details.OrderId, inserted.Id);
         claims.Verify(x => x.Claim(details, "CODE1"), Times.Once);
         claims.Verify(x => x.Release(It.IsAny<CheckoutClaim>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_OrderPlaced_WritesNoSlotAfterThePayment()
+    {
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        details.Cart[0].ReservationId = "slot1";
+        details.Cart[0].RentalStartDateUtc = DateTime.UtcNow.AddDays(1);
+        details.Cart[0].RentalEndDateUtc = DateTime.UtcNow.AddDays(2);
+        var helper = new CustomerReservationsHelper { CustomerId = "buyer", ReservationId = "slot1" };
+        Assert.IsNotNull(_reservations);
+        _reservations.Setup(x => x.GetCustomerReservationsHelpers("buyer")).ReturnsAsync([helper]);
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.IsEmpty(result.Errors);
+        _reservations.Verify(x => x.UpdateProductReservation(It.IsAny<ProductReservation>()), Times.Never);
+        _reservations.Verify(x => x.GetProductReservation(It.IsAny<string>()), Times.Never);
+        _reservations.Verify(x => x.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(),
+            It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+        _reservations.Verify(x => x.DeleteCustomerReservationsHelper(helper), Times.Once);
     }
 
     [TestMethod]
