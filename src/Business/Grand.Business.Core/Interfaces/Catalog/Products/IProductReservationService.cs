@@ -1,4 +1,5 @@
-﻿using Grand.Domain;
+﻿using Grand.Business.Core.Utilities.Catalog;
+using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
 
@@ -37,6 +38,15 @@ public interface IProductReservationService
     /// <param name="orderId">Identifier the order is inserted with</param>
     /// <returns>The booked slots, or null when they are no longer vacant; nothing is booked then</returns>
     Task<IList<ProductReservation>?> TryBook(Product product, ShoppingCartItem shoppingCartItem, string orderId);
+
+    /// <summary>
+    ///     Adds to the product's calendar the slots of a plan it does not have yet. A slot it has is one with the same
+    ///     date, resource and parameter; for a quantity, only the missing ones are added.
+    /// </summary>
+    /// <param name="product">Reservation product</param>
+    /// <param name="plan">Slots to generate</param>
+    /// <returns>Slots created and skipped; nothing is created when the limit is reached or the interval unit would change</returns>
+    Task<ReservationCalendarResult> GenerateCalendar(Product product, ReservationCalendarPlan plan);
 
     /// <summary>
     ///     Gets product reservations for product Id

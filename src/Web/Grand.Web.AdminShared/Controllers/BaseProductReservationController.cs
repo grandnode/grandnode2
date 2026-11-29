@@ -1,15 +1,11 @@
-using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Permissions;
-using Grand.SharedKernel.Extensions;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Catalog;
-using Grand.Web.AdminShared.Models.Orders;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.DataSource;
-using Grand.Web.Common.Extensions;
-using Grand.Web.Common.Helpers;
 using Grand.Web.Common.Localization;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -84,122 +80,62 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
-        var reservations = await productReservationService.GetProductReservationsByProductId(productId, null, null);
-        if (reservations.Any())
-            if (((product.IntervalUnitId == IntervalUnit.Minute || product.IntervalUnitId == IntervalUnit.Hour) &&
-                 (IntervalUnit)model.Interval == IntervalUnit.Day) ||
-                (product.IntervalUnitId == IntervalUnit.Day &&
-                 ((IntervalUnit)model.IntervalUnit == IntervalUnit.Minute ||
-                  (IntervalUnit)model.IntervalUnit == IntervalUnit.Hour)))
-                return Json(new {
-                    errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CannotChangeInterval")
-                });
-
+        //GenerateCalendarModelValidator: the dates are set, the unit is known and the interval is positive
         if (!ModelState.IsValid)
-        {
-            var error = (Dictionary<string, Dictionary<string, object>>)ModelState.SerializeErrors();
-            var s = "";
-            foreach (var error1 in error)
-                foreach (var error2 in error1.Value)
-                {
-                    var v = (string[])error2.Value;
-                    s += v[0] + "\n";
-                }
+            return Json(new {
+                errors = string.Join("\n", ModelState.Values.SelectMany(x => x.Errors).Select(x => x.ErrorMessage))
+            });
 
-            return Json(new { errors = s });
-        }
+        var intervalUnit = (IntervalUnit)model.IntervalUnit;
+        var plan = new ReservationCalendarPlan(
+            model.StartDate!.Value,
+            model.EndDate!.Value,
+            model.StartTime.TimeOfDay,
+            model.EndTime.TimeOfDay,
+            intervalUnit,
+            model.Interval,
+            WeekDays(model),
+            model.Quantity,
+            model.Resource,
+            model.Parameter,
+            model.Interval + " " + enumTranslationService.GetTranslationEnum(intervalUnit));
+
+        var result = await productReservationService.GenerateCalendar(product, plan);
+        if (result.IntervalUnitChanged)
+            return Json(new {
+                errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CannotChangeInterval")
+            });
+        if (result.LimitReached)
+            return Json(new {
+                errors = string.Format(
+                    translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.LimitReached"),
+                    ReservationCalendarPlan.MaxSlots)
+            });
 
         //update fields on product
         await productService.UpdateProductField(product, x => x.Interval, model.Interval);
-        await productService.UpdateProductField(product, x => x.IntervalUnitId, (IntervalUnit)model.IntervalUnit);
+        await productService.UpdateProductField(product, x => x.IntervalUnitId, intervalUnit);
         await productService.UpdateProductField(product, x => x.IncBothDate, model.IncBothDate);
 
-        var minutesToAdd = (IntervalUnit)model.IntervalUnit switch {
-            IntervalUnit.Minute => model.Interval,
-            IntervalUnit.Hour => model.Interval * 60,
-            IntervalUnit.Day => model.Interval * 60 * 24,
-            _ => 0
-        };
+        return Json(new {
+            success = true,
+            message = string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Generated"),
+                result.Created, result.Skipped)
+        });
+    }
 
-        var _hourFrom = model.StartTime.Hour;
-        var _minutesFrom = model.StartTime.Minute;
-        var _hourTo = model.EndTime.Hour;
-        var _minutesTo = model.EndTime.Minute;
-        var startDate = model.StartDate ?? throw new ArgumentException("The start date is required");
-        var endDate = model.EndDate ?? throw new ArgumentException("The end date is required");
-        var _dateFrom = new DateTime(startDate.Year, startDate.Month, startDate.Day,
-            0, 0, 0, 0);
-        var _dateTo = new DateTime(endDate.Year, endDate.Month, endDate.Day, 23, 59,
-            59, 999);
-        if ((IntervalUnit)model.IntervalUnit == IntervalUnit.Day)
-        {
-            model.Quantity = 1;
-            model.Parameter = "";
-        }
-        else
-        {
-            model.Resource = "";
-        }
-
-        var dates = new List<DateTime>();
-        var counter = 0;
-        for (var iterator = _dateFrom; iterator <= _dateTo; iterator += new TimeSpan(0, minutesToAdd, 0))
-        {
-            if ((IntervalUnit)model.IntervalUnit != IntervalUnit.Day)
-            {
-                if (iterator.Hour >= _hourFrom && iterator.Hour <= _hourTo)
-                {
-                    if (iterator.Hour == _hourTo)
-                        if (iterator.Minute > _minutesTo)
-                            continue;
-                    if (iterator.Hour == _hourFrom)
-                        if (iterator.Minute < _minutesFrom)
-                            continue;
-                }
-                else
-                {
-                    continue;
-                }
-            }
-
-            if ((iterator.DayOfWeek == DayOfWeek.Monday && !model.Monday) ||
-                (iterator.DayOfWeek == DayOfWeek.Tuesday && !model.Tuesday) ||
-                (iterator.DayOfWeek == DayOfWeek.Wednesday && !model.Wednesday) ||
-                (iterator.DayOfWeek == DayOfWeek.Thursday && !model.Thursday) ||
-                (iterator.DayOfWeek == DayOfWeek.Friday && !model.Friday) ||
-                (iterator.DayOfWeek == DayOfWeek.Saturday && !model.Saturday) ||
-                (iterator.DayOfWeek == DayOfWeek.Sunday && !model.Sunday))
-                continue;
-
-            for (var i = 0; i < model.Quantity.MaxQuantity(); i++)
-            {
-                dates.Add(iterator);
-                try
-                {
-                    var insert = true;
-                    if ((IntervalUnit)model.IntervalUnit == IntervalUnit.Day)
-                        if (reservations.Any(x => x.Resource == model.Resource && x.Date == iterator))
-                            insert = false;
-                    if (insert)
-                    {
-                        if (counter++ > 1000)
-                            break;
-
-                        await productReservationService.InsertProductReservation(new ProductReservation {
-                            OrderId = "",
-                            Date = iterator,
-                            ProductId = productId,
-                            Resource = model.Resource,
-                            Parameter = model.Parameter,
-                            Duration = model.Interval + " " + enumTranslationService.GetTranslationEnum((IntervalUnit)model.IntervalUnit)
-                        });
-                    }
-                }
-                catch { }
-            }
-        }
-
-        return Json(new { success = true });
+    private static List<DayOfWeek> WeekDays(ProductModel.GenerateCalendarModel model)
+    {
+        var weekDays = new List<DayOfWeek>();
+        if (model.Monday) weekDays.Add(DayOfWeek.Monday);
+        if (model.Tuesday) weekDays.Add(DayOfWeek.Tuesday);
+        if (model.Wednesday) weekDays.Add(DayOfWeek.Wednesday);
+        if (model.Thursday) weekDays.Add(DayOfWeek.Thursday);
+        if (model.Friday) weekDays.Add(DayOfWeek.Friday);
+        if (model.Saturday) weekDays.Add(DayOfWeek.Saturday);
+        if (model.Sunday) weekDays.Add(DayOfWeek.Sunday);
+        return weekDays;
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
