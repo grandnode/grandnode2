@@ -3,6 +3,7 @@
   DisplayWishlistAfterAddingProduct: false,
   MaximumShoppingCartItems: 1000,
   MaximumWishlistItems: 1000,
+  ReservationHoldMinutes: 10,
   AllowOutOfStockItemsToBeAddedToWishlist: true,
   MoveItemsFromWishlistToCart: true,
   ShowProductImagesOnShoppingCart: true,

@@ -2886,4 +2886,10 @@
 	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay" Area="Admin">
 		<Value>Slots by minutes or hours need an interval shorter than a day. Use days for a longer one.</Value>
 	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes" Area="Admin">
+		<Value>Reservation hold (minutes)</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes.Hint" Area="Admin">
+		<Value>How long a reservation slot added to the cart is kept for the customer; meanwhile no other customer can add it. Afterwards the slot is free for others again, and the cart holds it once more while nobody took it. 0 - the cart does not hold the slot.</Value>
+	</Resource>
 </Language>
