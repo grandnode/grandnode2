@@ -1,9 +1,21 @@
 using Grand.Domain.Catalog;
+using Grand.Domain.Orders;
 
 namespace Grand.Business.Core.Extensions;
 
 public static class ProductReservationExtensions
 {
+    /// <summary>
+    ///     Gets the resource of the warning for a cart item whose slots are no longer free: an hour or minute item books
+    ///     its slot, a day item a free resource for its period
+    /// </summary>
+    public static string SlotsTakenResource(this ShoppingCartItem shoppingCartItem)
+    {
+        return string.IsNullOrEmpty(shoppingCartItem.ReservationId)
+            ? "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod"
+            : "ShoppingCart.Reservation.AlreadyReserved";
+    }
+
     /// <summary>
     ///     Finds the first resource whose reservations cover the whole rental period, or null when none is free
     /// </summary>

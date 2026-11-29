@@ -1,4 +1,5 @@
 using Grand.Business.Checkout.Extensions;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
@@ -100,11 +101,16 @@ public class CheckoutClaimService : ICheckoutClaimService
             await GiveBack(claim, "discount", () => _discountService.ReleaseDiscountUsageHistory(usage));
         claim.DiscountUsages.Clear();
 
-        //the slots carry the order id, which no inserted order holds
+        //the slots carry the order id, which no inserted order holds; the lines are still in the cart, so their
+        //slots are held for them again instead of being left free for anyone
         if (claim.ReservationSlotsBooked)
             await GiveBack(claim, "reservation slots",
                 () => _productReservationService.CancelReservationsByOrderId(claim.OrderId));
+        foreach (var reservation in claim.Reservations)
+            await GiveBack(claim, "reservation hold", () => _productReservationService.TryHold(reservation.Product,
+                reservation.ShoppingCartItem, claim.CustomerId));
         claim.ReservationSlotsBooked = false;
+        claim.Reservations.Clear();
 
         foreach (var stock in claim.Stock.Reverse())
             await GiveBack(claim, "stock", () => _inventoryManageService.CancelReservation(stock.Product,
@@ -139,14 +145,17 @@ public class CheckoutClaimService : ICheckoutClaimService
             if (stock.Product.ProductTypeId != ProductType.Reservation)
                 continue;
 
+            //a line without its order item could not be booked for it; refused, so what was taken is given back
+            if (!orderItemIds.TryGetValue(sc.Id, out var orderItemId))
+                return false;
+
             claim.ReservationSlotsBooked = true;
+            claim.Reservations.Add(new ClaimedReservation(stock.Product, sc));
             //the slots are booked for their order item, so a reservation belongs to a line of the order
-            if (await _productReservationService.TryBook(stock.Product, sc, claim.OrderId, orderItemIds[sc.Id]) != null)
+            if (await _productReservationService.TryBook(stock.Product, sc, claim.OrderId, orderItemId) != null)
                 continue;
 
-            claim.Refusal = string.IsNullOrEmpty(sc.ReservationId)
-                ? "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod"
-                : "ShoppingCart.Reservation.AlreadyReserved";
+            claim.Refusal = sc.SlotsTakenResource();
             return false;
         }
 

@@ -1,6 +1,7 @@
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Discounts;
+using Grand.Domain.Orders;
 
 namespace Grand.Business.Core.Utilities.Checkout;
 
@@ -37,6 +38,11 @@ public class CheckoutClaim
     /// </summary>
     public bool ReservationSlotsBooked { get; set; }
 
+    /// <summary>
+    ///     The reservation lines booked or tried; given back, their cart items hold their slots again
+    /// </summary>
+    public IList<ClaimedReservation> Reservations { get; } = new List<ClaimedReservation>();
+
     public IList<DiscountUsageHistory> DiscountUsages { get; } = new List<DiscountUsageHistory>();
     public IList<string> GiftVoucherIds { get; } = new List<string>();
     public int LoyaltyPoints { get; set; }
@@ -46,3 +52,8 @@ public class CheckoutClaim
 ///     A quantity reserved for one cart line
 /// </summary>
 public record ClaimedStock(Product Product, int Quantity, IList<CustomAttribute> Attributes, string? WarehouseId);
+
+/// <summary>
+///     A reservation cart line the claim booked slots for
+/// </summary>
+public record ClaimedReservation(Product Product, ShoppingCartItem ShoppingCartItem);

@@ -244,6 +244,19 @@ public class CheckoutClaimServiceTests
         return _details.Cart.ToDictionary(x => x.Id, x => "oi-" + x.Id);
     }
 
+    [TestMethod]
+    public async Task Claim_ReservationLineWithoutItsOrderItem_RefusesAndBooksNothing()
+    {
+        AddReservationLine("slot1");
+
+        var claim = await _service.Claim(_details, "CODE1", new Dictionary<string, string>());
+
+        Assert.IsFalse(claim.Succeeded);
+        _productReservationServiceMock.Verify(x => x.TryBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
+    }
+
     private ShoppingCartItem AddReservationLine(string reservationId)
     {
         var product = new Product { Id = "r1", ProductTypeId = ProductType.Reservation };
@@ -351,6 +364,9 @@ public class CheckoutClaimServiceTests
         await _service.Release(claim);
 
         _productReservationServiceMock.Verify(x => x.CancelReservationsByOrderId("o1"), Times.Once);
+        //the line is still in the cart, so its slot is held for it again
+        _productReservationServiceMock.Verify(x => x.TryHold(It.Is<Product>(p => p.Id == "r1"),
+            It.Is<ShoppingCartItem>(s => s.ReservationId == "slot1"), _details.Customer.Id), Times.Once);
         Assert.IsFalse(claim.ReservationSlotsBooked);
     }
 

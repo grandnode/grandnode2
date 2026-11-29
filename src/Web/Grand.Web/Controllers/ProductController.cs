@@ -254,9 +254,14 @@ public class ProductController : BasePublicController
             return Json(Array.Empty<object>());
         var from = monthStart > now ? monthStart : now;
 
-        //a slot in a cart, the customer's own included, is not offered
-        var reservations = await productReservationService.GetProductReservationsByProductId(productId, true, from,
-            to, parameter: parameter, excludeHeld: true);
+        //a slot in another customer's cart is not offered; of the customer's own, the hour slots of the cart are
+        //left out as before, and a day range stays, so an item edited in the cart can keep or extend its dates
+        var customer = _contextAccessor.WorkContext.CurrentCustomer;
+        var inCart = customer.ShoppingCartItems.Where(x => !string.IsNullOrEmpty(x.ReservationId))
+            .Select(x => x.ReservationId).ToHashSet();
+        var reservations = (await productReservationService.GetProductReservationsByProductId(productId, true, from,
+                to, parameter: parameter, availableToCustomerId: customer.Id))
+            .Where(x => !inCart.Contains(x.Id));
 
         //the calendar script reads only these two fields
         var toReturn = reservations.GroupBy(x => x.Date).Select(x => new { x.First().Id, Date = x.Key }).ToList();

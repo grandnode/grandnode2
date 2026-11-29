@@ -44,13 +44,23 @@ public interface IProductReservationService
 
     /// <summary>
     ///     Holds for a cart item the slots it would book, for <see cref="ShoppingCartSettings.ReservationHoldMinutes" />;
-    ///     meanwhile no other cart item can hold or book them. The item's other slots are released.
+    ///     meanwhile no other cart item can hold or book them. The item's other slots are released. A hold with more
+    ///     than half of its time left is kept as it is, and with no minutes set nothing is held.
     /// </summary>
     /// <param name="product">Reservation product of the cart item</param>
     /// <param name="shoppingCartItem">Cart item</param>
     /// <param name="customerId">Customer whose cart holds the item</param>
     /// <returns>False when the slots are no longer free; the item keeps the slots it held then</returns>
     Task<bool> TryHold(Product product, ShoppingCartItem shoppingCartItem, string customerId);
+
+    /// <summary>
+    ///     Moves the holds of a cart item to another cart item, e.g. when a guest's cart moves to the account it logs
+    ///     in to; a slot taken by another cart meanwhile is not moved
+    /// </summary>
+    /// <param name="from">Cart item holding the slots</param>
+    /// <param name="to">Cart item that holds them from now on</param>
+    /// <param name="customerId">Customer whose cart holds the new item</param>
+    Task MoveHolds(ShoppingCartItem from, ShoppingCartItem to, string customerId);
 
     /// <summary>
     ///     Gets whether a cart item would find free slots to book, without holding them
@@ -84,11 +94,12 @@ public interface IProductReservationService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <param name="parameter">Only the slots with this parameter; all when empty</param>
-    /// <param name="excludeHeld">Leave out the slots held in a cart now</param>
+    /// <param name="availableToCustomerId">Leave out the slots held now in the cart of any other customer</param>
     /// <returns>Product reservations</returns>
     Task<IPagedList<ProductReservation>> GetProductReservationsByProductId(string productId, bool? showVacant,
         DateTime? from, DateTime? to,
-        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null, bool excludeHeld = false);
+        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null,
+        string? availableToCustomerId = null);
 
     /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the

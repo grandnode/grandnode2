@@ -1,4 +1,5 @@
 ﻿using FluentValidation;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Domain.Catalog;
@@ -12,7 +13,8 @@ public record ShoppingCartReservationProductValidatorRecord(
     Customer Customer,
     Product Product,
     ShoppingCartItem ShoppingCartItem,
-    Language Language);
+    Language Language,
+    bool HoldSlots = true);
 
 public class ShoppingCartReservationProductValidator : AbstractValidator<ShoppingCartReservationProductValidatorRecord>
 {
@@ -93,17 +95,19 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                 }
             }
 
+            //a caller that holds the slots itself after all checks pass checks their availability by that hold
+            if (!value.HoldSlots)
+                return;
+
             //an item in the cart holds its slots again, so a hold that ran out is renewed while they are still free;
-            //an item being added is held once it is in the cart, and a wishlist item holds nothing
+            //a wishlist item holds nothing
             var holds = item.ShoppingCartTypeId == ShoppingCartType.ShoppingCart &&
                         value.Customer.ShoppingCartItems.Any(x => x.Id == item.Id);
             var free = holds
                 ? await productReservationService.TryHold(value.Product, item, value.Customer.Id)
                 : await productReservationService.CanBook(value.Product, item);
             if (!free)
-                context.AddFailure(translationService.GetResource(byDays
-                    ? "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod"
-                    : "ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
+                context.AddFailure(translationService.GetResource(item.SlotsTakenResource(), value.Language.Id));
         });
     }
 }

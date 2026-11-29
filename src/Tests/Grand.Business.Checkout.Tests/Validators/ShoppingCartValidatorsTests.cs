@@ -538,6 +538,25 @@ public class ShoppingCartValidatorsTests
     }
 
     [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_CallerHoldsTheSlots_LeavesAvailabilityToIt()
+    {
+        SlotOfProduct();
+        var item = HourItem();
+        var customer = new Customer { Id = "c1" };
+        customer.ShoppingCartItems.Add(item);
+
+        var result = await ReservationValidator().ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(customer, ReservationProduct(IntervalUnit.Hour), item,
+                Language, HoldSlots: false));
+
+        Assert.IsTrue(result.IsValid);
+        _productReservationServiceMock.Verify(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>()), Times.Never);
+        _productReservationServiceMock.Verify(x => x.CanBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>()),
+            Times.Never);
+    }
+
+    [TestMethod]
     public async Task ShoppingCartReservationProductValidator_WishlistItem_HoldsNothing()
     {
         SlotOfProduct();
