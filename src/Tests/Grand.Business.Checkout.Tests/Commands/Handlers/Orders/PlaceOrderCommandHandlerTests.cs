@@ -144,6 +144,7 @@ public class PlaceOrderCommandHandlerTests
     private Mock<IPaymentTransactionService>? _paymentTransactions;
     private Mock<IPaymentTransactionHistoryService>? _history;
     private Mock<IProductReservationService>? _reservations;
+    private Mock<ITranslationService>? _translation;
 
     private (ClaimTestHandler handler, Mock<ICheckoutClaimService> claims, Mock<IOrderService> orders,
         Mock<IInventoryManageService> inventory, Mock<IGiftVoucherService> giftVouchers,
@@ -193,6 +194,7 @@ public class PlaceOrderCommandHandlerTests
         var translation = new Mock<ITranslationService>();
         translation.Setup(x => x.GetResource("ShoppingCart.ChangedDuringCheckout", "pl", It.IsAny<string>(),
             It.IsAny<bool>())).Returns(ChangedText);
+        _translation = translation;
 
         _paymentTransactions = new Mock<IPaymentTransactionService>();
         _history = new Mock<IPaymentTransactionHistoryService>();
@@ -224,6 +226,26 @@ public class PlaceOrderCommandHandlerTests
         CollectionAssert.Contains(result.Errors.ToList(), ChangedText);
         Assert.AreEqual(0, handler.PaymentCalls);
         orders.Verify(x => x.InsertOrder(It.IsAny<Order>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_ClaimRefusedWithReason_ReturnsTheReason()
+    {
+        var (handler, claims, _, _, _, _, details, _) = ClaimSetup();
+        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>()))
+            .ReturnsAsync(new CheckoutClaim {
+                CustomerId = "", OrderCode = "", OrderId = "", StoreId = "", Succeeded = false,
+                Refusal = "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod"
+            });
+        Assert.IsNotNull(_translation);
+        _translation.Setup(x => x.GetResource("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod", "pl",
+            It.IsAny<string>(), It.IsAny<bool>())).Returns("No free bookings in this period");
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.Contains(result.Errors.ToList(), "No free bookings in this period");
+        CollectionAssert.DoesNotContain(result.Errors.ToList(), ChangedText);
+        Assert.AreEqual(0, handler.PaymentCalls);
     }
 
     [TestMethod]

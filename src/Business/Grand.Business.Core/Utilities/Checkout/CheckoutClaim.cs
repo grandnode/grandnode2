@@ -24,8 +24,19 @@ public class CheckoutClaim
     /// </summary>
     public bool Succeeded { get; set; }
 
+    /// <summary>
+    ///     The resource key of the reason a refused claim can name, else null
+    /// </summary>
+    public string? Refusal { get; set; }
+
     public IList<ClaimedStock> Stock { get; } = new List<ClaimedStock>();
-    public IList<ProductReservation> Reservations { get; } = new List<ProductReservation>();
+
+    /// <summary>
+    ///     Slots may carry the order id: set before the first booking is written, so one that failed partway is given
+    ///     back too
+    /// </summary>
+    public bool ReservationSlotsBooked { get; set; }
+
     public IList<DiscountUsageHistory> DiscountUsages { get; } = new List<DiscountUsageHistory>();
     public IList<string> GiftVoucherIds { get; } = new List<string>();
     public int LoyaltyPoints { get; set; }

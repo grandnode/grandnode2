@@ -231,7 +231,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             var claim = await _checkoutClaimService.Claim(details, orderCode);
             if (!claim.Succeeded)
             {
-                var changed = _translationService.GetResource("ShoppingCart.ChangedDuringCheckout",
+                var changed = _translationService.GetResource(claim.Refusal ?? "ShoppingCart.ChangedDuringCheckout",
                     command.Language.Id);
                 await _paymentTransactionService.SetError(paymentTransaction.Id, [changed]);
                 result.AddError(changed);

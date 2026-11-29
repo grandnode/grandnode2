@@ -99,10 +99,10 @@ public class CheckoutClaimService : ICheckoutClaimService
         claim.DiscountUsages.Clear();
 
         //the slots carry the order id, which no inserted order holds
-        if (claim.Reservations.Count > 0)
+        if (claim.ReservationSlotsBooked)
             await GiveBack(claim, "reservation slots",
                 () => _productReservationService.CancelReservationsByOrderId(claim.OrderId));
-        claim.Reservations.Clear();
+        claim.ReservationSlotsBooked = false;
 
         foreach (var stock in claim.Stock.Reverse())
             await GiveBack(claim, "stock", () => _inventoryManageService.CancelReservation(stock.Product,
@@ -130,18 +130,20 @@ public class CheckoutClaimService : ICheckoutClaimService
 
     private async Task<bool> ClaimReservations(PlaceOrderContainer details, CheckoutClaim claim)
     {
-        foreach (var sc in details.Cart)
+        //the stock was claimed line by line, so each line's product is already loaded
+        foreach (var (sc, stock) in details.Cart.Zip(claim.Stock))
         {
-            var product = await _productService.GetProductById(sc.ProductId);
-            if (product is not { ProductTypeId: ProductType.Reservation })
+            if (stock.Product.ProductTypeId != ProductType.Reservation)
                 continue;
 
-            var slots = await _productReservationService.TryBook(product, sc, claim.OrderId);
-            if (slots == null)
-                return false;
+            claim.ReservationSlotsBooked = true;
+            if (await _productReservationService.TryBook(stock.Product, sc, claim.OrderId) != null)
+                continue;
 
-            foreach (var slot in slots)
-                claim.Reservations.Add(slot);
+            claim.Refusal = string.IsNullOrEmpty(sc.ReservationId)
+                ? "ShoppingCart.Reservation.NoFreeReservationsInThisPeriod"
+                : "ShoppingCart.Reservation.AlreadyReserved";
+            return false;
         }
 
         return true;
