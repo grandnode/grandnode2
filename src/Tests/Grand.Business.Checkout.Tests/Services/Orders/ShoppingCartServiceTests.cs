@@ -2,6 +2,7 @@
 using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Catalog;
@@ -31,6 +32,7 @@ public class ShoppingCartServiceTests
     private ShoppingCartService _shoppingCartService;
     private ShoppingCartSettings _shoppingCartSettings;
     private Mock<IShoppingCartValidator> _shoppingCartValidatorMock;
+    private Mock<ITranslationService> _translationServiceMock;
 
     [ClassInitialize]
     public static void InitClass(TestContext context)
@@ -46,9 +48,11 @@ public class ShoppingCartServiceTests
         _customerServiceMock = new Mock<ICustomerService>();
         _mediatorMock = new Mock<IMediator>();
         _shoppingCartValidatorMock = new Mock<IShoppingCartValidator>();
+        _translationServiceMock = new Mock<ITranslationService>();
 
         _shoppingCartService = new ShoppingCartService(_productServiceMock.Object,
-            _customerServiceMock.Object, _mediatorMock.Object, _shoppingCartValidatorMock.Object, _shoppingCartSettings);
+            _customerServiceMock.Object, _mediatorMock.Object, _shoppingCartValidatorMock.Object, _translationServiceMock.Object,
+            _shoppingCartSettings);
     }
 
     [TestMethod]
@@ -180,6 +184,8 @@ public class ShoppingCartServiceTests
                 It.IsAny<ShoppingCartItem>(), It.IsAny<Product>(), It.IsAny<ShoppingCartValidatorOptions>(),
                 It.IsAny<Language>()))
             .ReturnsAsync(new List<string>());
+        _mediatorMock.Setup(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         return customer;
     }
 
@@ -254,6 +260,55 @@ public class ShoppingCartServiceTests
         Assert.AreEqual("beginner", item.ReservationId);
         Assert.AreEqual("Beginner", item.Parameter);
         Assert.AreEqual("1h", item.Duration);
+        _mediatorMock.Verify(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateShoppingCartItem_NewDatesTakenMeanwhile_KeepsTheItem()
+    {
+        //Arrange
+        var start = DateTime.UtcNow.AddDays(1).Date;
+        var item = new ShoppingCartItem {
+            ProductId = "p1", Quantity = 1, ShoppingCartTypeId = ShoppingCartType.ShoppingCart,
+            RentalStartDateUtc = start, RentalEndDateUtc = start.AddDays(2)
+        };
+        var customer = CustomerWithReservationItem(IntervalUnit.Day, item);
+        //the dates passed validation, but another request held them before this one
+        _mediatorMock.Setup(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).Returns("NoFreeReservationsInThisPeriod");
+
+        //Act
+        var warnings = await _shoppingCartService.UpdateShoppingCartItem(customer, Language, item.Id, null, [],
+            null, start.AddDays(5), start.AddDays(7), 1);
+
+        //Assert
+        CollectionAssert.AreEqual(new[] { "NoFreeReservationsInThisPeriod" }, warnings.ToArray());
+        _customerServiceMock.Verify(x => x.UpdateShoppingCartItem(It.IsAny<string>(), It.IsAny<ShoppingCartItem>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateShoppingCartItem_DayItemSameDates_KeepsItsHolds()
+    {
+        //Arrange
+        var start = DateTime.SpecifyKind(DateTime.UtcNow.AddDays(1).Date, DateTimeKind.Unspecified);
+        var item = new ShoppingCartItem {
+            ProductId = "p1", Quantity = 1, ShoppingCartTypeId = ShoppingCartType.ShoppingCart,
+            //the datepicker date has no kind: it was stored as local time and is read back as UTC
+            ReservationId = null, RentalStartDateUtc = start.ToUniversalTime(),
+            RentalEndDateUtc = start.AddDays(2).ToUniversalTime()
+        };
+        var customer = CustomerWithReservationItem(IntervalUnit.Day, item);
+
+        //Act - the edit popup posts the same dates and, for a day product, no slot
+        var warnings = await _shoppingCartService.UpdateShoppingCartItem(customer, Language, item.Id, null, [],
+            null, start, start.AddDays(2), 1);
+
+        //Assert
+        Assert.IsEmpty(warnings);
         _mediatorMock.Verify(x => x.Send(It.IsAny<AddCustomerReservationCommand>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }

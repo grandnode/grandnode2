@@ -17,17 +17,14 @@ public class AddCustomerReservationCommandHandler : IRequestHandler<AddCustomerR
 
     public async Task<bool> Handle(AddCustomerReservationCommand request, CancellationToken cancellationToken)
     {
-        //a cart item holds only the slots of its current choice; an edited item frees its old ones first
-        foreach (var held in await _productReservationService.GetCustomerReservationsHelperBySciId(
-                     request.ShoppingCartItem.Id))
-            await _productReservationService.DeleteCustomerReservationsHelper(held);
-
+        var toHold = new List<string>();
         if (request.RentalStartDate.HasValue && request.RentalEndDate.HasValue)
         {
             var reservations =
                 await _productReservationService.GetProductReservationsByProductId(request.Product.Id, true, null);
+            //the item's own holds are about to be replaced, so its old slots are free for its new range
             var reserved = await _productReservationService.GetCustomerReservationsHelpers(request.Customer.Id);
-            foreach (var item in reserved)
+            foreach (var item in reserved.Where(x => x.ShoppingCartItemId != request.ShoppingCartItem.Id))
             {
                 var match = reservations.FirstOrDefault(x => x.Id == item.ReservationId);
                 if (match != null) reservations.Remove(match);
@@ -35,21 +32,26 @@ public class AddCustomerReservationCommandHandler : IRequestHandler<AddCustomerR
 
             var groupToBook = reservations.FindGroupToBook(request.Product, request.RentalStartDate.Value,
                 request.RentalEndDate.Value);
+            if (groupToBook == null)
+                return false;
 
-            if (groupToBook != null)
-                foreach (var item in groupToBook.InRentalPeriod(request.Product, request.RentalStartDate.Value,
-                             request.RentalEndDate.Value))
-                    await _productReservationService.InsertCustomerReservationsHelper(new CustomerReservationsHelper {
-                        CustomerId = request.Customer.Id,
-                        ReservationId = item.Id,
-                        ShoppingCartItemId = request.ShoppingCartItem.Id
-                    });
+            toHold.AddRange(groupToBook
+                .InRentalPeriod(request.Product, request.RentalStartDate.Value, request.RentalEndDate.Value)
+                .Select(x => x.Id));
         }
 
         if (!string.IsNullOrEmpty(request.ReservationId))
+            toHold.Add(request.ReservationId);
+
+        //a cart item holds only the slots of its current choice; the old ones go once the new ones are known
+        foreach (var held in await _productReservationService.GetCustomerReservationsHelperBySciId(
+                     request.ShoppingCartItem.Id))
+            await _productReservationService.DeleteCustomerReservationsHelper(held);
+
+        foreach (var reservationId in toHold)
             await _productReservationService.InsertCustomerReservationsHelper(new CustomerReservationsHelper {
                 CustomerId = request.Customer.Id,
-                ReservationId = request.ReservationId,
+                ReservationId = reservationId,
                 ShoppingCartItemId = request.ShoppingCartItem.Id
             });
         return true;

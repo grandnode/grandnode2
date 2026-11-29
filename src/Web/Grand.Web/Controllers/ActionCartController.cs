@@ -615,7 +615,9 @@ public class ActionCartController : BasePublicController
             (fail, rentalStartDate, rentalEndDate, parameter, duration) = await GetReservation(product, model);
             if (fail != null)
                 return fail;
-            reservationId = model.Reservation ?? "";
+            //a day product is booked by its dates and keeps its (empty) slot; null leaves it as it is
+            if (product.IntervalUnitId != IntervalUnit.Day)
+                reservationId = model.Reservation;
         }
 
         //save item
