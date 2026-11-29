@@ -56,7 +56,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         Assert.IsInstanceOfType<JsonResult>(result);
         _translationServiceMock.Verify(t => t.GetResource("Admin.Catalog.Products.Permissions"), Times.Once);
         _productReservationServiceMock.Verify(
-            s => s.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(), It.IsAny<DateTime?>(),
+            s => s.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 
@@ -70,7 +70,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         var reservations = new PagedList<ProductReservation>(
             new List<ProductReservation> { NewReservation("r1", "p1") }, 0, 10);
         _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", null, null, 0, 10))
+            .Setup(s => s.GetProductReservationsByProductId("p1", null, null, null, 0, 10))
             .ReturnsAsync(reservations);
 
         var result = await _controller.ListReservations(
@@ -101,7 +101,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         Assert.AreEqual(0, gridModel.Total);
         _translationServiceMock.Verify(t => t.GetResource(It.IsAny<string>()), Times.Never);
         _productReservationServiceMock.Verify(
-            s => s.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(), It.IsAny<DateTime?>(),
+            s => s.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 
@@ -297,7 +297,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
         var reservation = NewReservation("r1", "p1");
         _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", true, null))
+            .Setup(s => s.GetProductReservationsByProductId("p1", true, null, null))
             .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { reservation }, 0, int.MaxValue));
 
         var result = await _controller.ClearCalendar("p1");
@@ -339,17 +339,18 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
         var oldReservation = new ProductReservation { Id = "old", ProductId = "p1", Date = DateTime.UtcNow.AddDays(-1) };
-        var futureReservation = new ProductReservation { Id = "future", ProductId = "p1", Date = DateTime.UtcNow.AddDays(1) };
+        var before = DateTime.UtcNow;
+        //the database returns only the vacant slots before now
         _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", true, null))
+            .Setup(s => s.GetProductReservationsByProductId("p1", true, null,
+                It.Is<DateTime?>(to => to >= before && to <= DateTime.UtcNow), 0, int.MaxValue, null))
             .ReturnsAsync(new PagedList<ProductReservation>(
-                new List<ProductReservation> { oldReservation, futureReservation }, 0, int.MaxValue));
+                new List<ProductReservation> { oldReservation }, 0, int.MaxValue));
 
         var result = await _controller.ClearOld("p1");
 
         Assert.IsInstanceOfType<JsonResult>(result);
         _productReservationServiceMock.Verify(s => s.DeleteProductReservation(oldReservation), Times.Once);
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(futureReservation), Times.Never);
     }
 
     // --- ProductReservationDelete ------------------------------------------------------------------------

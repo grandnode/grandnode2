@@ -1135,26 +1135,17 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
             if (updateCartItem == null)
             {
-                var reservations =
-                    await _productReservationService.GetProductReservationsByProductId(product.Id, true, null);
+                //the slots already in the cart are not offered again, as in the month list
                 var inCart = _contextAccessor.WorkContext.CurrentCustomer.ShoppingCartItems
-                    .Where(x => !string.IsNullOrEmpty(x.ReservationId)).ToList();
-                foreach (var cartItem in inCart)
-                {
-                    var matching = reservations.Where(x => x.Id == cartItem.ReservationId);
-                    if (matching.Any()) reservations.Remove(matching.First());
-                }
+                    .Where(x => !string.IsNullOrEmpty(x.ReservationId)).Select(x => x.ReservationId!).ToList();
+                var now = DateTime.UtcNow;
+                var firstDates = await _productReservationService.GetFirstVacantDates(product.Id, now, inCart);
 
-                if (reservations.Any())
-                {
-                    var first = reservations.Where(x => x.Date >= DateTime.UtcNow).MinBy(x => x.Date);
-                    model.StartDate = first?.Date ?? DateTime.UtcNow;
-                }
+                //the calendar opens on the first vacant slot
+                model.StartDate = firstDates.Count > 0 ? firstDates[0].Date : now;
 
-                var list = reservations.GroupBy(x => x.Parameter).ToList().Select(x => x.Key);
-                foreach (var item in list)
-                    if (!string.IsNullOrEmpty(item))
-                        model.Parameters.Add(new SelectListItem { Text = item, Value = item });
+                foreach (var item in firstDates.Where(x => x.Parameter != ""))
+                    model.Parameters.Add(new SelectListItem { Text = item.Parameter, Value = item.Parameter });
 
                 if (model.Parameters.Any()) model.Parameters.Insert(0, new SelectListItem { Text = "", Value = "" });
             }

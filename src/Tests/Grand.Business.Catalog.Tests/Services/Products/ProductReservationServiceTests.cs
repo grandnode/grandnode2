@@ -38,9 +38,95 @@ public class ProductReservationServiceTests
         await _repository.InsertAsync(new ProductReservation { ProductId = "1" });
         await _repository.InsertAsync(new ProductReservation { ProductId = "2" });
         //Act
-        var result = await _service.GetProductReservationsByProductId("1", null, null);
+        var result = await _service.GetProductReservationsByProductId("1", null, null, null);
 
         Assert.HasCount(2, result);
+    }
+
+    [TestMethod]
+    public async Task GetProductReservationsByProductId_Range_IncludesFromExcludesTo()
+    {
+        var from = new DateTime(2030, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = from.AddMonths(1);
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddDays(-1) });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = to.AddMinutes(-1) });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = to });
+
+        var result = await _service.GetProductReservationsByProductId("1", null, from, to);
+
+        CollectionAssert.AreEqual(new[] { from, to.AddMinutes(-1) }, result.Select(x => x.Date).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetProductReservationsByProductId_Parameter_KeepsOnlyThatParameter()
+    {
+        await _repository.InsertAsync(new ProductReservation { Id = "a", ProductId = "1", Parameter = "Room A" });
+        await _repository.InsertAsync(new ProductReservation { Id = "b", ProductId = "1", Parameter = "Room B" });
+
+        var result = await _service.GetProductReservationsByProductId("1", null, null, null, parameter: "Room A");
+
+        CollectionAssert.AreEqual(new[] { "a" }, result.Select(x => x.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetFirstVacantDates_OneEntryPerParameterOfLaterVacantSlots_EarliestFirst()
+    {
+        var from = new DateTime(2030, 3, 10, 0, 0, 0, DateTimeKind.Utc);
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddHours(3), Parameter = "Room A" });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddHours(2), Parameter = "Room A" });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddHours(1), Parameter = "Room B" });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddHours(5), Parameter = "" });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddHours(4), Parameter = null });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddHours(-1), Parameter = "Past" });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from, Parameter = "Booked", OrderId = "o1" });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "2", Date = from, Parameter = "Other" });
+
+        var result = await _service.GetFirstVacantDates("1", from);
+
+        CollectionAssert.AreEqual(new[] {
+            new FirstVacantDate("Room B", from.AddHours(1)),
+            new FirstVacantDate("Room A", from.AddHours(2)),
+            new FirstVacantDate("", from.AddHours(4))
+        }, result.ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetFirstVacantDates_SameFirstDate_OrderedByParameter()
+    {
+        var from = new DateTime(2030, 3, 10, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var parameter in new[] { "Beginner", "Advanced", "Expert" })
+            await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from, Parameter = parameter });
+
+        var result = await _service.GetFirstVacantDates("1", from);
+
+        CollectionAssert.AreEqual(new[] { "Advanced", "Beginner", "Expert" },
+            result.Select(x => x.Parameter).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetFirstVacantDates_SkipsExcludedSlots()
+    {
+        var from = new DateTime(2030, 3, 10, 0, 0, 0, DateTimeKind.Utc);
+        await _repository.InsertAsync(new ProductReservation { Id = "inCart", ProductId = "1", Date = from, Parameter = "Room A" });
+        await _repository.InsertAsync(new ProductReservation { Id = "next", ProductId = "1", Date = from.AddDays(1), Parameter = "Room A" });
+        await _repository.InsertAsync(new ProductReservation { Id = "onlyB", ProductId = "1", Date = from, Parameter = "Room B" });
+
+        var result = await _service.GetFirstVacantDates("1", from, ["inCart", "onlyB"]);
+
+        CollectionAssert.AreEqual(new[] { new FirstVacantDate("Room A", from.AddDays(1)) }, result.ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetFirstVacantDates_NoVacantSlot_ReturnsEmpty()
+    {
+        var from = new DateTime(2030, 3, 10, 0, 0, 0, DateTimeKind.Utc);
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddDays(-1) });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddDays(1), OrderId = "o1" });
+
+        var result = await _service.GetFirstVacantDates("1", from);
+
+        Assert.IsEmpty(result);
     }
 
     [TestMethod]

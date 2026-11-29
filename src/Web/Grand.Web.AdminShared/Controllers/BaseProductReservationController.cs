@@ -43,7 +43,7 @@ public abstract class BaseProductReservationController(
             return Json(new DataSourceResult { Data = Array.Empty<object>(), Total = 0 });
 
         var reservations =
-            await productReservationService.GetProductReservationsByProductId(productId, null, null,
+            await productReservationService.GetProductReservationsByProductId(productId, null, null, null,
                 command.Page - 1, command.PageSize);
         var reservationModel = reservations
             .Select(x => new ProductModel.ReservationModel {
@@ -153,7 +153,7 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             throw new ArgumentException(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
-        var toDelete = await productReservationService.GetProductReservationsByProductId(productId, true, null);
+        var toDelete = await productReservationService.GetProductReservationsByProductId(productId, true, null, null);
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
         return Json("");
@@ -172,8 +172,7 @@ public abstract class BaseProductReservationController(
             throw new ArgumentException(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         var toDelete =
-            (await productReservationService.GetProductReservationsByProductId(productId, true, null)).Where(x =>
-                x.Date < DateTime.UtcNow);
+            await productReservationService.GetProductReservationsByProductId(productId, true, null, DateTime.UtcNow);
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
         return Json("");

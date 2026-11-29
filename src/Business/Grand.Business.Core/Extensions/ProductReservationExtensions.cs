@@ -22,6 +22,17 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
+    ///     Gets the slot dates a query must read for a rental period: only the date part of a stored slot counts, so a
+    ///     day either side covers any time-of-day offset
+    /// </summary>
+    /// <returns>Earliest slot date (inclusive) and the date the range ends before (exclusive)</returns>
+    public static (DateTime From, DateTime To) SlotRangeOfRentalPeriod(DateTime rentalStartDate,
+        DateTime rentalEndDate)
+    {
+        return (rentalStartDate.Date.AddDays(-1), rentalEndDate.Date.AddDays(2));
+    }
+
+    /// <summary>
     ///     Gets the reservations of a resource that fall within the rental period
     /// </summary>
     public static IEnumerable<ProductReservation> InRentalPeriod(this IEnumerable<ProductReservation> reservations,
