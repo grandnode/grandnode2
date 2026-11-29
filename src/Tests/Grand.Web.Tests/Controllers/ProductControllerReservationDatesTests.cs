@@ -59,7 +59,7 @@ public class ProductControllerReservationDatesTests
             .ReturnsAsync(() => _cart);
         _reservationServiceMock
             .Setup(x => x.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(),
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>()))
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
             .ReturnsAsync(new PagedList<ProductReservation>());
 
         _controller = new ProductController(
@@ -81,11 +81,11 @@ public class ProductControllerReservationDatesTests
         };
     }
 
-    private void GivenMonthSlots(params ProductReservation[] slots)
+    private void GivenMonthSlots(string? parameter, params ProductReservation[] slots)
     {
         _reservationServiceMock
             .Setup(x => x.GetProductReservationsByProductId("p1", true, MonthStart, MonthStart.AddMonths(1), 0,
-                int.MaxValue))
+                int.MaxValue, parameter))
             .ReturnsAsync(new PagedList<ProductReservation>(slots, 0, int.MaxValue));
     }
 
@@ -101,7 +101,7 @@ public class ProductControllerReservationDatesTests
     private void AssertNoSlotQueried()
     {
         _reservationServiceMock.Verify(x => x.GetProductReservationsByProductId(It.IsAny<string>(),
-            It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>()),
+            It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()),
             Times.Never);
     }
 
@@ -131,7 +131,31 @@ public class ProductControllerReservationDatesTests
         _product.Published = false;
         _permissionServiceMock.Setup(x => x.Authorize(StandardPermission.ManageProducts, _customer))
             .ReturnsAsync(true);
-        GivenMonthSlots(new ProductReservation { Id = "r1", ProductId = "p1", Date = MonthStart.AddDays(2) });
+        GivenMonthSlots(null, new ProductReservation { Id = "r1", ProductId = "p1", Date = MonthStart.AddDays(2) });
+
+        var dates = await GetDates();
+
+        Assert.AreEqual(1, dates.GetArrayLength());
+    }
+
+    [TestMethod]
+    public async Task ProductOutsideItsAvailabilityWindow_ReturnsNoDates()
+    {
+        _product.AvailableEndDateTimeUtc = DateTime.UtcNow.AddDays(-1);
+
+        var dates = await GetDates();
+
+        Assert.AreEqual(0, dates.GetArrayLength());
+        AssertNoSlotQueried();
+    }
+
+    [TestMethod]
+    public async Task ProductOutsideItsAvailabilityWindow_CatalogManagerPreviewGetsDates()
+    {
+        _product.AvailableStartDateTimeUtc = DateTime.UtcNow.AddDays(30);
+        _permissionServiceMock.Setup(x => x.Authorize(StandardPermission.ManageProducts, _customer))
+            .ReturnsAsync(true);
+        GivenMonthSlots(null, new ProductReservation { Id = "r1", ProductId = "p1", Date = MonthStart.AddDays(2) });
 
         var dates = await GetDates();
 
@@ -183,22 +207,26 @@ public class ProductControllerReservationDatesTests
     {
         var now = DateTime.UtcNow;
         var nextMonth = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
+        //a month that ends while the test runs has nothing left to query
+        if (nextMonth - now < TimeSpan.FromMinutes(1))
+            Assert.Inconclusive("The current month ends while the test runs.");
 
         await GetDates(month: now.Month, year: now.Year);
 
         _reservationServiceMock.Verify(x => x.GetProductReservationsByProductId("p1", true,
-            It.Is<DateTime?>(from => from >= now && from <= DateTime.UtcNow), nextMonth, 0, int.MaxValue), Times.Once);
+            It.Is<DateTime?>(from => from >= now && from <= DateTime.UtcNow), nextMonth, 0, int.MaxValue, null),
+            Times.Once);
     }
 
     [TestMethod]
-    public async Task ReturnsIdAndDateOfOneSlotPerDate_WithoutCartSlotsAndOtherParameters()
+    public async Task ReturnsIdAndDateOfOneSlotPerDate_OfTheParameter_WithoutCartSlots()
     {
         var day = MonthStart.AddDays(4).AddHours(10);
-        GivenMonthSlots(
+        //the parameter is filtered in the query, so only its slots come back
+        GivenMonthSlots("Room A",
             new ProductReservation { Id = "inCart", ProductId = "p1", Date = day.AddHours(-1), Parameter = "Room A" },
             new ProductReservation { Id = "r1", ProductId = "p1", Date = day, Parameter = "Room A", Resource = "x" },
-            new ProductReservation { Id = "r2", ProductId = "p1", Date = day, Parameter = "Room A" },
-            new ProductReservation { Id = "other", ProductId = "p1", Date = day.AddHours(1), Parameter = "Room B" });
+            new ProductReservation { Id = "r2", ProductId = "p1", Date = day, Parameter = "Room A" });
         _cart.Add(new ShoppingCartItem { ReservationId = "inCart" });
 
         var dates = await GetDates(parameter: "Room A");

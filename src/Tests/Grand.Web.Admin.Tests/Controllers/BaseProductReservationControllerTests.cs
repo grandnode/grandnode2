@@ -339,17 +339,18 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
         var oldReservation = new ProductReservation { Id = "old", ProductId = "p1", Date = DateTime.UtcNow.AddDays(-1) };
-        var futureReservation = new ProductReservation { Id = "future", ProductId = "p1", Date = DateTime.UtcNow.AddDays(1) };
+        var before = DateTime.UtcNow;
+        //the database returns only the vacant slots before now
         _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", true, null, null))
+            .Setup(s => s.GetProductReservationsByProductId("p1", true, null,
+                It.Is<DateTime?>(to => to >= before && to <= DateTime.UtcNow), 0, int.MaxValue, null))
             .ReturnsAsync(new PagedList<ProductReservation>(
-                new List<ProductReservation> { oldReservation, futureReservation }, 0, int.MaxValue));
+                new List<ProductReservation> { oldReservation }, 0, int.MaxValue));
 
         var result = await _controller.ClearOld("p1");
 
         Assert.IsInstanceOfType<JsonResult>(result);
         _productReservationServiceMock.Verify(s => s.DeleteProductReservation(oldReservation), Times.Once);
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(futureReservation), Times.Never);
     }
 
     // --- ProductReservationDelete ------------------------------------------------------------------------

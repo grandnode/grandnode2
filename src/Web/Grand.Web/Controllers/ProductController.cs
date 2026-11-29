@@ -256,11 +256,8 @@ public class ProductController : BasePublicController
             return Json(Array.Empty<object>());
         var from = monthStart > now ? monthStart : now;
 
-        IEnumerable<ProductReservation> query =
-            await productReservationService.GetProductReservationsByProductId(productId, true, from, to);
-        if (!string.IsNullOrEmpty(parameter)) query = query.Where(x => x.Parameter == parameter);
-
-        var reservations = query.ToList();
+        var reservations = (await productReservationService.GetProductReservationsByProductId(productId, true, from,
+            to, parameter: parameter)).ToList();
         var inCart = (await _shoppingCartService.GetCurrentCart(_contextAccessor))
             .Where(x => !string.IsNullOrEmpty(x.ReservationId)).ToList();
         foreach (var cartItem in inCart)
@@ -296,16 +293,25 @@ public class ProductController : BasePublicController
 
     #region Utilities
 
-    //the same rules as the product page: published (or previewed by a catalog manager), customer groups, store
+    //whether the current customer may see the product on the storefront: the product page, its quick view and its
+    //reservation calendar. A catalog manager may preview a product that is unpublished or outside its availability window.
     private async Task<bool> CanViewOnStorefront(Product product)
     {
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
+
+        //published?
         if (!product.Published && !_catalogSettings.AllowViewUnpublishedProductPage &&
             !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
             return false;
 
-        return _aclService.Authorize(product, customer) &&
-               _aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id);
+        //ACL (access control list) and store access
+        if (!_aclService.Authorize(product, customer) ||
+            !_aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id))
+            return false;
+
+        //availability dates
+        return product.IsAvailable() || product.ProductTypeId == ProductType.Auction ||
+               await _permissionService.Authorize(StandardPermission.ManageProducts, customer);
     }
 
     //the view counter is statistics only - a failed write must not fail the page
@@ -334,26 +340,7 @@ public class ProductController : BasePublicController
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
 
-        //published?
-        if (!_catalogSettings.AllowViewUnpublishedProductPage)
-            //Check whether the current user has a "Manage catalog" permission
-            //It allows him to preview a product before publishing
-            if (!product.Published && !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-                return NotFound();
-
-        //ACL (access control list)
-        if (!_aclService.Authorize(product, customer))
-            return NotFound();
-
-        //Store access
-        if (!_aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id))
-            return NotFound();
-
-        //availability dates
-        //Check whether the current user has a "Manage catalog" permission
-        //It allows him to preview a product outside its availability window
-        if (!product.IsAvailable() && product.ProductTypeId != ProductType.Auction &&
-            !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
+        if (!await CanViewOnStorefront(product))
             return NotFound();
 
         //visible individually?
@@ -535,35 +522,7 @@ public class ProductController : BasePublicController
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
 
-        //published?
-        if (!_catalogSettings.AllowViewUnpublishedProductPage)
-            //Check whether the current user has a "Manage catalog" permission
-            //It allows him to preview a product before publishing
-            if (!product.Published && !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-                return Json(new {
-                    success = false,
-                    message = "No product found with the specified ID"
-                });
-
-        //ACL (access control list)
-        if (!_aclService.Authorize(product, customer))
-            return Json(new {
-                success = false,
-                message = "No product found with the specified ID"
-            });
-
-        //Store access
-        if (!_aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id))
-            return Json(new {
-                success = false,
-                message = "No product found with the specified ID"
-            });
-
-        //availability dates
-        //Check whether the current user has a "Manage catalog" permission
-        //It allows him to preview a product outside its availability window
-        if (!product.IsAvailable() && product.ProductTypeId != ProductType.Auction &&
-            !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
+        if (!await CanViewOnStorefront(product))
             return Json(new {
                 success = false,
                 message = "No product found with the specified ID"

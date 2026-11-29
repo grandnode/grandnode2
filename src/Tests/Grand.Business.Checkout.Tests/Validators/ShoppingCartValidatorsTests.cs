@@ -419,7 +419,7 @@ public class ShoppingCartValidatorsTests
                 { new() { Id = "1", CustomerId = "1", ShoppingCartItemId = "2" } }));
 
         _productReservationServiceMock.Setup(x =>
-                x.GetProductReservationsByProductId(It.IsAny<string>(), true, null, null, 0, int.MaxValue))
+                x.GetProductReservationsByProductId(It.IsAny<string>(), true, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), 0, int.MaxValue))
             .Returns(() => Task.FromResult((IPagedList<ProductReservation>)
                 new PagedList<ProductReservation> {
                     new() { Id = "1", Date = DateTime.UtcNow.AddDays(4).Date, Resource = "" },
@@ -478,7 +478,7 @@ public class ShoppingCartValidatorsTests
                 { new() { Id = "1", CustomerId = "1", ShoppingCartItemId = "2" } }));
 
         _productReservationServiceMock.Setup(x =>
-                x.GetProductReservationsByProductId(It.IsAny<string>(), true, null, null, 0, int.MaxValue))
+                x.GetProductReservationsByProductId(It.IsAny<string>(), true, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), 0, int.MaxValue))
             .Returns(() => Task.FromResult((IPagedList<ProductReservation>)
                 new PagedList<ProductReservation> {
                     new() { Id = "1", Date = DateTime.UtcNow.AddDays(10).Date, Resource = "" },
@@ -529,7 +529,7 @@ public class ShoppingCartValidatorsTests
 
         //reservations generated at the store's local midnight are read back with the utc offset in the time part
         _productReservationServiceMock.Setup(x =>
-                x.GetProductReservationsByProductId(It.IsAny<string>(), true, null, null, 0, int.MaxValue))
+                x.GetProductReservationsByProductId(It.IsAny<string>(), true, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), 0, int.MaxValue))
             .Returns(() => Task.FromResult((IPagedList<ProductReservation>)
                 new PagedList<ProductReservation> {
                     new() { Id = "1", Date = DateTime.UtcNow.AddDays(1).Date.AddHours(22), Resource = "Room 1" },
@@ -665,7 +665,7 @@ public class ShoppingCartValidatorsTests
         _productReservationServiceMock.Setup(x => x.GetCustomerReservationsHelpers("c1"))
             .ReturnsAsync(new List<CustomerReservationsHelper>());
         _productReservationServiceMock.Setup(x =>
-                x.GetProductReservationsByProductId("1", true, null, null, 0, int.MaxValue))
+                x.GetProductReservationsByProductId("1", true, start.Date.AddDays(-1), end.Date.AddDays(2), 0, int.MaxValue))
             .ReturnsAsync(new PagedList<ProductReservation> {
                 new() { Id = "free1", ProductId = "1", Date = start, Resource = "Tent 1" },
                 new() { Id = "free2", ProductId = "1", Date = start.AddDays(1), Resource = "Tent 1" }

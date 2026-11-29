@@ -172,8 +172,7 @@ public abstract class BaseProductReservationController(
             throw new ArgumentException(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         var toDelete =
-            (await productReservationService.GetProductReservationsByProductId(productId, true, null, null)).Where(x =>
-                x.Date < DateTime.UtcNow);
+            await productReservationService.GetProductReservationsByProductId(productId, true, null, DateTime.UtcNow);
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
         return Json("");

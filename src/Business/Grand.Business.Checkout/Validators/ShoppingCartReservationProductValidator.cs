@@ -65,8 +65,10 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
 
             if (value.ShoppingCartItem.RentalStartDateUtc.HasValue && value.ShoppingCartItem.RentalEndDateUtc.HasValue)
             {
+                var (from, to) = ProductReservationExtensions.SlotRangeOfRentalPeriod(
+                    value.ShoppingCartItem.RentalStartDateUtc.Value, value.ShoppingCartItem.RentalEndDateUtc.Value);
                 var reservations =
-                    await productReservationService.GetProductReservationsByProductId(value.Product.Id, true, null, null);
+                    await productReservationService.GetProductReservationsByProductId(value.Product.Id, true, from, to);
                 var reserved = await productReservationService.GetCustomerReservationsHelpers(value.Customer.Id);
                 foreach (var item in reserved.Where(x => x.ShoppingCartItemId != value.ShoppingCartItem.Id))
                 {

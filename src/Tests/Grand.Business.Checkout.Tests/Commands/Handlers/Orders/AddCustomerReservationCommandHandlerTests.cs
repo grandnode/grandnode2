@@ -40,7 +40,7 @@ public class AddCustomerReservationCommandHandlerTests
         };
 
         _productReservationServiceMock
-            .Setup(c => c.GetProductReservationsByProductId(It.IsAny<string>(), true, null, null, 0, int.MaxValue)).Returns(
+            .Setup(c => c.GetProductReservationsByProductId(It.IsAny<string>(), true, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), 0, int.MaxValue)).Returns(
                 () => Task.FromResult((IPagedList<ProductReservation>)
                     new PagedList<ProductReservation> {
                         new() { Date = DateTime.UtcNow.AddDays(4).Date, Resource = "" },
@@ -107,7 +107,7 @@ public class AddCustomerReservationCommandHandlerTests
         //Arrange
         var day = DateTime.UtcNow.AddDays(10).Date;
         _productReservationServiceMock
-            .Setup(c => c.GetProductReservationsByProductId("p1", true, null, null, 0, int.MaxValue))
+            .Setup(c => c.GetProductReservationsByProductId("p1", true, day.AddDays(-1), day.AddDays(4), 0, int.MaxValue))
             .ReturnsAsync(new PagedList<ProductReservation> { new() { Id = "s1", Date = day, Resource = "Tent 1" } });
         var oldHold = new CustomerReservationsHelper { CustomerId = "c1", ReservationId = "s0", ShoppingCartItemId = "sci1" };
         _productReservationServiceMock.Setup(c => c.GetCustomerReservationsHelpers("c1"))
@@ -132,7 +132,7 @@ public class AddCustomerReservationCommandHandlerTests
         //Arrange - the item holds the 10th and 11th and moves one night on; another item holds the 12th of Tent 2
         var day = DateTime.UtcNow.AddDays(10).Date;
         _productReservationServiceMock
-            .Setup(c => c.GetProductReservationsByProductId("p1", true, null, null, 0, int.MaxValue))
+            .Setup(c => c.GetProductReservationsByProductId("p1", true, day, day.AddDays(5), 0, int.MaxValue))
             .ReturnsAsync(new PagedList<ProductReservation> {
                 new() { Id = "t1-10", Date = day, Resource = "Tent 1" },
                 new() { Id = "t1-11", Date = day.AddDays(1), Resource = "Tent 1" },
