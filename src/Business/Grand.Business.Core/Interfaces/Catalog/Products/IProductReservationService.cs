@@ -131,6 +131,15 @@ public interface IProductReservationService
         string? parameter = null, int pageIndex = 0, int pageSize = int.MaxValue);
 
     /// <summary>
+    ///     Deletes the slots of a product among the given ones that no order booked, a slot held in a cart included;
+    ///     a slot booked meanwhile, or one of another product, stays
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="ids">Identifiers of the slots to delete</param>
+    /// <returns>Number of the slots deleted</returns>
+    Task<int> DeleteVacantReservations(string productId, IList<string> ids);
+
+    /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot
     /// </summary>

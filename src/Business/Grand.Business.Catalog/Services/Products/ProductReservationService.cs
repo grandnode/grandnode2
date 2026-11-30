@@ -129,6 +129,32 @@ public class ProductReservationService : IProductReservationService
     }
 
     /// <summary>
+    ///     Deletes the slots of a product among the given ones that no order booked, a slot held in a cart included;
+    ///     a slot booked meanwhile, or one of another product, stays
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="ids">Identifiers of the slots to delete</param>
+    /// <returns>Number of the slots deleted</returns>
+    public virtual async Task<int> DeleteVacantReservations(string productId, IList<string> ids)
+    {
+        if (ids.Count == 0)
+            return 0;
+
+        var vacant = await _productReservationRepository.ToListAsync(
+            VacantSlots(productId).Where(x => ids.Contains(x.Id)));
+        if (vacant.Count == 0)
+            return 0;
+
+        //one filtered delete: the order is checked on each slot as it is deleted, so a checkout booking one of
+        //them meanwhile keeps it
+        var vacantIds = vacant.Select(x => x.Id).ToList();
+        await _productReservationRepository.DeleteManyAsync(x =>
+            x.ProductId == productId && vacantIds.Contains(x.Id) && (x.OrderId == "" || x.OrderId == null));
+
+        return vacant.Count;
+    }
+
+    /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot
     /// </summary>

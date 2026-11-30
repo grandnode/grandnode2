@@ -453,11 +453,10 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
 
     // --- DeleteSelectedReservations ----------------------------------------------------------------------
 
-    private void SlotsExist(params ProductReservation[] slots)
-    {
-        foreach (var slot in slots)
-            _productReservationServiceMock.Setup(s => s.GetProductReservation(slot.Id)).ReturnsAsync(slot);
-    }
+    private void DeletingReturns(int deleted) =>
+        _productReservationServiceMock
+            .Setup(s => s.DeleteVacantReservations("p1", It.IsAny<IList<string>>()))
+            .ReturnsAsync(deleted);
 
     [TestMethod]
     public async Task DeleteSelectedReservations_MissingProduct_Throws()
@@ -475,65 +474,67 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
-        SlotsExist(NewReservation("r1", "p1"));
 
         var result = await _controller.DeleteSelectedReservations("p1", ["r1"]);
 
         Assert.AreEqual("denied", JsonProperty(result, "errors"));
         _productReservationServiceMock.Verify(
-            s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
+            s => s.DeleteVacantReservations(It.IsAny<string>(), It.IsAny<IList<string>>()), Times.Never);
     }
 
-    // the access check covers the posted product only; a slot of another product among the
-    // selected ids refuses the whole request, as ProductReservationDelete does for one slot
+    // the access check covers the posted product only, so the slots are deleted for it alone: a slot of
+    // another product among the ids is left to the service's product filter
     [TestMethod]
-    public async Task DeleteSelectedReservations_SlotOfAnotherProduct_RefusesAll_DoesNotDelete()
+    public async Task DeleteSelectedReservations_DeletesForTheCheckedProductOnly_EachIdOnce()
     {
         AccessibleProduct();
-        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
-        SlotsExist(NewReservation("r1", "p1"), NewReservation("foreign", "p2"));
+        DeletingReturns(2);
 
-        var result = await _controller.DeleteSelectedReservations("p1", ["r1", "foreign"]);
+        await _controller.DeleteSelectedReservations("p1", ["r1", "r2", "r1"]);
 
-        Assert.AreEqual("denied", JsonProperty(result, "errors"));
-        _productReservationServiceMock.Verify(
-            s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
+        _productReservationServiceMock.Verify(s => s.DeleteVacantReservations("p1",
+            It.Is<IList<string>>(ids => ids.SequenceEqual(new[] { "r1", "r2" }))), Times.Once);
     }
 
     [TestMethod]
-    public async Task DeleteSelectedReservations_DeletesTheVacant_KeepsTheBooked()
+    public async Task DeleteSelectedReservations_SomeNotDeleted_SaysTheBookedStay()
     {
         AccessibleProduct();
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.ProductReservations.CantDeleteWithOrder"))
             .Returns("booked");
-        var free = NewReservation("free", "p1");
-        var held = NewReservation("held", "p1");
-        held.HeldUntilUtc = DateTime.UtcNow.AddMinutes(5);
-        var booked = NewReservation("booked", "p1", "order1");
-        SlotsExist(free, held, booked);
+        DeletingReturns(2);
 
-        var result = await _controller.DeleteSelectedReservations("p1", ["free", "held", "booked", "missing"]);
+        var result = await _controller.DeleteSelectedReservations("p1", ["free", "held", "booked"]);
 
+        Assert.AreEqual(true, JsonProperty(result, "success"));
         Assert.AreEqual("2 deleted", JsonProperty(result, "message"));
         Assert.AreEqual("booked", JsonProperty(result, "errors"));
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(free), Times.Once);
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(held), Times.Once);
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(booked), Times.Never);
     }
 
     [TestMethod]
-    public async Task DeleteSelectedReservations_AllVacant_ReportsNoError()
+    public async Task DeleteSelectedReservations_AllDeleted_ReportsNoError()
     {
         AccessibleProduct();
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
-        SlotsExist(NewReservation("r1", "p1"));
+        DeletingReturns(1);
 
-        var result = await _controller.DeleteSelectedReservations("p1", ["r1", "r1"]);
+        var result = await _controller.DeleteSelectedReservations("p1", ["r1"]);
 
-        Assert.AreEqual(true, JsonProperty(result, "success"));
         Assert.AreEqual("1 deleted", JsonProperty(result, "message"));
         Assert.IsNull(JsonProperty(result, "errors"));
+    }
+
+    // the clearing actions delete slots: POST only, so the antiforgery token is checked
+    [TestMethod]
+    [DataRow(nameof(BaseProductReservationController.ClearCalendar))]
+    [DataRow(nameof(BaseProductReservationController.ClearOld))]
+    [DataRow(nameof(BaseProductReservationController.DeleteSelectedReservations))]
+    public void DeletingActions_ArePostOnly(string action)
+    {
+        var method = typeof(BaseProductReservationController).GetMethod(action)!;
+
+        Assert.IsNotNull(method.GetCustomAttributes(typeof(HttpPostAttribute), true).SingleOrDefault());
     }
 
     // --- ProductReservationDelete ------------------------------------------------------------------------

@@ -160,6 +160,7 @@ public abstract class BaseProductReservationController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ClearCalendar(string productId)
     {
         var product = await productService.GetProductById(productId);
@@ -177,6 +178,7 @@ public abstract class BaseProductReservationController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ClearOld(string productId)
     {
         var product = await productService.GetProductById(productId);
@@ -201,32 +203,18 @@ public abstract class BaseProductReservationController(
         if (product == null)
             throw new ArgumentException("No product found with the specified id");
 
-        var denied = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions");
         if (!await scope.HasAccess(product))
-            return Json(new { errors = denied });
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
-        var slots = new List<ProductReservation>();
-        foreach (var id in selectedIds?.Distinct() ?? [])
-        {
-            var slot = await productReservationService.GetProductReservation(id);
-            if (slot == null)
-                continue;
-
-            //the access check covers this product only: a slot of another product refuses the whole request
-            if (slot.ProductId != product.Id)
-                return Json(new { errors = denied });
-
-            slots.Add(slot);
-        }
-
-        //a booked slot belongs to its order and stays; the free ones and those in a cart go
-        var vacant = slots.Where(x => string.IsNullOrEmpty(x.OrderId)).ToList();
-        foreach (var slot in vacant) await productReservationService.DeleteProductReservation(slot);
+        //the access check covers this product only, so only its slots are deleted; a booked slot belongs to its
+        //order and stays, the free ones and those in a cart go
+        var ids = selectedIds?.Distinct().ToList() ?? [];
+        var deleted = await productReservationService.DeleteVacantReservations(product.Id, ids);
 
         return Json(new {
             success = true,
-            message = DeletedMessage(vacant.Count),
-            errors = vacant.Count < slots.Count
+            message = DeletedMessage(deleted),
+            errors = deleted < ids.Count
                 ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.ProductReservations.CantDeleteWithOrder")
                 : null
         });

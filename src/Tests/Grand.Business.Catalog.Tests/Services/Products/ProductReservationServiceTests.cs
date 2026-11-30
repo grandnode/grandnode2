@@ -521,6 +521,48 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public Task DeleteVacantReservations_DeletesOnlyTheProductsUnbookedSlots()
+    {
+        return DeletesOnlyTheProductsUnbookedSlots();
+    }
+
+    [TestMethod]
+    public Task DeleteVacantReservations_LiteDb_DeletesOnlyTheProductsUnbookedSlots()
+    {
+        _repository = new LiteDBRepositoryMock<ProductReservation>();
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
+            _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
+
+        return DeletesOnlyTheProductsUnbookedSlots();
+    }
+
+    private async Task DeletesOnlyTheProductsUnbookedSlots()
+    {
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", Date = Day(10), OrderId = "" });
+        await _repository.InsertAsync(new ProductReservation {
+            Id = "held", ProductId = "1", Date = Day(11), OrderId = "", HeldByCustomerId = "c1"
+        });
+        await _repository.InsertAsync(new ProductReservation { Id = "booked", ProductId = "1", Date = Day(12), OrderId = "o1" });
+        await _repository.InsertAsync(new ProductReservation { Id = "foreign", ProductId = "2", Date = Day(10), OrderId = "" });
+        await _repository.InsertAsync(new ProductReservation { Id = "unselected", ProductId = "1", Date = Day(13), OrderId = "" });
+
+        var deleted = await _service.DeleteVacantReservations("1", ["free", "held", "booked", "foreign", "missing"]);
+
+        Assert.AreEqual(2, deleted);
+        CollectionAssert.AreEquivalent(new[] { "booked", "foreign", "unselected" },
+            _repository.Table.Select(x => x.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task DeleteVacantReservations_NoIds_DeletesNothing()
+    {
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", Date = Day(10), OrderId = "" });
+
+        Assert.AreEqual(0, await _service.DeleteVacantReservations("1", []));
+        Assert.AreEqual(1, _repository.Table.Count());
+    }
+
+    [TestMethod]
     public Task CancelReservationsByOrderItemId_FreesOnlyThatItemsSlots()
     {
         return FreesOnlyThatItemsSlots();

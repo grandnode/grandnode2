@@ -58,22 +58,26 @@
     </admin-card>
 
     @* the slots shown: dates are the store's days; the filters are read by the grid, never saved
-       with the product (ProductModel.ReservationList is not bound) *@
-    <admin-filters id="reservation-filters" submit-id="search-reservations" expanded="true">
-        <div class="grand-range">
-            <admin-field asp-for="ReservationList.SearchFrom"/>
-            <admin-field asp-for="ReservationList.SearchTo"/>
-        </div>
-        <admin-field asp-for="ReservationList.SearchState" asp-items="states" size="md"/>
-        @if (byDays)
-        {
-            <admin-field asp-for="ReservationList.SearchResource" size="md"/>
-        }
-        else
-        {
-            <admin-field asp-for="ReservationList.SearchParameter" size="md"/>
-        }
-    </admin-filters>
+       with the product (ProductModel.ReservationList is not bound). A read-only product lists no
+       slots, so it has nothing to filter. *@
+    @if (!readOnly)
+    {
+        <admin-filters id="reservation-filters" submit-id="search-reservations" expanded="true">
+            <div class="grand-range">
+                <admin-field asp-for="ReservationList.SearchFrom"/>
+                <admin-field asp-for="ReservationList.SearchTo"/>
+            </div>
+            <admin-field asp-for="ReservationList.SearchState" asp-items="states" size="md"/>
+            @if (byDays)
+            {
+                <admin-field asp-for="ReservationList.SearchResource" size="md"/>
+            }
+            else
+            {
+                <admin-field asp-for="ReservationList.SearchParameter" size="md"/>
+            }
+        </admin-filters>
+    }
 
     @* the product's Save is the screen's primary, so the calendar's actions are outline buttons
        in the header of the card whose grid they fill or clear *@
