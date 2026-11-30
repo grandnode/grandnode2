@@ -323,6 +323,33 @@ public class PriceServiceTests
     }
 
     [TestMethod]
+    public async Task GetUnitPrice_ReservationOfHalfADayMore_RoundsTheHalfUp()
+    {
+        var customer = new Customer { Id = "98767" };
+        tempWorkContext.Setup(x => x.WorkContext.CurrentCustomer).Returns(customer);
+        tempWorkContext.Setup(x => x.WorkContext.WorkingCurrency).Returns(_currency);
+        var product = new Product {
+            Id = "res1", Price = 10, Published = true, ProductTypeId = ProductType.Reservation,
+            IntervalUnitId = IntervalUnit.Day
+        };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 10 });
+        tempDiscountServiceMock
+            .Setup(x => x.GetActiveDiscountsByContext(It.IsAny<DiscountType>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount>());
+        //a range that does not run from midnight to midnight, e.g. stored before the store's time zone was used:
+        //2.5 days are charged as 3, not rounded to the even 2
+        var item = new ShoppingCartItem {
+            ProductId = product.Id, Quantity = 1,
+            RentalStartDateUtc = new DateTime(2030, 1, 10, 0, 0, 0, DateTimeKind.Utc),
+            RentalEndDateUtc = new DateTime(2030, 1, 12, 12, 0, 0, DateTimeKind.Utc)
+        };
+
+        var price = (await _pricingService.GetUnitPrice(item, product, customer, _store, _currency)).unitprice;
+
+        Assert.AreEqual(30, price);
+    }
+
+    [TestMethod]
     public async Task GetSubTotal_PricesTheItemForTheGivenCustomerStoreAndCurrency()
     {
         //Arrange - nothing is set on the ambient context: the price must come from the arguments alone

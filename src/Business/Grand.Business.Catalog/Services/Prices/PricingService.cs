@@ -158,7 +158,8 @@ public class PricingService : IPricingService
                 if (rentalStartDate.HasValue && rentalEndDate.HasValue)
                 {
                     //the dates are the store's midnights: a clock change between them adds or takes an hour
-                    var days = Math.Round((rentalEndDate.Value - rentalStartDate.Value).TotalDays);
+                    var days = Math.Round((rentalEndDate.Value - rentalStartDate.Value).TotalDays,
+                        MidpointRounding.AwayFromZero);
                     price *= product.IncBothDate ? days + 1 : days;
                 }
 
