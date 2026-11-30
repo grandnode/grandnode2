@@ -18,6 +18,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
     private readonly IRepository<EntityUrl> _entityUrlRepository;
     private readonly IRepository<ProductDeleted> _productDeletedRepository;
     private readonly IRepository<Product> _productRepository;
+    private readonly IRepository<ProductReservation> _productReservationRepository;
     private readonly IRepository<ProductReview> _productReviewRepository;
     private readonly IRepository<ProductTag> _productTagRepository;
 
@@ -29,6 +30,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         IRepository<ProductTag> productTagRepository,
         IRepository<ProductReview> productReviewRepository,
         IRepository<ProductDeleted> productDeletedRepository,
+        IRepository<ProductReservation> productReservationRepository,
         ICacheBase cacheBase)
     {
         _productRepository = productRepository;
@@ -38,6 +40,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         _productTagRepository = productTagRepository;
         _productReviewRepository = productReviewRepository;
         _productDeletedRepository = productDeletedRepository;
+        _productReservationRepository = productReservationRepository;
         _cacheBase = cacheBase;
     }
 
@@ -69,6 +72,10 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
 
         //delete customer group product
         await _customerGroupProductRepository.DeleteManyAsync(x => x.ProductId == notification.Entity.Id);
+
+        //delete vacant reservation slots - booked ones stay, their orders refer to them
+        await _productReservationRepository.DeleteManyAsync(x =>
+            x.ProductId == notification.Entity.Id && (x.OrderId == "" || x.OrderId == null));
 
         //delete url
         await _entityUrlRepository.DeleteManyAsync(x =>
