@@ -1,6 +1,5 @@
 ﻿using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
-using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Domain;
 using Grand.Domain.Catalog;
@@ -38,12 +37,11 @@ public class ProductControllerReservationDatesTests
     private readonly Mock<IPermissionService> _permissionServiceMock = new();
     private readonly Product _product = new() { Id = "p1", Published = true, ProductTypeId = ProductType.Reservation };
     private readonly Mock<IProductReservationService> _reservationServiceMock = new();
-    private readonly Mock<IDateTimeService> _dateTimeServiceMock = new();
     private TimeZoneInfo _storeTimeZone = TimeZoneInfo.Utc;
 
     public ProductControllerReservationDatesTests()
     {
-        _dateTimeServiceMock.Setup(x => x.CurrentTimeZone).Returns(() => _storeTimeZone);
+        _reservationServiceMock.Setup(x => x.GetTimeZone(It.IsAny<Product>())).ReturnsAsync(() => _storeTimeZone);
         var store = new Grand.Domain.Stores.Store { Id = "s1" };
         var workContextMock = new Mock<IWorkContext>();
         workContextMock.Setup(x => x.CurrentCustomer).Returns(_customer);
@@ -93,7 +91,7 @@ public class ProductControllerReservationDatesTests
         string? parameter = null)
     {
         var result = await _controller.GetDatesForMonth(productId, month, parameter, year,
-            _reservationServiceMock.Object, _dateTimeServiceMock.Object);
+            _reservationServiceMock.Object);
         var json = JsonSerializer.Serialize(((JsonResult)result).Value);
         return JsonDocument.Parse(json).RootElement;
     }

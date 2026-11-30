@@ -411,10 +411,9 @@ public class ShoppingCartValidatorsTests
                  })
             _translationServiceMock.Setup(x => x.GetResource(key, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<bool>())).Returns(key);
-        var dateTimeServiceMock = new Mock<IDateTimeService>();
-        dateTimeServiceMock.Setup(x => x.CurrentTimeZone).Returns(_storeTimeZone);
+        _productReservationServiceMock.Setup(x => x.GetTimeZone(It.IsAny<Product>())).ReturnsAsync(_storeTimeZone);
         return new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
-            _productReservationServiceMock.Object, dateTimeServiceMock.Object);
+            _productReservationServiceMock.Object);
     }
 
     private static Product ReservationProduct(IntervalUnit unit)

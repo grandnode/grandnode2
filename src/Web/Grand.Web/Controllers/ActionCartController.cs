@@ -37,8 +37,7 @@ public class ActionCartController : BasePublicController
         IShoppingCartValidator shoppingCartValidator,
         IMediator mediator,
         ShoppingCartSettings shoppingCartSettings,
-        IProductReservationService productReservationService,
-        IDateTimeService dateTimeService)
+        IProductReservationService productReservationService)
     {
         _productService = productService;
         _shoppingCartService = shoppingCartService;
@@ -50,7 +49,6 @@ public class ActionCartController : BasePublicController
         _mediator = mediator;
         _shoppingCartSettings = shoppingCartSettings;
         _productReservationService = productReservationService;
-        _dateTimeService = dateTimeService;
     }
 
     #endregion
@@ -67,7 +65,6 @@ public class ActionCartController : BasePublicController
     private readonly IMediator _mediator;
     private readonly ShoppingCartSettings _shoppingCartSettings;
     private readonly IProductReservationService _productReservationService;
-    private readonly IDateTimeService _dateTimeService;
 
     #endregion
 
@@ -175,7 +172,7 @@ public class ActionCartController : BasePublicController
         product.ParseReservationDates(model.ReservationDatepickerFrom, model.ReservationDatepickerTo,
             out var rentalStartDate, out var rentalEndDate);
         //the date picker posts the store's dates, a cart item keeps their instants
-        var storeTimeZone = _dateTimeService.CurrentTimeZone;
+        var storeTimeZone = await _productReservationService.GetTimeZone(product);
         rentalStartDate = rentalStartDate?.StoreTimeToUtc(storeTimeZone);
         rentalEndDate = rentalEndDate?.StoreTimeToUtc(storeTimeZone);
 

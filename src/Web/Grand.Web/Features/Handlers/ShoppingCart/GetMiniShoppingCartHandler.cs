@@ -41,7 +41,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
     private readonly IProductService _productService;
     private readonly IShoppingCartService _shoppingCartService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
-    private readonly IDateTimeService _dateTimeService;
+    private readonly IProductReservationService _productReservationService;
     private readonly ITaxService _taxService;
     private readonly TaxSettings _taxSettings;
     private readonly IRequestTranslationService _translationService;
@@ -61,7 +61,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
         IMediator mediator,
         LinkGenerator linkGenerator,
         ShoppingCartSettings shoppingCartSettings,
-        IDateTimeService dateTimeService,
+        IProductReservationService productReservationService,
         OrderSettings orderSettings,
         OidcLoginConfig oidcLoginConfig,
         TaxSettings taxSettings,
@@ -81,7 +81,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
         _mediator = mediator;
         _linkGenerator = linkGenerator;
         _shoppingCartSettings = shoppingCartSettings;
-        _dateTimeService = dateTimeService;
+        _productReservationService = productReservationService;
         _orderSettings = orderSettings;
         _oidcLoginConfig = oidcLoginConfig;
         _taxSettings = taxSettings;
@@ -160,7 +160,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
             if (product.ProductTypeId == ProductType.Reservation)
             {
                 var reservation = "";
-                var storeTimeZone = _dateTimeService.CurrentTimeZone;
+                var storeTimeZone = await _productReservationService.GetTimeZone(product);
                 if (sci.RentalEndDateUtc == default(DateTime) || sci.RentalEndDateUtc == null)
                     reservation =
                         string.Format(_translationService.GetResource("ShoppingCart.Reservation.StartDate"),

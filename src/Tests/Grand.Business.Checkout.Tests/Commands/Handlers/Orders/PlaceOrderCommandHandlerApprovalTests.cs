@@ -287,7 +287,7 @@ public class PlaceOrderCommandHandlerApprovalTests
             new Mock<IProductReservationService>().Object, new Mock<IAuctionService>().Object,
             new Mock<ICountryService>().Object, new Mock<IShoppingCartValidator>().Object, approval.Object,
             placement.Object, Claims(), new Mock<IRecurringPaymentService>().Object, translation.Object, new ShippingSettings(), new ShoppingCartSettings(), new PaymentSettings(),
-            new OrderSettings(), new OidcLoginConfig(), new TaxSettings(), new Mock<IDateTimeService>().Object)
+            new OrderSettings(), new OidcLoginConfig(), new TaxSettings())
         {
             _details = details;
         }

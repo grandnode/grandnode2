@@ -63,7 +63,7 @@ public class PlaceOrderCommandHandlerTests
             new Mock<IRecurringPaymentService>().Object,
             new Mock<ITranslationService>().Object, new ShippingSettings(),
             new ShoppingCartSettings(), new PaymentSettings(), new OrderSettings(), new OidcLoginConfig(),
-            new TaxSettings(), new Mock<IDateTimeService>().Object);
+            new TaxSettings());
     }
 
     [TestMethod]
@@ -532,7 +532,7 @@ public class PlaceOrderCommandHandlerTests
             orderPlacementService, checkoutClaimService, recurringPaymentService, translationService,
             new ShippingSettings(),
             new ShoppingCartSettings(), new PaymentSettings(), new OrderSettings(), new OidcLoginConfig(),
-            new TaxSettings(), new Mock<IDateTimeService>().Object)
+            new TaxSettings())
         {
             _details = details;
             _calls = calls;

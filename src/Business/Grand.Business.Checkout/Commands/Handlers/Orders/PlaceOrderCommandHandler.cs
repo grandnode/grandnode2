@@ -73,7 +73,6 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     private readonly IShoppingCartValidator _shoppingCartValidator;
     private readonly ITaxService _taxService;
     private readonly TaxSettings _taxSettings;
-    private readonly IDateTimeService _dateTimeService;
     private readonly IVendorService _vendorService;
 
     public PlaceOrderCommandHandler(
@@ -116,8 +115,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         PaymentSettings paymentSettings,
         OrderSettings orderSettings,
         OidcLoginConfig oidcLoginConfig,
-        TaxSettings taxSettings,
-        IDateTimeService dateTimeService)
+        TaxSettings taxSettings)
     {
         _orderService = orderService;
         _languageService = languageService;
@@ -159,7 +157,6 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         _orderSettings = orderSettings;
         _oidcLoginConfig = oidcLoginConfig;
         _taxSettings = taxSettings;
-        _dateTimeService = dateTimeService;
     }
 
     public async Task<PlaceOrderResult> Handle(PlaceOrderCommand command, CancellationToken cancellationToken)
@@ -839,7 +836,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             cId = sc.cId
         };
 
-        var reservationInfo = ReservationInfo(sc, product);
+        var reservationInfo = await ReservationInfo(sc, product);
 
         if (string.IsNullOrEmpty(reservationInfo)) return orderItem;
         if (!string.IsNullOrEmpty(orderItem.AttributeDescription))
@@ -849,13 +846,13 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         return orderItem;
     }
 
-    private string? ReservationInfo(ShoppingCartItem sc, Product product)
+    private async Task<string?> ReservationInfo(ShoppingCartItem sc, Product product)
     {
         var reservationInfo = "";
         if (product.ProductTypeId == ProductType.Reservation)
         {
             //as the cart shows the dates: in the store's time, in the reservation date format
-            var storeTimeZone = _dateTimeService.CurrentTimeZone;
+            var storeTimeZone = await _productReservationService.GetTimeZone(product);
             var format = _shoppingCartSettings.ReservationDateFormat;
             if (sc.RentalEndDateUtc == default(DateTime) || sc.RentalEndDateUtc == null)
                 reservationInfo = sc.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, format) ?? "";

@@ -1,7 +1,6 @@
 ﻿using FluentValidation;
 using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
-using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Domain.Catalog;
 using Grand.Domain.Customers;
@@ -20,7 +19,7 @@ public record ShoppingCartReservationProductValidatorRecord(
 public class ShoppingCartReservationProductValidator : AbstractValidator<ShoppingCartReservationProductValidatorRecord>
 {
     public ShoppingCartReservationProductValidator(ITranslationService translationService,
-        IProductReservationService productReservationService, IDateTimeService dateTimeService)
+        IProductReservationService productReservationService)
     {
         RuleFor(x => x).CustomAsync(async (value, context, _) =>
         {
@@ -97,7 +96,7 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                 }
 
                 //the days are the store's: a range may start on the store's today
-                var storeTimeZone = dateTimeService.CurrentTimeZone;
+                var storeTimeZone = await productReservationService.GetTimeZone(value.Product);
                 var today = DateTime.UtcNow.ToStoreTime(storeTimeZone).Date;
                 if (item.RentalStartDateUtc.Value.ToStoreTime(storeTimeZone).Date < today ||
                     item.RentalEndDateUtc.Value.ToStoreTime(storeTimeZone).Date < today)

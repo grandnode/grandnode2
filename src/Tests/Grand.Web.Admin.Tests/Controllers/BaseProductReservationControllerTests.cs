@@ -1,5 +1,4 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
-using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain;
 using Grand.Domain.Catalog;
@@ -29,25 +28,20 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         IRequestTranslationService translationService,
         IProductReservationService productReservationService,
         IEnumTranslationService enumTranslationService,
-        IAdminDataScope<Product> scope,
-        IDateTimeService dateTimeService)
+        IAdminDataScope<Product> scope)
         : BaseProductReservationController(productService, translationService, productReservationService,
-            enumTranslationService, scope, dateTimeService);
-
-    //initialized before the base constructor creates the controller
-    private readonly Mock<IDateTimeService> _dateTimeServiceMock = new();
-    private TimeZoneInfo _storeTimeZone = TimeZoneInfo.Utc;
+            enumTranslationService, scope);
 
     protected override TestProductReservationController CreateController()
     {
-        _dateTimeServiceMock.Setup(x => x.CurrentTimeZone).Returns(() => _storeTimeZone);
+        //slots shown in UTC unless a test gives the product another zone
+        _productReservationServiceMock.Setup(s => s.GetTimeZone(It.IsAny<Product>())).ReturnsAsync(TimeZoneInfo.Utc);
         return new TestProductReservationController(
             _productServiceMock.Object,
             _translationServiceMock.Object,
             _productReservationServiceMock.Object,
             _enumTranslationServiceMock.Object,
-            _scopeMock.Object,
-            _dateTimeServiceMock.Object);
+            _scopeMock.Object);
     }
 
     private static ProductReservation NewReservation(string id, string productId, string orderId = "") =>
@@ -98,8 +92,9 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
     [TestMethod]
     public async Task ListReservations_ShowsTheDateInStoreTime()
     {
-        _storeTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
         var product = new Product { Id = "p1" };
+        _productReservationServiceMock.Setup(s => s.GetTimeZone(product))
+            .ReturnsAsync(TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw"));
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(true);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);

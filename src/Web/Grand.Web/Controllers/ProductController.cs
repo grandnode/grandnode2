@@ -239,8 +239,7 @@ public class ProductController : BasePublicController
 
     [HttpPost]
     public virtual async Task<IActionResult> GetDatesForMonth(string productId, int month, string? parameter, int year,
-        [FromServices] IProductReservationService productReservationService,
-        [FromServices] IDateTimeService dateTimeService)
+        [FromServices] IProductReservationService productReservationService)
     {
         var product = await _productService.GetProductById(productId);
         if (product == null || !await CanViewOnStorefront(product))
@@ -249,7 +248,7 @@ public class ProductController : BasePublicController
         if (month is < 1 or > 12 || year is < 1 or > 9998)
             return Json(Array.Empty<object>());
         //the month of the store's calendar
-        var storeTimeZone = dateTimeService.CurrentTimeZone;
+        var storeTimeZone = await productReservationService.GetTimeZone(product);
         var storeMonth = new DateTime(year, month, 1);
         var monthStart = storeMonth.StoreTimeToUtc(storeTimeZone);
         var to = storeMonth.AddMonths(1).StoreTimeToUtc(storeTimeZone);
