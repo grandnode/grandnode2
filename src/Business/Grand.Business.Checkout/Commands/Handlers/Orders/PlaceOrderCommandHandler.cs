@@ -73,6 +73,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     private readonly IShoppingCartValidator _shoppingCartValidator;
     private readonly ITaxService _taxService;
     private readonly TaxSettings _taxSettings;
+    private readonly IDateTimeService _dateTimeService;
     private readonly IVendorService _vendorService;
 
     public PlaceOrderCommandHandler(
@@ -115,7 +116,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         PaymentSettings paymentSettings,
         OrderSettings orderSettings,
         OidcLoginConfig oidcLoginConfig,
-        TaxSettings taxSettings)
+        TaxSettings taxSettings,
+        IDateTimeService dateTimeService)
     {
         _orderService = orderService;
         _languageService = languageService;
@@ -157,6 +159,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         _orderSettings = orderSettings;
         _oidcLoginConfig = oidcLoginConfig;
         _taxSettings = taxSettings;
+        _dateTimeService = dateTimeService;
     }
 
     public async Task<PlaceOrderResult> Handle(PlaceOrderCommand command, CancellationToken cancellationToken)
@@ -846,15 +849,19 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         return orderItem;
     }
 
-    private static string? ReservationInfo(ShoppingCartItem sc, Product product)
+    private string? ReservationInfo(ShoppingCartItem sc, Product product)
     {
         var reservationInfo = "";
         if (product.ProductTypeId == ProductType.Reservation)
         {
+            //as the cart shows the dates: in the store's time, in the reservation date format
+            var storeTimeZone = _dateTimeService.CurrentTimeZone;
+            var format = _shoppingCartSettings.ReservationDateFormat;
             if (sc.RentalEndDateUtc == default(DateTime) || sc.RentalEndDateUtc == null)
-                reservationInfo = sc.RentalStartDateUtc.ToString();
+                reservationInfo = sc.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, format) ?? "";
             else
-                reservationInfo = sc.RentalStartDateUtc + " - " + sc.RentalEndDateUtc;
+                reservationInfo = sc.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, format) + " - " +
+                                  sc.RentalEndDateUtc.Value.FormatReservationDate(storeTimeZone, format);
 
             if (!string.IsNullOrEmpty(sc.Parameter)) reservationInfo += "<br>" + sc.Parameter;
 

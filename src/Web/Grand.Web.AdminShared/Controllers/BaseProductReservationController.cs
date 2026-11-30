@@ -1,4 +1,6 @@
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Permissions;
@@ -19,7 +21,8 @@ public abstract class BaseProductReservationController(
     IRequestTranslationService translationService,
     IProductReservationService productReservationService,
     IEnumTranslationService enumTranslationService,
-    IAdminDataScope<Product> scope)
+    IAdminDataScope<Product> scope,
+    IDateTimeService dateTimeService)
     : BaseController
 {
     #region Reservation
@@ -45,10 +48,12 @@ public abstract class BaseProductReservationController(
         var reservations =
             await productReservationService.GetProductReservationsByProductId(productId, null, null, null,
                 command.Page - 1, command.PageSize);
+        //the slots are generated in the store's time, and shown in it
+        var storeTimeZone = dateTimeService.CurrentTimeZone;
         var reservationModel = reservations
             .Select(x => new ProductModel.ReservationModel {
                 ReservationId = x.Id,
-                Date = x.Date,
+                Date = x.Date.ToStoreTime(storeTimeZone),
                 OrderId = x.OrderId,
                 ProductId = x.ProductId,
                 Parameter = x.Parameter,
