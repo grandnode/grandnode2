@@ -116,6 +116,21 @@ public interface IProductReservationService
         string? availableToCustomerId = null);
 
     /// <summary>
+    ///     Gets the slots of a product that match the criteria, the earliest first
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <param name="to">Slot date the range ends before (exclusive)</param>
+    /// <param name="state">Only the slots in this state now; all when null</param>
+    /// <param name="resource">Only the slots of this resource; all when empty</param>
+    /// <param name="parameter">Only the slots with this parameter; all when empty</param>
+    /// <param name="pageIndex">Page index</param>
+    /// <param name="pageSize">Page size</param>
+    Task<IPagedList<ProductReservation>> SearchProductReservations(string productId,
+        DateTime? from = null, DateTime? to = null, ReservationState? state = null, string? resource = null,
+        string? parameter = null, int pageIndex = 0, int pageSize = int.MaxValue);
+
+    /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot
     /// </summary>

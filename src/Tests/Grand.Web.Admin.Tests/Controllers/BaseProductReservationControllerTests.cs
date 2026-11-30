@@ -1,4 +1,5 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain;
 using Grand.Domain.Catalog;
@@ -28,9 +29,12 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         IRequestTranslationService translationService,
         IProductReservationService productReservationService,
         IEnumTranslationService enumTranslationService,
+        IOrderService orderService,
         IAdminDataScope<Product> scope)
         : BaseProductReservationController(productService, translationService, productReservationService,
-            enumTranslationService, scope);
+            enumTranslationService, orderService, scope);
+
+    private readonly Mock<IOrderService> _orderServiceMock = new();
 
     protected override TestProductReservationController CreateController()
     {
@@ -41,11 +45,35 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
             _translationServiceMock.Object,
             _productReservationServiceMock.Object,
             _enumTranslationServiceMock.Object,
+            _orderServiceMock.Object,
             _scopeMock.Object);
     }
 
     private static ProductReservation NewReservation(string id, string productId, string orderId = "") =>
         new() { Id = id, ProductId = productId, OrderId = orderId, Date = DateTime.UtcNow };
+
+    private void SearchReturns(params ProductReservation[] slots) =>
+        _productReservationServiceMock
+            .Setup(s => s.SearchProductReservations("p1", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<ReservationState?>(), It.IsAny<string?>(), It.IsAny<string?>(), 0, 10))
+            .ReturnsAsync(new PagedList<ProductReservation>(slots, 0, 10));
+
+    private async Task<ProductModel.ReservationModel[]> ListRows(ProductModel.ReservationListModel? filter = null)
+    {
+        var result = await _controller.ListReservations(
+            new DataSourceRequest { Page = 1, PageSize = 10 }, "p1", filter ?? new ProductModel.ReservationListModel());
+        var gridModel = (DataSourceResult)((JsonResult)result).Value!;
+        return ((IEnumerable<ProductModel.ReservationModel>)gridModel.Data!).ToArray();
+    }
+
+    private Product ViewableProduct()
+    {
+        var product = new Product { Id = "p1" };
+        _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(true);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        return product;
+    }
 
     // --- ListReservations ----------------------------------------------------------------------------
 
@@ -56,61 +84,112 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(false);
 
-        var result = await _controller.ListReservations(
-            new Grand.Web.Common.DataSource.DataSourceRequest(), "p1");
+        var result = await _controller.ListReservations(new DataSourceRequest(), "p1",
+            new ProductModel.ReservationListModel());
 
         Assert.IsInstanceOfType<JsonResult>(result);
         _translationServiceMock.Verify(t => t.GetResource("Admin.Catalog.Products.Permissions"), Times.Once);
         _productReservationServiceMock.Verify(
-            s => s.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+            s => s.SearchProductReservations(It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<ReservationState?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<int>()), Times.Never);
     }
 
     [TestMethod]
     public async Task ListReservations_ScopeGrantsAccess_ReturnsGrid()
     {
-        var product = new Product { Id = "p1" };
-        _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
-        _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(true);
-        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
-        var reservations = new PagedList<ProductReservation>(
-            new List<ProductReservation> { NewReservation("r1", "p1") }, 0, 10);
-        _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", null, null, null, 0, 10))
-            .ReturnsAsync(reservations);
+        ViewableProduct();
+        SearchReturns(NewReservation("r1", "p1"));
 
-        var result = await _controller.ListReservations(
-            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 1, PageSize = 10 }, "p1");
+        var rows = await ListRows();
 
-        var json = result as JsonResult;
-        Assert.IsNotNull(json);
-        var gridModel = json.Value as Grand.Web.Common.DataSource.DataSourceResult;
-        Assert.IsNotNull(gridModel);
-        Assert.AreEqual(1, gridModel.Total);
+        Assert.HasCount(1, rows);
     }
 
     [TestMethod]
     public async Task ListReservations_ShowsTheDateInStoreTime()
     {
-        var product = new Product { Id = "p1" };
+        var product = ViewableProduct();
         _productReservationServiceMock.Setup(s => s.GetTimeZone(product))
             .ReturnsAsync(TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw"));
-        _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
-        _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(true);
-        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
         var slot = NewReservation("r1", "p1");
         slot.Date = new DateTime(2030, 1, 6, 23, 0, 0, DateTimeKind.Utc);
-        _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", null, null, null, 0, 10))
-            .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { slot }, 0, 10));
+        SearchReturns(slot);
 
-        var result = await _controller.ListReservations(
-            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 1, PageSize = 10 }, "p1");
+        var row = (await ListRows()).Single();
 
-        var gridModel = (DataSourceResult)((JsonResult)result).Value!;
-        var row = ((IEnumerable<ProductModel.ReservationModel>)gridModel.Data!).Single();
         Assert.AreEqual(new DateTime(2030, 1, 7), row.Date);
         Assert.AreEqual(DateTimeKind.Unspecified, row.Date.Kind);
+    }
+
+    [TestMethod]
+    public async Task ListReservations_Filters_PassesTheStoreDaysAndCriteria()
+    {
+        var product = ViewableProduct();
+        _productReservationServiceMock.Setup(s => s.GetTimeZone(product))
+            .ReturnsAsync(TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw"));
+        SearchReturns();
+
+        await ListRows(new ProductModel.ReservationListModel {
+            SearchFrom = new DateTime(2030, 1, 7, 15, 0, 0),
+            SearchTo = new DateTime(2030, 1, 8),
+            SearchState = (int)ReservationState.Held,
+            SearchResource = " Tent 1 ",
+            SearchParameter = "Room A"
+        });
+
+        //from the store's midnight of the first day to the one after the last day
+        _productReservationServiceMock.Verify(s => s.SearchProductReservations("p1",
+            new DateTime(2030, 1, 6, 23, 0, 0, DateTimeKind.Utc), new DateTime(2030, 1, 8, 23, 0, 0, DateTimeKind.Utc),
+            ReservationState.Held, "Tent 1", "Room A", 0, 10), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ListReservations_NoFilters_SearchesEverySlot()
+    {
+        ViewableProduct();
+        SearchReturns();
+
+        await ListRows();
+
+        _productReservationServiceMock.Verify(
+            s => s.SearchProductReservations("p1", null, null, null, null, null, 0, 10), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ListReservations_ShowsTheStateTheOrderNumberAndTheHoldExpiry()
+    {
+        ViewableProduct();
+        var booked = NewReservation("booked", "p1", "order1");
+        var held = NewReservation("held", "p1");
+        held.HeldUntilUtc = new DateTime(2099, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+        var expired = NewReservation("expired", "p1");
+        expired.HeldUntilUtc = DateTime.UtcNow.AddMinutes(-1);
+        SearchReturns(booked, held, expired);
+        _orderServiceMock.Setup(s => s.GetOrdersByIds(new[] { "order1" }))
+            .ReturnsAsync([new Grand.Domain.Orders.Order { Id = "order1", OrderNumber = 42 }]);
+
+        var rows = (await ListRows()).ToDictionary(x => x.ReservationId!);
+
+        Assert.AreEqual((int)ReservationState.Booked, rows["booked"].State);
+        Assert.AreEqual(42, rows["booked"].OrderNumber);
+        Assert.AreEqual((int)ReservationState.Held, rows["held"].State);
+        Assert.AreEqual(new DateTime(2099, 1, 1, 10, 0, 0), rows["held"].HeldUntil);
+        //a hold that ended leaves the slot free for anyone
+        Assert.AreEqual((int)ReservationState.Free, rows["expired"].State);
+        Assert.IsNull(rows["expired"].HeldUntil);
+        Assert.IsNull(rows["expired"].OrderNumber);
+    }
+
+    [TestMethod]
+    public async Task ListReservations_NoBookedSlot_DoesNotLookUpOrders()
+    {
+        ViewableProduct();
+        SearchReturns(NewReservation("r1", "p1"));
+
+        await ListRows();
+
+        _orderServiceMock.Verify(s => s.GetOrdersByIds(It.IsAny<string[]>()), Times.Never);
     }
 
     // A product shared with other stores opens read-only on Store: the tab loads, but the
@@ -124,15 +203,16 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
 
         var result = await _controller.ListReservations(
-            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 1, PageSize = 10 }, "p1");
+            new DataSourceRequest { Page = 1, PageSize = 10 }, "p1", new ProductModel.ReservationListModel());
 
-        var gridModel = (result as JsonResult)?.Value as Grand.Web.Common.DataSource.DataSourceResult;
+        var gridModel = (result as JsonResult)?.Value as DataSourceResult;
         Assert.IsNotNull(gridModel);
         Assert.AreEqual(0, gridModel.Total);
         _translationServiceMock.Verify(t => t.GetResource(It.IsAny<string>()), Times.Never);
         _productReservationServiceMock.Verify(
-            s => s.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+            s => s.SearchProductReservations(It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<ReservationState?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<int>()), Times.Never);
     }
 
     // --- GenerateCalendar ------------------------------------------------------------------------------
@@ -292,18 +372,16 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
     }
 
     [TestMethod]
-    public async Task ClearCalendar_ScopeDeniesAccess_Throws_DoesNotDelete()
+    public async Task ClearCalendar_ScopeDeniesAccess_ReturnsErrorsJson_DoesNotDelete()
     {
-        // Throws rather than returning Json({errors}): CreateOrUpdate.Calendar.cshtml's success
-        // callback for this action never reads the response body (no else branch) on any of the three
-        // hosts, so a 200 response would silently refresh the grid as if the clear succeeded.
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => _controller.ClearCalendar("p1"));
+        var result = await _controller.ClearCalendar("p1");
 
-        _translationServiceMock.Verify(t => t.GetResource("Admin.Catalog.Products.Permissions"), Times.Once);
+        Assert.AreEqual("denied", JsonProperty(result, "errors"));
         _productReservationServiceMock.Verify(
             s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
     }
@@ -318,10 +396,12 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _productReservationServiceMock
             .Setup(s => s.GetProductReservationsByProductId("p1", true, null, null))
             .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { reservation }, 0, int.MaxValue));
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
 
         var result = await _controller.ClearCalendar("p1");
 
-        Assert.IsInstanceOfType<JsonResult>(result);
+        Assert.AreEqual(true, JsonProperty(result, "success"));
+        Assert.AreEqual("1 deleted", JsonProperty(result, "message"));
         _productReservationServiceMock.Verify(s => s.DeleteProductReservation(reservation), Times.Once);
     }
 
@@ -336,17 +416,16 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
     }
 
     [TestMethod]
-    public async Task ClearOld_ScopeDeniesAccess_Throws_DoesNotDelete()
+    public async Task ClearOld_ScopeDeniesAccess_ReturnsErrorsJson_DoesNotDelete()
     {
-        // See the comment on ClearCalendar_ScopeDeniesAccess_Throws_DoesNotDelete above - same view-layer
-        // gap applies to this action's response handling.
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => _controller.ClearOld("p1"));
+        var result = await _controller.ClearOld("p1");
 
-        _translationServiceMock.Verify(t => t.GetResource("Admin.Catalog.Products.Permissions"), Times.Once);
+        Assert.AreEqual("denied", JsonProperty(result, "errors"));
         _productReservationServiceMock.Verify(
             s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
     }
@@ -370,6 +449,91 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
 
         Assert.IsInstanceOfType<JsonResult>(result);
         _productReservationServiceMock.Verify(s => s.DeleteProductReservation(oldReservation), Times.Once);
+    }
+
+    // --- DeleteSelectedReservations ----------------------------------------------------------------------
+
+    private void SlotsExist(params ProductReservation[] slots)
+    {
+        foreach (var slot in slots)
+            _productReservationServiceMock.Setup(s => s.GetProductReservation(slot.Id)).ReturnsAsync(slot);
+    }
+
+    [TestMethod]
+    public async Task DeleteSelectedReservations_MissingProduct_Throws()
+    {
+        _productServiceMock.Setup(p => p.GetProductById("missing")).ReturnsAsync((Product?)null);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => _controller.DeleteSelectedReservations("missing", ["r1"]));
+    }
+
+    [TestMethod]
+    public async Task DeleteSelectedReservations_ScopeDeniesAccess_ReturnsErrorsJson_DoesNotDelete()
+    {
+        var product = new Product { Id = "p1" };
+        _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
+        SlotsExist(NewReservation("r1", "p1"));
+
+        var result = await _controller.DeleteSelectedReservations("p1", ["r1"]);
+
+        Assert.AreEqual("denied", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(
+            s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
+    }
+
+    // the access check covers the posted product only; a slot of another product among the
+    // selected ids refuses the whole request, as ProductReservationDelete does for one slot
+    [TestMethod]
+    public async Task DeleteSelectedReservations_SlotOfAnotherProduct_RefusesAll_DoesNotDelete()
+    {
+        AccessibleProduct();
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
+        SlotsExist(NewReservation("r1", "p1"), NewReservation("foreign", "p2"));
+
+        var result = await _controller.DeleteSelectedReservations("p1", ["r1", "foreign"]);
+
+        Assert.AreEqual("denied", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(
+            s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task DeleteSelectedReservations_DeletesTheVacant_KeepsTheBooked()
+    {
+        AccessibleProduct();
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.ProductReservations.CantDeleteWithOrder"))
+            .Returns("booked");
+        var free = NewReservation("free", "p1");
+        var held = NewReservation("held", "p1");
+        held.HeldUntilUtc = DateTime.UtcNow.AddMinutes(5);
+        var booked = NewReservation("booked", "p1", "order1");
+        SlotsExist(free, held, booked);
+
+        var result = await _controller.DeleteSelectedReservations("p1", ["free", "held", "booked", "missing"]);
+
+        Assert.AreEqual("2 deleted", JsonProperty(result, "message"));
+        Assert.AreEqual("booked", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(free), Times.Once);
+        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(held), Times.Once);
+        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(booked), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task DeleteSelectedReservations_AllVacant_ReportsNoError()
+    {
+        AccessibleProduct();
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
+        SlotsExist(NewReservation("r1", "p1"));
+
+        var result = await _controller.DeleteSelectedReservations("p1", ["r1", "r1"]);
+
+        Assert.AreEqual(true, JsonProperty(result, "success"));
+        Assert.AreEqual("1 deleted", JsonProperty(result, "message"));
+        Assert.IsNull(JsonProperty(result, "errors"));
     }
 
     // --- ProductReservationDelete ------------------------------------------------------------------------

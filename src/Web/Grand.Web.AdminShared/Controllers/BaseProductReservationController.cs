@@ -1,5 +1,6 @@
 using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Permissions;
@@ -20,6 +21,7 @@ public abstract class BaseProductReservationController(
     IRequestTranslationService translationService,
     IProductReservationService productReservationService,
     IEnumTranslationService enumTranslationService,
+    IOrderService orderService,
     IAdminDataScope<Product> scope)
     : BaseController
 {
@@ -27,7 +29,8 @@ public abstract class BaseProductReservationController(
 
     [PermissionAuthorizeAction(PermissionActionName.Preview)]
     [HttpPost]
-    public async Task<IActionResult> ListReservations(DataSourceRequest command, string productId)
+    public async Task<IActionResult> ListReservations(DataSourceRequest command, string productId,
+        ProductModel.ReservationListModel model)
     {
         var product = await productService.GetProductById(productId);
 
@@ -43,20 +46,39 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             return Json(new DataSourceResult { Data = Array.Empty<object>(), Total = 0 });
 
-        var reservations =
-            await productReservationService.GetProductReservationsByProductId(productId, null, null, null,
-                command.Page - 1, command.PageSize);
-        //the slots are generated in the store's time, and shown in it
+        //the slots are generated in the store's time, and shown and filtered by its days
         var storeTimeZone = await productReservationService.GetTimeZone(product);
+        var reservations = await productReservationService.SearchProductReservations(productId,
+            model.SearchFrom?.Date.StoreTimeToUtc(storeTimeZone),
+            model.SearchTo?.Date.AddDays(1).StoreTimeToUtc(storeTimeZone),
+            (ReservationState?)model.SearchState,
+            model.SearchResource?.Trim(),
+            model.SearchParameter?.Trim(),
+            command.Page - 1, command.PageSize);
+
+        var orderIds = reservations.Select(x => x.OrderId).OfType<string>().Where(x => x != "").Distinct().ToArray();
+        var orderNumbers = orderIds.Length > 0
+            ? (await orderService.GetOrdersByIds(orderIds)).ToDictionary(x => x.Id, x => x.OrderNumber)
+            : [];
+
+        var now = DateTime.UtcNow;
         var reservationModel = reservations
-            .Select(x => new ProductModel.ReservationModel {
-                ReservationId = x.Id,
-                Date = x.Date.ToStoreTime(storeTimeZone),
-                OrderId = x.OrderId,
-                ProductId = x.ProductId,
-                Parameter = x.Parameter,
-                Resource = x.Resource,
-                Duration = x.Duration
+            .Select(x => {
+                var state = x.State(now);
+                return new ProductModel.ReservationModel {
+                    ReservationId = x.Id,
+                    Date = x.Date.ToStoreTime(storeTimeZone),
+                    OrderId = x.OrderId,
+                    OrderNumber = x.OrderId != null && orderNumbers.TryGetValue(x.OrderId, out var number)
+                        ? number
+                        : null,
+                    ProductId = x.ProductId,
+                    Parameter = x.Parameter,
+                    Resource = x.Resource,
+                    Duration = x.Duration,
+                    State = (int)state,
+                    HeldUntil = state == ReservationState.Held ? x.HeldUntilUtc!.Value.ToStoreTime(storeTimeZone) : null
+                };
             }).ToList();
 
         var gridModel = new DataSourceResult {
@@ -144,18 +166,14 @@ public abstract class BaseProductReservationController(
         if (product == null)
             throw new ArgumentException("No product found with the specified id");
 
-        // Throw, not Json({errors}): unlike GenerateCalendar, this view's success callback never reads
-        // the response body at all (see CreateOrUpdate.Calendar.cshtml on all three hosts - identical,
-        // no else branch) - a 200 here would silently refresh the grid as if the clear had succeeded. A
-        // thrown exception at least surfaces a generic error via the ajax error callback. The view not
-        // reading a denial message is a pre-existing gap, out of scope for this migration.
+        //the same {errors} JSON as GenerateCalendar: the view shows it
         if (!await scope.HasAccess(product))
-            throw new ArgumentException(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
         var toDelete = await productReservationService.GetProductReservationsByProductId(productId, true, null, null);
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
-        return Json("");
+        return Json(new { success = true, message = DeletedMessage(toDelete.Count) });
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
@@ -165,16 +183,59 @@ public abstract class BaseProductReservationController(
         if (product == null)
             throw new ArgumentException("No product found with the specified id");
 
-        // Throw, not Json({errors}): see the comment on ClearCalendar above - this view's success
-        // callback doesn't read the response body either.
         if (!await scope.HasAccess(product))
-            throw new ArgumentException(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
         var toDelete =
             await productReservationService.GetProductReservationsByProductId(productId, true, null, DateTime.UtcNow);
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
-        return Json("");
+        return Json(new { success = true, message = DeletedMessage(toDelete.Count) });
+    }
+
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> DeleteSelectedReservations(string productId, ICollection<string>? selectedIds)
+    {
+        var product = await productService.GetProductById(productId);
+        if (product == null)
+            throw new ArgumentException("No product found with the specified id");
+
+        var denied = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions");
+        if (!await scope.HasAccess(product))
+            return Json(new { errors = denied });
+
+        var slots = new List<ProductReservation>();
+        foreach (var id in selectedIds?.Distinct() ?? [])
+        {
+            var slot = await productReservationService.GetProductReservation(id);
+            if (slot == null)
+                continue;
+
+            //the access check covers this product only: a slot of another product refuses the whole request
+            if (slot.ProductId != product.Id)
+                return Json(new { errors = denied });
+
+            slots.Add(slot);
+        }
+
+        //a booked slot belongs to its order and stays; the free ones and those in a cart go
+        var vacant = slots.Where(x => string.IsNullOrEmpty(x.OrderId)).ToList();
+        foreach (var slot in vacant) await productReservationService.DeleteProductReservation(slot);
+
+        return Json(new {
+            success = true,
+            message = DeletedMessage(vacant.Count),
+            errors = vacant.Count < slots.Count
+                ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.ProductReservations.CantDeleteWithOrder")
+                : null
+        });
+    }
+
+    private string DeletedMessage(int count)
+    {
+        return string.Format(
+            translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Deleted"), count);
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]

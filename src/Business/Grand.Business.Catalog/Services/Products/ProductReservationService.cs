@@ -88,6 +88,47 @@ public class ProductReservationService : IProductReservationService
     }
 
     /// <summary>
+    ///     Gets the slots of a product that match the criteria, the earliest first
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="from">Earliest slot date (inclusive)</param>
+    /// <param name="to">Slot date the range ends before (exclusive)</param>
+    /// <param name="state">Only the slots in this state now; all when null</param>
+    /// <param name="resource">Only the slots of this resource; all when empty</param>
+    /// <param name="parameter">Only the slots with this parameter; all when empty</param>
+    /// <param name="pageIndex">Page index</param>
+    /// <param name="pageSize">Page size</param>
+    public virtual async Task<IPagedList<ProductReservation>> SearchProductReservations(string productId,
+        DateTime? from = null, DateTime? to = null, ReservationState? state = null, string? resource = null,
+        string? parameter = null, int pageIndex = 0, int pageSize = int.MaxValue)
+    {
+        var now = DateTime.UtcNow;
+        //the same states as ProductReservationExtensions.State
+        var query = state switch {
+            ReservationState.Free => NotHeld(VacantSlots(productId), now),
+            ReservationState.Held => VacantSlots(productId).Where(x => x.HeldUntilUtc > now),
+            ReservationState.Booked => _productReservationRepository.Table
+                .Where(x => x.ProductId == productId && x.OrderId != "" && x.OrderId != null),
+            _ => _productReservationRepository.Table.Where(x => x.ProductId == productId)
+        };
+
+        if (from.HasValue)
+            query = query.Where(x => x.Date >= from.Value);
+
+        if (to.HasValue)
+            query = query.Where(x => x.Date < to.Value);
+
+        if (!string.IsNullOrEmpty(resource))
+            query = query.Where(x => x.Resource == resource);
+
+        if (!string.IsNullOrEmpty(parameter))
+            query = query.Where(x => x.Parameter == parameter);
+
+        query = query.OrderBy(x => x.Date);
+        return await _productReservationRepository.PagedAsync(query, pageIndex, pageSize);
+    }
+
+    /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot
     /// </summary>

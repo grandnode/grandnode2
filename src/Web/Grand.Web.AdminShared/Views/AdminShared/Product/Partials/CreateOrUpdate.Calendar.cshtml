@@ -1,3 +1,5 @@
+@using Grand.Business.Core.Utilities.Catalog
+@using Grand.Web.Common.TagHelpers.Admin.Grid
 @model ProductModel
 @{
     var area = ViewContext.RouteData.Values["area"]?.ToString();
@@ -7,6 +9,12 @@
     var calendar = new ProductModel.GenerateCalendarModel();
     //the interval is the product's, set with its other fields and used once saved
     var byDays = Model.IntervalUnitId == (int)IntervalUnit.Day;
+    var states = new List<SelectListItem> {
+        new(Loc[$"{Scope.ResourceKeyPrefix}.Common.All"], ""),
+        new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Free"], ((int)ReservationState.Free).ToString()),
+        new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Held"], ((int)ReservationState.Held).ToString()),
+        new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Booked"], ((int)ReservationState.Booked).ToString())
+    };
 }
 @if (!string.IsNullOrEmpty(Model.Id))
 {
@@ -49,6 +57,24 @@
         </div>
     </admin-card>
 
+    @* the slots shown: dates are the store's days; the filters are read by the grid, never saved
+       with the product (ProductModel.ReservationList is not bound) *@
+    <admin-filters id="reservation-filters" submit-id="search-reservations" expanded="true">
+        <div class="grand-range">
+            <admin-field asp-for="ReservationList.SearchFrom"/>
+            <admin-field asp-for="ReservationList.SearchTo"/>
+        </div>
+        <admin-field asp-for="ReservationList.SearchState" asp-items="states" size="md"/>
+        @if (byDays)
+        {
+            <admin-field asp-for="ReservationList.SearchResource" size="md"/>
+        }
+        else
+        {
+            <admin-field asp-for="ReservationList.SearchParameter" size="md"/>
+        }
+    </admin-filters>
+
     @* the product's Save is the screen's primary, so the calendar's actions are outline buttons
        in the header of the card whose grid they fill or clear *@
     <admin-card flush>
@@ -65,22 +91,42 @@
                     <i class="bi bi-calendar-x"></i> @Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Clearcalendar"]
                 </button>
             </card-actions>
-            @* what Generate calendar did: the slots added and skipped, or why it added none *@
+            @* what the last action did: the slots added or deleted, or why it did not *@
             <div id="generateCalendarResult" class="alert m-3" role="status" style="white-space: pre-line" hidden></div>
+            <admin-bulkbar grid-id="reservations-grid">
+                <button type="button" id="deleteSelectedReservations" class="btn btn-outline-danger btn-sm">
+                    <i class="bi bi-trash"></i> @Loc[$"{Scope.ResourceKeyPrefix}.Common.Delete.Selected"]
+                </button>
+            </admin-bulkbar>
         }
         <admin-grid id="reservations-grid"
                     read-only="@readOnly"
                     read-url="@Url.Action("ListReservations", "ProductReservation", new { productId = Model.Id, area = area })"
                     destroy-url="@Url.Action("ProductReservationDelete", "ProductReservation", new { area = area })"
+                    key="ReservationId"
+                    additional-data="reservationsAdditionalData"
+                    selectable="@(readOnly ? GridSelectable.None : GridSelectable.Checkbox)"
+                    on-change="onReservationsSelectionChange"
                     auto-bind="false">
-            <grid-text name="view" value="@Loc[$"{Scope.ResourceKeyPrefix}.Common.View"]"/>
-            <grid-column field="Date" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Date"]" width="200" format="{0:G}"/>
-            <grid-column field="Resource" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Resource"]" width="200"/>
-            <grid-column field="Parameter" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Parameter"]" width="200"/>
-            <grid-column field="Duration" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Duration"]" width="200"/>
-            <grid-column field="OrderId" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.OrderId"]" width="200">
+            <grid-text name="free" value="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Free"]"/>
+            <grid-text name="held" value="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Held"]"/>
+            <grid-text name="booked" value="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Booked"]"/>
+            <grid-column field="Date" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Date"]" width="180" format="{0:G}"/>
+            <grid-column field="Resource" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Resource"]" width="160"/>
+            <grid-column field="Parameter" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Parameter"]" width="160"/>
+            <grid-column field="Duration" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Duration"]" width="120" min-screen-width="1050"/>
+            @* a state is a word, not an empty order cell: a slot in a cart is not free for other customers *@
+            <grid-column field="State" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State"]" width="120" align="Center">
                 <cell-template>
-                    <a data-if="OrderId" class="btn btn-sm btn-outline-secondary" href="@Url.Action("Edit", "Order", new { area = area })/{{ OrderId }}"><i class="bi bi-search"></i> {{ $texts.view }}</a>
+                    <span data-if="State == @((int)ReservationState.Booked)" class="grand-chip grand-chip--red">{{ $texts.booked }}</span>
+                    <span data-if="State == @((int)ReservationState.Held)" class="grand-chip grand-chip--amber">{{ $texts.held }}</span>
+                    <span data-if="State == @((int)ReservationState.Free)" class="grand-chip grand-chip--green">{{ $texts.free }}</span>
+                </cell-template>
+            </grid-column>
+            <grid-column field="HeldUntil" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.HeldUntil"]" width="160" format="{0:G}"/>
+            <grid-column field="OrderNumber" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.OrderId"]" width="100">
+                <cell-template>
+                    <a data-if="OrderNumber" class="text-decoration-none" href="@Url.Action("Edit", "Order", new { area = area })/{{ OrderId }}">{{ OrderNumber }}</a>
                 </cell-template>
             </grid-column>
             <grid-commands destroy="true" width="100"/>
@@ -89,7 +135,84 @@
     <partial name="Partials/WidgetZone.Calendar.Bottom" model="Model"/>
 
     <script>
+        var reservationsSelectedIds = [];
+
+        function reservationsAdditionalData() {
+            var data = {
+                SearchFrom: $("#@Html.IdFor(model => model.ReservationList.SearchFrom)").val(),
+                SearchTo: $("#@Html.IdFor(model => model.ReservationList.SearchTo)").val(),
+                SearchState: $("#@Html.IdFor(model => model.ReservationList.SearchState)").val(),
+                SearchResource: $("#@Html.IdFor(model => model.ReservationList.SearchResource)").val(),
+                SearchParameter: $("#@Html.IdFor(model => model.ReservationList.SearchParameter)").val()
+            };
+            addAntiForgeryToken(data);
+            return data;
+        }
+
+        function onReservationsSelectionChange(e) {
+            reservationsSelectedIds = e.selectedIds;
+        }
+
         $(document).ready(function () {
+
+            function reloadReservations() {
+                var grid = GrandAdmin.grids.get("#reservations-grid");
+                grid.clearSelection();
+                grid.dataSource.read();
+            }
+
+            @* every action answers { success, message } or { errors }, and may carry both *@
+            function showResult(data) {
+                var result = document.getElementById("generateCalendarResult");
+                var lines = [data.errors, data.message].filter(function (x) { return x; });
+                result.className = "alert alert-" + (data.errors ? "danger" : "success") + " m-3";
+                result.textContent = lines.join("\n");
+                result.hidden = false;
+            }
+
+            function post(action, postData) {
+                addAntiForgeryToken(postData);
+                return $.ajax({
+                    cache: false,
+                    type: "POST",
+                    url: action,
+                    dataType: 'json',
+                    data: postData,
+                    traditional: true,
+                    success: function (data) {
+                        showResult(data);
+                        if (data.success) reloadReservations();
+                    },
+                    error: function (xhr, ajaxOptions, thrownError) {
+                        showResult({ errors: thrownError || 'Error' });
+                    }
+                });
+            }
+
+            function confirmThen(confirmText, action) {
+                GrandAdmin.modal.confirm('@Loc[$"{Scope.ResourceKeyPrefix}.Common.AreYouSure"]', {
+                    confirmText: confirmText,
+                    cancelText: '@Loc[$"{Scope.ResourceKeyPrefix}.Common.Cancel"]'
+                }).then(function (confirmed) {
+                    if (confirmed) action();
+                });
+            }
+
+            $("#search-reservations").click(function () {
+                var grid = GrandAdmin.grids.get("#reservations-grid");
+                grid.clearSelection();
+                grid.dataSource.page(1);
+                return false;
+            });
+
+            @* Enter in a filter searches instead of posting the product form *@
+            $("#reservation-filters input").keydown(function (event) {
+                if (event.keyCode == 13) {
+                    $("#search-reservations").click();
+                    return false;
+                }
+            });
+
             $("#generateCalendar").click(function () {
 
                 @* the date and time editors hold the culture short date and HH:mm in the
@@ -122,91 +245,30 @@
                     </text>
                 }
 
-                addAntiForgeryToken(postData);
-
-                $.ajax({
-                    cache: false,
-                    type: "POST",
-                    url: "@(Url.Action("GenerateCalendar", "ProductReservation", new { area = area }))",
-                    dataType: 'json',
-                    data: postData,
-                    success: function (data) {
-                        if (data.success) {
-                            showGenerateResult(data.message, "success");
-                            var grid = GrandAdmin.grids.get("#reservations-grid");
-                            grid.dataSource.read();
-                        }
-                        else {
-                            showGenerateResult(data.errors, "danger");
-                        }
-                    },
-                    error: function () {
-                        showGenerateResult('Error', "danger");
-                    }
-                });
+                post("@(Url.Action("GenerateCalendar", "ProductReservation", new { area = area }))", postData);
             });
 
-            function showGenerateResult(text, variant) {
-                var result = document.getElementById("generateCalendarResult");
-                result.className = "alert alert-" + variant + " m-3";
-                result.textContent = text;
-                result.hidden = false;
-            }
-
             $("#clearCalendar").click(function () {
-                GrandAdmin.modal.confirm('@Loc[$"{Scope.ResourceKeyPrefix}.Common.AreYouSure"]', {
-                    confirmText: '@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Clearcalendar"]',
-                    cancelText: '@Loc[$"{Scope.ResourceKeyPrefix}.Common.Cancel"]'
-                }).then(function (confirmed) {
-                    if (!confirmed) return;
-                    var postData = {
-                        productId: '@(Model.Id)'
-                    };
-
-                    addAntiForgeryToken(postData);
-
-                    $.ajax({
-                        cache: false,
-                        type: "POST",
-                        url: "@(Url.Action("ClearCalendar", "ProductReservation", new { area = area }))",
-                        dataType: 'json',
-                        data: postData,
-                        success: function (data) {
-                            var grid = GrandAdmin.grids.get("#reservations-grid");
-                            grid.dataSource.read();
-                        },
-                        error: function () {
-                            alert('Error');
-                        }
-                    });
+                confirmThen('@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Clearcalendar"]', function () {
+                    post("@(Url.Action("ClearCalendar", "ProductReservation", new { area = area }))", { productId: '@(Model.Id)' });
                 });
             });
 
             $("#clearOld").click(function () {
-                var postData = {
-                    productId: '@(Model.Id)'
-                };
+                confirmThen('@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Clearold"]', function () {
+                    post("@(Url.Action("ClearOld", "ProductReservation", new { area = area }))", { productId: '@(Model.Id)' });
+                });
+            });
 
-                addAntiForgeryToken(postData);
-
-                $.ajax({
-                    cache: false,
-                    type: "POST",
-                    url: "@(Url.Action("ClearOld", "ProductReservation", new { area = area }))",
-                    dataType: 'json',
-                    data: postData,
-                    success: function (data) {
-                        var grid = GrandAdmin.grids.get("#reservations-grid");
-                        grid.dataSource.read();
-                    },
-                    error: function () {
-                        alert('Error');
-                    }
+            $("#deleteSelectedReservations").click(function () {
+                confirmThen('@Loc[$"{Scope.ResourceKeyPrefix}.Common.Delete"]', function () {
+                    post("@(Url.Action("DeleteSelectedReservations", "ProductReservation", new { area = area }))", {
+                        productId: '@(Model.Id)',
+                        selectedIds: reservationsSelectedIds
+                    });
                 });
             });
         });
-
-
     </script>
 }
 else
