@@ -824,6 +824,9 @@ public class ProductViewModelService(
             }
 
         await productService.UpdateProduct(product);
+        //UpdateProduct leaves the interval out, so only the panels, whose Save checks the unit, change it
+        await productService.UpdateProductField(product, x => x.Interval, product.Interval);
+        await productService.UpdateProductField(product, x => x.IntervalUnitId, product.IntervalUnitId);
 
         //stock, kept in one place: a product kept per warehouse has its stock in the rows below
         if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && !product.UseMultipleWarehouses &&

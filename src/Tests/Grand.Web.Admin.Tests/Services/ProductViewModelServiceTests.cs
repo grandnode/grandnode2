@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Directory;
@@ -267,6 +268,21 @@ public class ProductViewModelServiceTests
             StockQuantity = posted, OriginalStockQuantity = original
         };
         return (product, model);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_SavesTheInterval()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        model.Interval = 2;
+        model.IntervalUnitId = (int)IntervalUnit.Hour;
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _productServiceMock.Verify(x => x.UpdateProductField(product, It.IsAny<Expression<Func<Product, int>>>(), 2),
+            Times.Once);
+        _productServiceMock.Verify(x => x.UpdateProductField(product,
+            It.IsAny<Expression<Func<Product, IntervalUnit>>>(), IntervalUnit.Hour), Times.Once);
     }
 
     [TestMethod]

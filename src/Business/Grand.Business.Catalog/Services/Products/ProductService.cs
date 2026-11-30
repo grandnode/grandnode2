@@ -272,8 +272,6 @@ public class ProductService : IProductService
             .Set(x => x.HasUserAgreement, product.HasUserAgreement)
             .Set(x => x.Height, product.Height)
             .Set(x => x.IncBothDate, product.IncBothDate)
-            .Set(x => x.Interval, product.Interval)
-            .Set(x => x.IntervalUnitId, product.IntervalUnitId)
             .Set(x => x.IsDownload, product.IsDownload)
             .Set(x => x.IsFreeShipping, product.IsFreeShipping)
             .Set(x => x.IsGiftVoucher, product.IsGiftVoucher)
