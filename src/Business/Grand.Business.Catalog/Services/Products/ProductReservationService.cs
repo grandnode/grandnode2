@@ -490,14 +490,8 @@ public class ProductReservationService : IProductReservationService
         if (string.IsNullOrEmpty(orderItemId))
             return;
 
-        var slots = await _productReservationRepository.ToListAsync(
-            _productReservationRepository.Table.Where(x => x.OrderItemId == orderItemId));
-        foreach (var slot in slots)
-        {
-            slot.OrderId = "";
-            slot.OrderItemId = null;
-            await UpdateProductReservation(slot);
-        }
+        await _productReservationRepository.UpdateManyAsync(x => x.OrderItemId == orderItemId,
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
     }
 
     //the slots a cart item books, of those free for it: vacant and held by no other cart item now

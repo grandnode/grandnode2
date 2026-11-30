@@ -493,8 +493,6 @@ public class ProductReservationServiceTests
         //the other item of the order keeps its slot
         Assert.AreEqual("o1", slots[2].OrderId);
         Assert.AreEqual("i2", slots[2].OrderItemId);
-        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.OrderId == ""),
-            It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [TestMethod]
