@@ -178,8 +178,14 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.RecurringTotalCycles")]
     public int RecurringTotalCycles { get; set; }
 
-    //calendar
-    public GenerateCalendarModel CalendarModel { get; set; } = new();
+    //reservation
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Interval")]
+    public int Interval { get; set; } = 1;
+
+    public int IntervalUnitId { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.IncBothDate")]
+    public bool IncBothDate { get; set; }
 
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.IsShipEnabled")]
     public bool IsShipEnabled { get; set; }
@@ -801,11 +807,8 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     {
         public GenerateCalendarModel()
         {
-            Interval = 1;
             Quantity = 1;
         }
-
-        public string? ProductId { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.StartDate")]
         [UIHint("DateNullable")]
@@ -822,14 +825,6 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
         [UIHint("Time")]
         [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.EndTime")]
         public DateTime EndTime { get; set; }
-
-        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Interval")]
-        public int Interval { get; set; } = 1;
-
-        public int IntervalUnit { get; set; }
-
-        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.IncBothDate")]
-        public bool IncBothDate { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Quantity")]
         public int Quantity { get; set; }

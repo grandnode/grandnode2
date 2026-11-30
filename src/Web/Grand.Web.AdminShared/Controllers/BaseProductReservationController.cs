@@ -83,42 +83,38 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
-        //GenerateCalendarModelValidator: the dates are set, the unit is known and the interval is positive
+        //GenerateCalendarModelValidator: the dates are set and a week day is chosen
         if (!ModelState.IsValid)
             return Json(new {
                 errors = string.Join("\n", ModelState.Values.SelectMany(x => x.Errors).Select(x => x.ErrorMessage))
             });
 
-        var intervalUnit = (IntervalUnit)model.IntervalUnit;
+        //the interval is the product's, saved with it; a product saved before it was a reservation may have none
+        if (product.Interval <= 0)
+            return Json(new {
+                errors = translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.Positive")
+            });
+
         var plan = new ReservationCalendarPlan(
             model.StartDate!.Value,
             model.EndDate!.Value,
             model.StartTime.TimeOfDay,
             model.EndTime.TimeOfDay,
-            intervalUnit,
-            model.Interval,
+            product.IntervalUnitId,
+            product.Interval,
             WeekDays(model),
             model.Quantity,
             model.Resource,
             model.Parameter,
-            model.Interval + " " + enumTranslationService.GetTranslationEnum(intervalUnit));
+            product.Interval + " " + enumTranslationService.GetTranslationEnum(product.IntervalUnitId));
 
         var result = await productReservationService.GenerateCalendar(product, plan);
-        if (result.IntervalUnitChanged)
-            return Json(new {
-                errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CannotChangeInterval")
-            });
         if (result.LimitReached)
             return Json(new {
                 errors = string.Format(
                     translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.LimitReached"),
                     ReservationCalendarPlan.MaxSlots)
             });
-
-        //update fields on product
-        await productService.UpdateProductField(product, x => x.Interval, model.Interval);
-        await productService.UpdateProductField(product, x => x.IntervalUnitId, intervalUnit);
-        await productService.UpdateProductField(product, x => x.IncBothDate, model.IncBothDate);
 
         return Json(new {
             success = true,

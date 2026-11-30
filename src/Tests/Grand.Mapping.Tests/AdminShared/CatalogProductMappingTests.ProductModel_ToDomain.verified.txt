@@ -16,6 +16,7 @@
   HasUserAgreement: false,
   IsRecurring: false,
   IncBothDate: false,
+  Interval: 1,
   IsShipEnabled: false,
   IsFreeShipping: false,
   ShipSeparately: false,

@@ -137,14 +137,11 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
 
     // --- GenerateCalendar ------------------------------------------------------------------------------
 
-    private static ProductModel.GenerateCalendarModel ValidCalendarModel(IntervalUnit unit = IntervalUnit.Day) => new() {
+    private static ProductModel.GenerateCalendarModel ValidCalendarModel() => new() {
         StartDate = new DateTime(2026, 1, 1),
         EndDate = new DateTime(2026, 1, 3),
         StartTime = new DateTime(2026, 1, 1, 8, 0, 0),
         EndTime = new DateTime(2026, 1, 1, 18, 30, 0),
-        Interval = 2,
-        IntervalUnit = (int)unit,
-        IncBothDate = true,
         Quantity = 3,
         Resource = "room1",
         Parameter = "beginner",
@@ -159,9 +156,9 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         return value.GetType().GetProperty(name)?.GetValue(value);
     }
 
-    private Product AccessibleProduct()
+    private Product AccessibleProduct(IntervalUnit unit = IntervalUnit.Day, int interval = 1)
     {
-        var product = new Product { Id = "p1", IntervalUnitId = IntervalUnit.Day };
+        var product = new Product { Id = "p1", IntervalUnitId = unit, Interval = interval };
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
         return product;
@@ -171,11 +168,6 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         _productReservationServiceMock
             .Setup(s => s.GenerateCalendar(It.IsAny<Product>(), It.IsAny<ReservationCalendarPlan>()))
             .ReturnsAsync(result);
-
-    private void VerifyProductNotUpdated() =>
-        _productServiceMock.Verify(
-            s => s.UpdateProductField(It.IsAny<Product>(), It.IsAny<Expression<Func<Product, int>>>(), It.IsAny<int>()),
-            Times.Never);
 
     [TestMethod]
     public async Task GenerateCalendar_MissingProduct_Throws()
@@ -214,25 +206,24 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
             ((string)JsonProperty(result, "errors")!).Split('\n'));
         _productReservationServiceMock.Verify(
             s => s.GenerateCalendar(It.IsAny<Product>(), It.IsAny<ReservationCalendarPlan>()), Times.Never);
-        VerifyProductNotUpdated();
     }
 
     [TestMethod]
-    public async Task GenerateCalendar_IntervalUnitChanged_ReturnsTheError_DoesNotUpdateTheProduct()
+    public async Task GenerateCalendar_ProductWithoutInterval_ReturnsTheError_DoesNotGenerate()
     {
-        AccessibleProduct();
-        GenerationReturns(new ReservationCalendarResult(0, 0, IntervalUnitChanged: true));
-        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.CannotChangeInterval"))
-            .Returns("cannot change");
+        AccessibleProduct(IntervalUnit.Hour, interval: 0);
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.Positive"))
+            .Returns("positive");
 
-        var result = await _controller.GenerateCalendar("p1", ValidCalendarModel(IntervalUnit.Hour));
+        var result = await _controller.GenerateCalendar("p1", ValidCalendarModel());
 
-        Assert.AreEqual("cannot change", JsonProperty(result, "errors"));
-        VerifyProductNotUpdated();
+        Assert.AreEqual("positive", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(
+            s => s.GenerateCalendar(It.IsAny<Product>(), It.IsAny<ReservationCalendarPlan>()), Times.Never);
     }
 
     [TestMethod]
-    public async Task GenerateCalendar_LimitReached_ReturnsTheLimit_DoesNotUpdateTheProduct()
+    public async Task GenerateCalendar_LimitReached_ReturnsTheLimit()
     {
         AccessibleProduct();
         GenerationReturns(new ReservationCalendarResult(0, 0, LimitReached: true));
@@ -242,33 +233,31 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         var result = await _controller.GenerateCalendar("p1", ValidCalendarModel());
 
         Assert.AreEqual($"more than {ReservationCalendarPlan.MaxSlots}", JsonProperty(result, "errors"));
-        VerifyProductNotUpdated();
     }
 
     [TestMethod]
-    public async Task GenerateCalendar_Generated_ReportsTheCounts_UpdatesTheProduct()
+    public async Task GenerateCalendar_Generated_ReportsTheCounts_LeavesTheProduct()
     {
-        var product = AccessibleProduct();
+        AccessibleProduct();
         GenerationReturns(new ReservationCalendarResult(5, 2));
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Generated"))
             .Returns("{0} new, {1} skipped");
 
-        var result = await _controller.GenerateCalendar("p1", ValidCalendarModel(IntervalUnit.Hour));
+        var result = await _controller.GenerateCalendar("p1", ValidCalendarModel());
 
         Assert.AreEqual(true, JsonProperty(result, "success"));
         Assert.AreEqual("5 new, 2 skipped", JsonProperty(result, "message"));
-        _productServiceMock.Verify(s => s.UpdateProductField(product, It.IsAny<Expression<Func<Product, int>>>(), 2),
-            Times.Once);
-        _productServiceMock.Verify(s => s.UpdateProductField(product,
-            It.IsAny<Expression<Func<Product, IntervalUnit>>>(), IntervalUnit.Hour), Times.Once);
-        _productServiceMock.Verify(s => s.UpdateProductField(product,
-            It.IsAny<Expression<Func<Product, bool>>>(), true), Times.Once);
+        //the interval and its unit are saved with the product, not by the generator
+        _productServiceMock.Verify(s => s.UpdateProduct(It.IsAny<Product>()), Times.Never);
+        _productServiceMock.Verify(
+            s => s.UpdateProductField(It.IsAny<Product>(), It.IsAny<Expression<Func<Product, int>>>(), It.IsAny<int>()),
+            Times.Never);
     }
 
     [TestMethod]
-    public async Task GenerateCalendar_Valid_PassesThePlanOfTheForm()
+    public async Task GenerateCalendar_Valid_PassesTheFormWithTheIntervalOfTheProduct()
     {
-        AccessibleProduct();
+        AccessibleProduct(IntervalUnit.Hour, interval: 2);
         ReservationCalendarPlan? plan = null;
         _productReservationServiceMock
             .Setup(s => s.GenerateCalendar(It.IsAny<Product>(), It.IsAny<ReservationCalendarPlan>()))
@@ -276,7 +265,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
             .ReturnsAsync(new ReservationCalendarResult(1, 0));
         _enumTranslationServiceMock.Setup(e => e.GetTranslationEnum(IntervalUnit.Hour)).Returns("Hour");
 
-        await _controller.GenerateCalendar("p1", ValidCalendarModel(IntervalUnit.Hour));
+        await _controller.GenerateCalendar("p1", ValidCalendarModel());
 
         Assert.IsNotNull(plan);
         Assert.AreEqual(new DateTime(2026, 1, 1), plan.StartDate);

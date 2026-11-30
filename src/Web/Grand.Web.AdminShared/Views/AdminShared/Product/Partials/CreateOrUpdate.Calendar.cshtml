@@ -3,53 +3,49 @@
     var area = ViewContext.RouteData.Values["area"]?.ToString();
     //a product the store may see but not change (see BaseProductController.Edit)
     bool readOnly = Model.IsReadOnly;
+    //what the generator adds, not product state: posted on its own, never with the product
+    var calendar = new ProductModel.GenerateCalendarModel();
+    //the interval is the product's, set with its other fields and used once saved
+    var byDays = Model.IntervalUnitId == (int)IntervalUnit.Day;
 }
 @if (!string.IsNullOrEmpty(Model.Id))
 {
-    <input type="hidden" asp-for="CalendarModel.ProductId"/>
-
     <partial name="Partials/WidgetZone.Calendar.Top" model="Model"/>
 
-    @* The interval unit decides which fields apply - a day calendar takes a resource and whether
-       both end dates count, an hourly one its times, quantity and parameter - so the unit is the
-       reveal's trigger with all of them in its body. Every pnl* id the script below toggles is
-       still on the same field; pnlInterval still wraps only the number beside the unit. *@
-    <admin-card title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Calendarconfiguration"]">
-        <div class="grand-fields grand-fields--2col">
-            <admin-field asp-for="CalendarModel.StartDate" size="md"/>
-            <admin-field asp-for="CalendarModel.EndDate" size="md"/>
-        </div>
-        <div class="grand-reveal mt-3">
-            <admin-field asp-for="CalendarModel.Interval">
-                <div class="d-flex flex-wrap align-items-center gap-2">
-                    <span id="pnlInterval">
-                        <admin-input asp-for="CalendarModel.Interval"/>
-                    </span>
-                    <div class="grand-field--md">
-                        <admin-select asp-for="CalendarModel.IntervalUnit" asp-items="EnumTranslationService.ToSelectList((IntervalUnit)Model.CalendarModel.IntervalUnit)"/>
-                    </div>
-                </div>
-            </admin-field>
-            <div class="grand-reveal__body grand-fields grand-fields--2col">
-                <admin-field asp-for="CalendarModel.StartTime" id="pnlStartTime" size="sm"/>
-                <admin-field asp-for="CalendarModel.EndTime" id="pnlEndTime" size="sm"/>
-                <admin-field asp-for="CalendarModel.Quantity" id="pnlQuantity" size="sm"/>
-                <admin-field asp-for="CalendarModel.Parameter" id="pnlParameter" size="md"/>
-                <admin-field asp-for="CalendarModel.Resource" id="pnlResource" size="md"/>
-                <admin-field asp-for="CalendarModel.IncBothDate" id="pnlIncludeBothDates"/>
+    @* A day calendar takes a resource, an hourly one its times, quantity and parameter *@
+    <admin-card title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Generatecalendar"]">
+        <div class="grand-facts mb-3">
+            <div>
+                <admin-label asp-for="Interval" asp-display-hint="false" class="grand-fact__label"/>
+                <div class="grand-fact__value">@Model.Interval @EnumTranslationService.GetTranslationEnum((IntervalUnit)Model.IntervalUnitId)</div>
             </div>
+        </div>
+        <div class="grand-fields grand-fields--2col">
+            <admin-field asp-for="@calendar.StartDate" size="md"/>
+            <admin-field asp-for="@calendar.EndDate" size="md"/>
+            @if (byDays)
+            {
+                <admin-field asp-for="@calendar.Resource" size="md"/>
+            }
+            else
+            {
+                <admin-field asp-for="@calendar.StartTime" size="sm"/>
+                <admin-field asp-for="@calendar.EndTime" size="sm"/>
+                <admin-field asp-for="@calendar.Quantity" size="sm"/>
+                <admin-field asp-for="@calendar.Parameter" size="md"/>
+            }
         </div>
     </admin-card>
 
     <admin-card title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.WeekDay"]">
         <div class="d-flex flex-wrap gap-4">
-            <admin-field asp-for="CalendarModel.Monday"/>
-            <admin-field asp-for="CalendarModel.Tuesday"/>
-            <admin-field asp-for="CalendarModel.Wednesday"/>
-            <admin-field asp-for="CalendarModel.Thursday"/>
-            <admin-field asp-for="CalendarModel.Friday"/>
-            <admin-field asp-for="CalendarModel.Saturday"/>
-            <admin-field asp-for="CalendarModel.Sunday"/>
+            <admin-field asp-for="@calendar.Monday"/>
+            <admin-field asp-for="@calendar.Tuesday"/>
+            <admin-field asp-for="@calendar.Wednesday"/>
+            <admin-field asp-for="@calendar.Thursday"/>
+            <admin-field asp-for="@calendar.Friday"/>
+            <admin-field asp-for="@calendar.Saturday"/>
+            <admin-field asp-for="@calendar.Sunday"/>
         </div>
     </admin-card>
 
@@ -94,82 +90,37 @@
 
     <script>
         $(document).ready(function () {
-            function toggleInternalType() {
-                var selectedInternalTypeId = $("#@Html.IdFor(model => model.CalendarModel.IntervalUnit)").val();
-                if (selectedInternalTypeId == @(((int)IntervalUnit.Day).ToString())) {
-                    $("#pnlStartTime").hide();
-                    $("#pnlEndTime").hide();
-                    $("#pnlResource").show();
-                    $("#pnlIncludeBothDates").show();
-                    $("#pnlParameter").hide();
-                    $("#pnlQuantity").hide();
-                    $("#pnlInterval").hide();
-                    setInterval_(1);
-                } else {
-                    $("#pnlStartTime").show();
-                    $("#pnlEndTime").show();
-                    $("#pnlResource").hide();
-                    $("#pnlIncludeBothDates").hide();
-                    $("#pnlParameter").show();
-                    $("#pnlQuantity").show();
-                    $("#pnlInterval").show();
-                    setInterval_(0);
-                }
-
-            }
-
-            function setInterval_(value) {
-                var element = document.getElementById("@Html.IdFor(model => model.CalendarModel.Interval)");
-                if (element.grandNumeric) element.grandNumeric.value(value);
-                else element.value = value;
-            }
-            toggleInternalType();
-            $("#@Html.IdFor(model => model.CalendarModel.IntervalUnit)").change(toggleInternalType);
-
-
             $("#generateCalendar").click(function () {
 
                 @* the date and time editors hold the culture short date and HH:mm in the
                    input the form posts, which is exactly what this request sends *@
-                var dateFrom = $("#@Html.IdFor(model => model.CalendarModel.StartDate)").val();
-                var dateTo = $("#@Html.IdFor(model => model.CalendarModel.EndDate)").val();
-                var hourFrom = $("#@Html.IdFor(model => model.CalendarModel.StartTime)").val();
-                var hourTo = $("#@Html.IdFor(model => model.CalendarModel.EndTime)").val();
-
-                var interval = $("#@Html.IdFor(model => model.CalendarModel.Interval)").val();
-                var intervalUnit = $("#@Html.IdFor(model => model.CalendarModel.IntervalUnit)").val();
-                var incBothDate = $("#@Html.IdFor(model => model.CalendarModel.IncBothDate)").prop("checked");
-                var quantity = $("#@Html.IdFor(model => model.CalendarModel.Quantity)").val();
-                var monday = $("#@Html.IdFor(model => model.CalendarModel.Monday)").prop("checked");
-                var tuesday = $("#@Html.IdFor(model => model.CalendarModel.Tuesday)").prop("checked");
-                var wednesday = $("#@Html.IdFor(model => model.CalendarModel.Wednesday)").prop("checked");
-                var thursday = $("#@Html.IdFor(model => model.CalendarModel.Thursday)").prop("checked");
-                var friday = $("#@Html.IdFor(model => model.CalendarModel.Friday)").prop("checked");
-                var saturday = $("#@Html.IdFor(model => model.CalendarModel.Saturday)").prop("checked");
-                var sunday = $("#@Html.IdFor(model => model.CalendarModel.Sunday)").prop("checked");
-                var resource = $("#@Html.IdFor(model => model.CalendarModel.Resource)").val()
-                var parameter = $("#@Html.IdFor(model => model.CalendarModel.Parameter)").val()
-
                 var postData = {
                     productId: '@(Model.Id)',
-                    StartDate: dateFrom,
-                    StartTime: hourFrom,
-                    EndDate: dateTo,
-                    EndTime: hourTo,
-                    Interval: interval,
-                    IntervalUnit: intervalUnit,
-                    IncBothDate: incBothDate,
-                    Quantity: quantity,
-                    Monday: monday,
-                    Tuesday: tuesday,
-                    Wednesday: wednesday,
-                    Thursday: thursday,
-                    Friday: friday,
-                    Saturday: saturday,
-                    Sunday: sunday,
-                    Resource: resource,
-                    Parameter: parameter
+                    StartDate: $("#@Html.IdFor(_ => calendar.StartDate)").val(),
+                    EndDate: $("#@Html.IdFor(_ => calendar.EndDate)").val(),
+                    Monday: $("#@Html.IdFor(_ => calendar.Monday)").prop("checked"),
+                    Tuesday: $("#@Html.IdFor(_ => calendar.Tuesday)").prop("checked"),
+                    Wednesday: $("#@Html.IdFor(_ => calendar.Wednesday)").prop("checked"),
+                    Thursday: $("#@Html.IdFor(_ => calendar.Thursday)").prop("checked"),
+                    Friday: $("#@Html.IdFor(_ => calendar.Friday)").prop("checked"),
+                    Saturday: $("#@Html.IdFor(_ => calendar.Saturday)").prop("checked"),
+                    Sunday: $("#@Html.IdFor(_ => calendar.Sunday)").prop("checked")
                 };
+                @if (byDays)
+                {
+                    <text>
+                    postData.Resource = $("#@Html.IdFor(_ => calendar.Resource)").val();
+                    </text>
+                }
+                else
+                {
+                    <text>
+                    postData.StartTime = $("#@Html.IdFor(_ => calendar.StartTime)").val();
+                    postData.EndTime = $("#@Html.IdFor(_ => calendar.EndTime)").val();
+                    postData.Quantity = $("#@Html.IdFor(_ => calendar.Quantity)").val();
+                    postData.Parameter = $("#@Html.IdFor(_ => calendar.Parameter)").val();
+                    </text>
+                }
 
                 addAntiForgeryToken(postData);
 

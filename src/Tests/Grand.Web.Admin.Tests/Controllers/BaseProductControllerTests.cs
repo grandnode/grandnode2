@@ -263,6 +263,23 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     }
 
     [TestMethod]
+    public async Task EditPost_IntervalUnitChangeRefused_ShowsTheFormWithoutUpdating()
+    {
+        var product = new Product { Id = "p1", Ticks = 5 };
+        _productServiceMock.Setup(p => p.GetProductById("p1", true)).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        _productViewModelServiceMock.Setup(s => s.IntervalUnitChangeRefused(product, It.IsAny<ProductModel>()))
+            .ReturnsAsync("slots of the other kind");
+
+        var result = await _controller.Edit(new ProductModel { Id = "p1", Ticks = 5 }, continueEditing: false);
+
+        Assert.IsInstanceOfType<ViewResult>(result);
+        Assert.IsFalse(_controller.ModelState.IsValid);
+        _productViewModelServiceMock.Verify(
+            s => s.UpdateProductModel(It.IsAny<Product>(), It.IsAny<ProductModel>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task CreatePost_StockChangeRefused_ShowsTheFormWithoutInserting()
     {
         _productViewModelServiceMock.Setup(s => s.StockChangeRefused(It.IsAny<ProductModel>()))

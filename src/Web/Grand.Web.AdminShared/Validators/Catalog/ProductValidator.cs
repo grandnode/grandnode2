@@ -22,5 +22,18 @@ public class ProductValidator : BaseGrandValidator<ProductModel>
 
         RuleFor(x => x.ProductTypeId == (int)ProductType.Auction && !x.AvailableEndDateTime.HasValue).Equal(false)
             .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.AvailableEndDateTime.Required"));
+
+        When(x => x.ProductTypeId == (int)ProductType.Reservation, () =>
+        {
+            RuleFor(x => x.Interval).GreaterThan(0)
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.Positive"));
+            RuleFor(x => x.IntervalUnitId).Must(x => Enum.IsDefined((IntervalUnit)x))
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.IntervalUnit.Invalid"));
+            //the slots fill the hours of each day, so a step of a day or more is a calendar by days
+            RuleFor(x => x.Interval)
+                .Must((x, interval) => x.IntervalUnitId == (int)IntervalUnit.Hour ? interval < 24 : interval < 24 * 60)
+                .When(x => x.IntervalUnitId != (int)IntervalUnit.Day)
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay"));
+        });
     }
 }
