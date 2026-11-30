@@ -4,6 +4,7 @@ using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
+using Grand.Data.Tests.LiteDb;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Catalog;
 using Grand.Domain.Directory;
@@ -460,6 +461,51 @@ public class ProductReservationServiceTests
         Assert.AreEqual(1, _repository.Table.Count(x => x.OrderId == "o2"));
         _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.OrderId == ""),
             It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public Task CancelReservationsByOrderItemId_FreesOnlyThatItemsSlots()
+    {
+        return FreesOnlyThatItemsSlots();
+    }
+
+    [TestMethod]
+    public Task CancelReservationsByOrderItemId_LiteDb_FreesOnlyThatItemsSlots()
+    {
+        _repository = new LiteDBRepositoryMock<ProductReservation>();
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
+            _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
+
+        return FreesOnlyThatItemsSlots();
+    }
+
+    private async Task FreesOnlyThatItemsSlots()
+    {
+        await _repository.InsertAsync(new ProductReservation { Date = Day(10), OrderId = "o1", OrderItemId = "i1" });
+        await _repository.InsertAsync(new ProductReservation { Date = Day(11), OrderId = "o1", OrderItemId = "i1" });
+        await _repository.InsertAsync(new ProductReservation { Date = Day(12), OrderId = "o1", OrderItemId = "i2" });
+
+        await _service.CancelReservationsByOrderItemId("i1");
+
+        var slots = _repository.Table.OrderBy(x => x.Date).ToList();
+        //LiteDB stores the empty OrderId as null
+        Assert.IsTrue(slots.Take(2).All(x => string.IsNullOrEmpty(x.OrderId) && x.OrderItemId == null));
+        //the other item of the order keeps its slot
+        Assert.AreEqual("o1", slots[2].OrderId);
+        Assert.AreEqual("i2", slots[2].OrderItemId);
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.OrderId == ""),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task CancelReservationsByOrderItemId_EmptyId_FreesNothing()
+    {
+        //a slot booked before items were recorded on it has no OrderItemId
+        await _repository.InsertAsync(new ProductReservation { Date = Day(10), OrderId = "o1" });
+
+        await _service.CancelReservationsByOrderItemId("");
+
+        Assert.AreEqual("o1", _repository.Table.Single().OrderId);
     }
 
     [TestMethod]

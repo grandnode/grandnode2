@@ -13,6 +13,7 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
     private readonly IInventoryManageService _inventoryManageService;
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
+    private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
     private readonly IShipmentService _shipmentService;
 
@@ -21,13 +22,15 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
         IOrderService orderService,
         IShipmentService shipmentService,
         IProductService productService,
-        IInventoryManageService inventoryManageService)
+        IInventoryManageService inventoryManageService,
+        IProductReservationService productReservationService)
     {
         _mediator = mediator;
         _orderService = orderService;
         _shipmentService = shipmentService;
         _productService = productService;
         _inventoryManageService = inventoryManageService;
+        _productReservationService = productReservationService;
     }
 
     public async Task<(bool error, string message)> Handle(CancelOrderItemCommand request,
@@ -53,6 +56,10 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
 
         await _inventoryManageService.AdjustReserved(product, request.OrderItem.OpenQty, request.OrderItem.Attributes,
             request.OrderItem.WarehouseId);
+
+        //the slots are freed only when none of the item was shipped: a shipped part used them
+        if (request.OrderItem.OpenQty == request.OrderItem.Quantity)
+            await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
 
         request.OrderItem.CancelQty = request.OrderItem.OpenQty;
         request.OrderItem.CancelAmount =

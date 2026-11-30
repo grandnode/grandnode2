@@ -24,6 +24,7 @@ public class MerchandiseReturnWorkflowService(
     IReturnShippingService returnShippingService,
     IMerchandiseReturnLabelService labelService,
     IProductService productService,
+    IProductReservationService productReservationService,
     ILogger<MerchandiseReturnWorkflowService> logger) : IMerchandiseReturnWorkflowService
 {
     public async Task<MerchandiseReturnSubmitResult> Submit(MerchandiseReturnSubmitRequest request)
@@ -373,6 +374,20 @@ public class MerchandiseReturnWorkflowService(
         if (changed == null)
             return MerchandiseReturnErrors.NotFound;
 
+        //received or refunded, the return can no longer be rejected: an item back in full frees its slots
+        if (status is MerchandiseReturnStatus.Received or MerchandiseReturnStatus.Completed)
+        {
+            try
+            {
+                await FreeReservationsOfReturnedItems(changed);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "The reservations of merchandise return {MerchandiseReturnId} were not freed",
+                    changed.Id);
+            }
+        }
+
         //the goods are not sent back: the label is cancelled with the carrier once the order's lock is let go, as
         //the label service takes it again to save; a label not cancelled leaves the status change as it is
         if (status is MerchandiseReturnStatus.Rejected or MerchandiseReturnStatus.Cancelled
@@ -415,6 +430,27 @@ public class MerchandiseReturnWorkflowService(
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     Frees the reservation slots of the return's items that the received and completed returns of the order
+    ///     take back in full; an item returned in part keeps them
+    /// </summary>
+    private async Task FreeReservationsOfReturnedItems(MerchandiseReturn merchandiseReturn)
+    {
+        var order = await orderService.GetOrderById(merchandiseReturn.OrderId);
+        if (order == null)
+            return;
+
+        var returned = (await merchandiseReturnService.SearchMerchandiseReturns(orderId: order.Id))
+            .Where(x => x.MerchandiseReturnStatus is MerchandiseReturnStatus.Received
+                or MerchandiseReturnStatus.Completed)
+            .SelectMany(x => x.MerchandiseReturnItems)
+            .ToList();
+        foreach (var orderItem in order.OrderItems.Where(orderItem =>
+                     merchandiseReturn.MerchandiseReturnItems.Any(x => x.OrderItemId == orderItem.Id)))
+            if (returned.Where(x => x.OrderItemId == orderItem.Id).Sum(x => x.Quantity) >= orderItem.Quantity)
+                await productReservationService.CancelReservationsByOrderItemId(orderItem.Id);
     }
 
     public Task<string?> Update(string merchandiseReturnId, Action<MerchandiseReturn> apply)

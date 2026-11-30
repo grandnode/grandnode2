@@ -10,6 +10,7 @@ using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using System.Linq.Expressions;
 
 namespace Grand.Business.Catalog.Services.Products;
 
@@ -458,17 +459,28 @@ public class ProductReservationService : IProductReservationService
     ///     Cancel reservations by orderId
     /// </summary>
     /// <param name="orderId"></param>
-    public virtual async Task CancelReservationsByOrderId(string orderId)
+    public virtual Task CancelReservationsByOrderId(string orderId)
     {
-        if (string.IsNullOrEmpty(orderId))
-            return;
+        return string.IsNullOrEmpty(orderId) ? Task.CompletedTask : Release(x => x.OrderId == orderId);
+    }
 
-        var slots = await _productReservationRepository.ToListAsync(
-            _productReservationRepository.Table.Where(x => x.OrderId == orderId));
+    /// <summary>
+    ///     Frees the slots booked by one order item; the other items of its order keep theirs
+    /// </summary>
+    /// <param name="orderItemId">Order item Id</param>
+    public virtual Task CancelReservationsByOrderItemId(string orderItemId)
+    {
+        return string.IsNullOrEmpty(orderItemId) ? Task.CompletedTask : Release(x => x.OrderItemId == orderItemId);
+    }
+
+    //the booked slots the filter finds become vacant again
+    private async Task Release(Expression<Func<ProductReservation, bool>> filter)
+    {
+        var slots = await _productReservationRepository.ToListAsync(_productReservationRepository.Table.Where(filter));
         if (slots.Count == 0)
             return;
 
-        await _productReservationRepository.UpdateManyAsync(x => x.OrderId == orderId,
+        await _productReservationRepository.UpdateManyAsync(filter,
             UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
 
         foreach (var slot in slots)

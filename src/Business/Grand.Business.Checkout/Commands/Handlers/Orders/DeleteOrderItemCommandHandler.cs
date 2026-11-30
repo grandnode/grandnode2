@@ -15,6 +15,7 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
     private readonly IInventoryManageService _inventoryManageService;
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
+    private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
     private readonly IShipmentService _shipmentService;
 
@@ -24,7 +25,8 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
         IShipmentService shipmentService,
         IProductService productService,
         IGiftVoucherService giftVoucherService,
-        IInventoryManageService inventoryManageService)
+        IInventoryManageService inventoryManageService,
+        IProductReservationService productReservationService)
     {
         _mediator = mediator;
         _orderService = orderService;
@@ -32,6 +34,7 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
         _productService = productService;
         _giftVoucherService = giftVoucherService;
         _inventoryManageService = inventoryManageService;
+        _productReservationService = productReservationService;
     }
 
     public async Task<(bool error, string message)> Handle(DeleteOrderItemCommand request,
@@ -76,6 +79,9 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
 
         await _inventoryManageService.AdjustReserved(product, request.OrderItem.Quantity, request.OrderItem.Attributes,
             request.OrderItem.WarehouseId);
+
+        //the slots would stay booked by an item no order has
+        await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
 
         //delete item
         request.Order.OrderItems.Remove(request.OrderItem);
