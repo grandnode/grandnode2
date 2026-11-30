@@ -58,6 +58,25 @@ public class DeleteOrderItemCommandHandlerTests
         var result = await _handler.Handle(command, CancellationToken.None);
         //Assert
         _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
+        //not a reservation: no slot is looked for
+        _productReservationServiceMock.Verify(c => c.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_Reservation_FreesTheItemsSlots()
+    {
+        var command = new DeleteOrderItemCommand {
+            Order = new Order { OrderStatusId = (int)OrderStatusSystem.Pending },
+            OrderItem = new OrderItem { Id = "item", Quantity = 1, OpenQty = 1, Status = OrderItemStatus.Open }
+        };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder(It.IsAny<string>())).ReturnsAsync(new List<Shipment>());
+        _giftVoucherServiceMock.Setup(c => c.GetGiftVouchersByPurchasedWithOrderItemId(It.IsAny<string>()))
+            .ReturnsAsync(new List<GiftVoucher>());
+        _productServiceMock.Setup(a => a.GetProductById(It.IsAny<string>(), false)).ReturnsAsync(() =>
+            new Product { Id = "2", ProductTypeId = ProductType.Reservation });
+
+        await _handler.Handle(command, CancellationToken.None);
+
         //the slots would stay booked by an item no order has
         _productReservationServiceMock.Verify(c => c.CancelReservationsByOrderItemId("item"), Times.Once);
     }

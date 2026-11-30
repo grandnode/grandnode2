@@ -3,6 +3,7 @@ using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
@@ -80,9 +81,6 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
         await _inventoryManageService.AdjustReserved(product, request.OrderItem.Quantity, request.OrderItem.Attributes,
             request.OrderItem.WarehouseId);
 
-        //the slots would stay booked by an item no order has
-        await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
-
         //delete item
         request.Order.OrderItems.Remove(request.OrderItem);
 
@@ -103,6 +101,10 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
         //request.Order.OrderTaxes
 
         await _orderService.UpdateOrder(request.Order);
+
+        //the slots would stay booked by an item no order has; freed once the order is saved without it
+        if (product.ProductTypeId == ProductType.Reservation)
+            await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
 
         //check order status
         await _mediator.Send(new CheckOrderStatusCommand { Order = request.Order }, cancellationToken);

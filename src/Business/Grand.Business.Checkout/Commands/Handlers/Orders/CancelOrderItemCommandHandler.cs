@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
@@ -57,10 +58,6 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
         await _inventoryManageService.AdjustReserved(product, request.OrderItem.OpenQty, request.OrderItem.Attributes,
             request.OrderItem.WarehouseId);
 
-        //the slots are freed only when none of the item was shipped: a shipped part used them
-        if (request.OrderItem.OpenQty == request.OrderItem.Quantity)
-            await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
-
         request.OrderItem.CancelQty = request.OrderItem.OpenQty;
         request.OrderItem.CancelAmount =
             Math.Round(request.OrderItem.UnitPriceInclTax / request.OrderItem.CancelQty, 2);
@@ -77,6 +74,10 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
         }
 
         await _orderService.UpdateOrder(request.Order);
+
+        //freed once the item is saved closed: an order that failed to save keeps its item and its slots
+        if (product.ProductTypeId == ProductType.Reservation)
+            await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
 
         //check order status
         await _mediator.Send(new CheckOrderStatusCommand { Order = request.Order }, cancellationToken);

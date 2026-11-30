@@ -202,6 +202,13 @@ public class MerchandiseReturnWorkflowServiceTests
         _inventoryDocumentService.Setup(x => x.IsReturnReceived("r1")).ReturnsAsync(received);
     }
 
+    private void SetupReservationProduct()
+    {
+        _productService.Setup(x => x.GetProductByIdIncludeArch("p1")).ReturnsAsync(new Product {
+            Id = "p1", ProductTypeId = ProductType.Reservation, ManageInventoryMethodId = ManageInventoryMethod.DontManageStock
+        });
+    }
+
     private void SetupOrderReturns(Func<IEnumerable<MerchandiseReturn>> merchandiseReturns)
     {
         _merchandiseReturnService.Setup(x => x.SearchMerchandiseReturns(It.IsAny<string>(), It.IsAny<string>(),
@@ -224,7 +231,7 @@ public class MerchandiseReturnWorkflowServiceTests
     {
         _order.OrderItems.First().Quantity = 2;
         _stored = Return(MerchandiseReturnStatus.Accepted);
-        SetupProduct(ManageInventoryMethod.DontManageStock);
+        SetupReservationProduct();
 
         Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Received));
 
@@ -236,7 +243,7 @@ public class MerchandiseReturnWorkflowServiceTests
     {
         //2 of 5 back: the customer keeps the rest of the item
         _stored = Return(MerchandiseReturnStatus.Accepted);
-        SetupProduct(ManageInventoryMethod.DontManageStock);
+        SetupReservationProduct();
 
         Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Received));
 
@@ -248,6 +255,7 @@ public class MerchandiseReturnWorkflowServiceTests
     {
         //3 received before and 2 refunded now: all 5 are back
         _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupReservationProduct();
         var received = OtherReturn(MerchandiseReturnStatus.Received, 3);
         SetupOrderReturns(() => [received, _stored!]);
 
@@ -261,11 +269,28 @@ public class MerchandiseReturnWorkflowServiceTests
     {
         //a pending return can still be rejected: its quantity is not back
         _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupReservationProduct();
         var pending = OtherReturn(MerchandiseReturnStatus.Pending, 3);
         SetupOrderReturns(() => [pending, _stored!]);
 
         Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Completed));
 
+        _productReservationService.Verify(x => x.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_ReceivedNotAReservation_ReadsNoReturns()
+    {
+        _order.OrderItems.First().Quantity = 2;
+        _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupProduct(ManageInventoryMethod.DontManageStock);
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Received));
+
+        _merchandiseReturnService.Verify(x => x.SearchMerchandiseReturns(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MerchandiseReturnStatus?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
         _productReservationService.Verify(x => x.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
     }
 
@@ -284,7 +309,7 @@ public class MerchandiseReturnWorkflowServiceTests
     {
         _order.OrderItems.First().Quantity = 2;
         _stored = Return(MerchandiseReturnStatus.Accepted);
-        SetupProduct(ManageInventoryMethod.DontManageStock);
+        SetupReservationProduct();
         _productReservationService.Setup(x => x.CancelReservationsByOrderItemId("a"))
             .ThrowsAsync(new InvalidOperationException("db down"));
 

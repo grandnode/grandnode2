@@ -442,13 +442,22 @@ public class MerchandiseReturnWorkflowService(
         if (order == null)
             return;
 
+        var reservationItems = new List<OrderItem>();
+        foreach (var orderItem in order.OrderItems.Where(orderItem =>
+                     merchandiseReturn.MerchandiseReturnItems.Any(x => x.OrderItemId == orderItem.Id)))
+            if ((await productService.GetProductByIdIncludeArch(orderItem.ProductId))?.ProductTypeId ==
+                ProductType.Reservation)
+                reservationItems.Add(orderItem);
+        //most returns have no reservation: the order's returns are not read for them
+        if (reservationItems.Count == 0)
+            return;
+
         var returned = (await merchandiseReturnService.SearchMerchandiseReturns(orderId: order.Id))
             .Where(x => x.MerchandiseReturnStatus is MerchandiseReturnStatus.Received
                 or MerchandiseReturnStatus.Completed)
             .SelectMany(x => x.MerchandiseReturnItems)
             .ToList();
-        foreach (var orderItem in order.OrderItems.Where(orderItem =>
-                     merchandiseReturn.MerchandiseReturnItems.Any(x => x.OrderItemId == orderItem.Id)))
+        foreach (var orderItem in reservationItems)
             if (returned.Where(x => x.OrderItemId == orderItem.Id).Sum(x => x.Quantity) >= orderItem.Quantity)
                 await productReservationService.CancelReservationsByOrderItemId(orderItem.Id);
     }
