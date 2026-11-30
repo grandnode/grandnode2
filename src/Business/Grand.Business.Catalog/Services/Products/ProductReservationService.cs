@@ -459,18 +459,24 @@ public class ProductReservationService : IProductReservationService
     ///     Cancel reservations by orderId
     /// </summary>
     /// <param name="orderId"></param>
-    public virtual Task CancelReservationsByOrderId(string orderId)
+    public virtual async Task CancelReservationsByOrderId(string orderId)
     {
-        return string.IsNullOrEmpty(orderId) ? Task.CompletedTask : Release(x => x.OrderId == orderId);
+        if (string.IsNullOrEmpty(orderId))
+            return;
+
+        await Release(x => x.OrderId == orderId);
     }
 
     /// <summary>
     ///     Frees the slots booked by one order item; the other items of its order keep theirs
     /// </summary>
     /// <param name="orderItemId">Order item Id</param>
-    public virtual Task CancelReservationsByOrderItemId(string orderItemId)
+    public virtual async Task CancelReservationsByOrderItemId(string orderItemId)
     {
-        return string.IsNullOrEmpty(orderItemId) ? Task.CompletedTask : Release(x => x.OrderItemId == orderItemId);
+        if (string.IsNullOrEmpty(orderItemId))
+            return;
+
+        await Release(x => x.OrderItemId == orderItemId);
     }
 
     //the booked slots the filter finds become vacant again
