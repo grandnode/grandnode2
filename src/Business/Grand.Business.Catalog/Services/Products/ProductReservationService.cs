@@ -481,6 +481,19 @@ public class ProductReservationService : IProductReservationService
         }
     }
 
+    /// <summary>
+    ///     Frees the slots booked by one order item; the other items of its order keep theirs
+    /// </summary>
+    /// <param name="orderItemId">Order item Id</param>
+    public virtual async Task CancelReservationsByOrderItemId(string orderItemId)
+    {
+        if (string.IsNullOrEmpty(orderItemId))
+            return;
+
+        await _productReservationRepository.UpdateManyAsync(x => x.OrderItemId == orderItemId,
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
+    }
+
     //the slots a cart item books, of those free for it: vacant and held by no other cart item now
     private async Task<IList<ProductReservation>> SlotsToBook(Product product, ShoppingCartItem shoppingCartItem)
     {

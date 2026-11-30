@@ -22,6 +22,7 @@ public class CancelOrderItemCommandHandlerTests
 
     private Mock<IMediator> _mediatorMock;
     private Mock<IOrderService> _orderServiceMock;
+    private Mock<IProductReservationService> _productReservationServiceMock;
     private Mock<IProductService> _productServiceMock;
     private Mock<IShipmentService> _shipmentServiceMock;
 
@@ -32,9 +33,10 @@ public class CancelOrderItemCommandHandlerTests
         _shipmentServiceMock = new Mock<IShipmentService>();
         _productServiceMock = new Mock<IProductService>();
         _inventoryMock = new Mock<IInventoryManageService>();
+        _productReservationServiceMock = new Mock<IProductReservationService>();
         _handler = new CancelOrderItemCommandHandler(_mediatorMock.Object, _orderServiceMock.Object,
             _shipmentServiceMock.Object,
-            _productServiceMock.Object, _inventoryMock.Object);
+            _productServiceMock.Object, _inventoryMock.Object, _productReservationServiceMock.Object);
     }
 
     [TestMethod]
@@ -55,5 +57,57 @@ public class CancelOrderItemCommandHandlerTests
         _inventoryMock.Verify(
             c => c.AdjustReserved(It.IsAny<Product>(), It.IsAny<int>(), It.IsAny<IList<CustomAttribute>>(),
                 It.IsAny<string>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_Reservation_FreesTheItemsSlotsAfterTheOrderIsSaved()
+    {
+        SetupShipmentsAndProduct(ProductType.Reservation);
+        var saved = false;
+        _orderServiceMock.Setup(c => c.UpdateOrder(It.IsAny<Order>())).Callback(() => saved = true);
+        _productReservationServiceMock.Setup(c => c.CancelReservationsByOrderItemId("item"))
+            .Callback(() => Assert.IsTrue(saved));
+
+        await _handler.Handle(Command(openQty: 1), default);
+
+        _productReservationServiceMock.Verify(c => c.CancelReservationsByOrderItemId("item"), Times.Once);
+        //the other items of the order keep theirs
+        _productReservationServiceMock.Verify(c => c.CancelReservationsByOrderId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_NotAReservation_DoesNotTouchSlots()
+    {
+        SetupShipmentsAndProduct(ProductType.SimpleProduct);
+
+        await _handler.Handle(Command(openQty: 1), default);
+
+        _productReservationServiceMock.Verify(c => c.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_Refused_KeepsTheItemsSlots()
+    {
+        SetupShipmentsAndProduct(ProductType.Reservation);
+
+        var (error, _) = await _handler.Handle(Command(openQty: 0), default);
+
+        Assert.IsTrue(error);
+        _productReservationServiceMock.Verify(c => c.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    private static CancelOrderItemCommand Command(int openQty)
+    {
+        return new CancelOrderItemCommand {
+            Order = new Order { Id = "id" },
+            OrderItem = new OrderItem { Id = "item", Quantity = 1, OpenQty = openQty, Status = OrderItemStatus.Open }
+        };
+    }
+
+    private void SetupShipmentsAndProduct(ProductType productType)
+    {
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder(It.IsAny<string>())).ReturnsAsync(new List<Shipment>());
+        _productServiceMock.Setup(a => a.GetProductById(It.IsAny<string>(), false)).ReturnsAsync(() =>
+            new Product { Id = "2", Published = true, Price = 10, ProductTypeId = productType });
     }
 }

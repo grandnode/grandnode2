@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
@@ -13,6 +14,7 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
     private readonly IInventoryManageService _inventoryManageService;
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
+    private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
     private readonly IShipmentService _shipmentService;
 
@@ -21,13 +23,15 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
         IOrderService orderService,
         IShipmentService shipmentService,
         IProductService productService,
-        IInventoryManageService inventoryManageService)
+        IInventoryManageService inventoryManageService,
+        IProductReservationService productReservationService)
     {
         _mediator = mediator;
         _orderService = orderService;
         _shipmentService = shipmentService;
         _productService = productService;
         _inventoryManageService = inventoryManageService;
+        _productReservationService = productReservationService;
     }
 
     public async Task<(bool error, string message)> Handle(CancelOrderItemCommand request,
@@ -70,6 +74,10 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
         }
 
         await _orderService.UpdateOrder(request.Order);
+
+        //freed once the item is saved closed: an order that failed to save keeps its item and its slots
+        if (product.ProductTypeId == ProductType.Reservation)
+            await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
 
         //check order status
         await _mediator.Send(new CheckOrderStatusCommand { Order = request.Order }, cancellationToken);
