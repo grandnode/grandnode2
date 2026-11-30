@@ -70,6 +70,13 @@ public interface IProductReservationService
     Task<bool> CanBook(Product product, ShoppingCartItem shoppingCartItem);
 
     /// <summary>
+    ///     Gets the time zone a product's slots are defined in: the zone of its store when it is sold in one store
+    ///     only, otherwise the zone of all stores, so every store sees the same days of a product it shares
+    /// </summary>
+    /// <param name="product">Reservation product</param>
+    Task<TimeZoneInfo> GetTimeZone(Product product);
+
+    /// <summary>
     ///     Ends the holds of a cart item on the slots not booked yet
     /// </summary>
     /// <param name="shoppingCartItem">Cart item</param>

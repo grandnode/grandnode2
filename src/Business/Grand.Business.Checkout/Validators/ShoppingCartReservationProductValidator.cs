@@ -63,6 +63,14 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                     return;
                 }
 
+                //a slot kept in the cart while its time went by
+                if (reservation.Date.ToUniversalTime() < DateTime.UtcNow)
+                {
+                    context.AddFailure(translationService.GetResource(
+                        "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
+                    return;
+                }
+
                 //an edited item may keep its slot but not take another item's
                 if (value.Customer.ShoppingCartItems.Any(x => x.ReservationId == item.ReservationId && x.Id != item.Id))
                 {
@@ -87,7 +95,11 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                     return;
                 }
 
-                if (item.RentalStartDateUtc.Value < DateTime.UtcNow || item.RentalEndDateUtc.Value < DateTime.UtcNow)
+                //the days are the store's: a range may start on the store's today
+                var storeTimeZone = await productReservationService.GetTimeZone(value.Product);
+                var today = DateTime.UtcNow.ToStoreTime(storeTimeZone).Date;
+                if (item.RentalStartDateUtc.Value.ToStoreTime(storeTimeZone).Date < today ||
+                    item.RentalEndDateUtc.Value.ToStoreTime(storeTimeZone).Date < today)
                 {
                     context.AddFailure(translationService.GetResource(
                         "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));

@@ -247,12 +247,16 @@ public class ProductController : BasePublicController
 
         if (month is < 1 or > 12 || year is < 1 or > 9998)
             return Json(Array.Empty<object>());
-        var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var to = monthStart.AddMonths(1);
-        var now = DateTime.UtcNow;
-        if (to <= now)
+        //the month of the store's calendar
+        var storeTimeZone = await productReservationService.GetTimeZone(product);
+        var storeMonth = new DateTime(year, month, 1);
+        var monthStart = storeMonth.StoreTimeToUtc(storeTimeZone);
+        var to = storeMonth.AddMonths(1).StoreTimeToUtc(storeTimeZone);
+        //a day product may be booked for the store's today, whose slot began at the store's midnight
+        var firstBookable = product.FirstBookableSlot(DateTime.UtcNow, storeTimeZone);
+        if (to <= firstBookable)
             return Json(Array.Empty<object>());
-        var from = monthStart > now ? monthStart : now;
+        var from = monthStart > firstBookable ? monthStart : firstBookable;
 
         //a slot in another customer's cart is not offered; of the customer's own, the hour slots of the cart are
         //left out as before, and a day range stays, so an item edited in the cart can keep or extend its dates
@@ -263,8 +267,9 @@ public class ProductController : BasePublicController
                 to, parameter: parameter, availableToCustomerId: customer.Id))
             .Where(x => !inCart.Contains(x.Id));
 
-        //the calendar script reads only these two fields
-        var toReturn = reservations.GroupBy(x => x.Date).Select(x => new { x.First().Id, Date = x.Key }).ToList();
+        //the calendar script reads only these two fields, and the day and the hour of the store's time as written
+        var toReturn = reservations.GroupBy(x => x.Date)
+            .Select(x => new { x.First().Id, Date = x.Key.ToStoreTime(storeTimeZone) }).ToList();
 
         return Json(toReturn);
     }

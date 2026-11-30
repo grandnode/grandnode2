@@ -171,6 +171,10 @@ public class ActionCartController : BasePublicController
     {
         product.ParseReservationDates(model.ReservationDatepickerFrom, model.ReservationDatepickerTo,
             out var rentalStartDate, out var rentalEndDate);
+        //the date picker posts the store's dates, a cart item keeps their instants
+        var storeTimeZone = await _productReservationService.GetTimeZone(product);
+        rentalStartDate = rentalStartDate?.StoreTimeToUtc(storeTimeZone);
+        rentalEndDate = rentalEndDate?.StoreTimeToUtc(storeTimeZone);
 
         switch (product.IntervalUnitId)
         {
@@ -188,17 +192,6 @@ public class ActionCartController : BasePublicController
                         message = _translationService.GetResource("ShoppingCart.Reservation.NoReservationFound")
                     }), null, null, "", "");
                 return (null, reservation.Date, rentalEndDate, reservation.Parameter, reservation.Duration);
-            }
-            case IntervalUnit.Day:
-            {
-                const string datePickerFormat = "MM/dd/yyyy";
-                if (!string.IsNullOrEmpty(model.ReservationDatepickerFrom))
-                    rentalStartDate = DateTime.ParseExact(model.ReservationDatepickerFrom, datePickerFormat,
-                        CultureInfo.InvariantCulture);
-                if (!string.IsNullOrEmpty(model.ReservationDatepickerTo))
-                    rentalEndDate = DateTime.ParseExact(model.ReservationDatepickerTo, datePickerFormat,
-                        CultureInfo.InvariantCulture);
-                break;
             }
         }
 

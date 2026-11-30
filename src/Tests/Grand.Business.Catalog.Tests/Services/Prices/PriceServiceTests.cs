@@ -295,6 +295,61 @@ public class PriceServiceTests
     }
 
     [TestMethod]
+    [DataRow(false, 20)]
+    [DataRow(true, 30)]
+    public async Task GetUnitPrice_ReservationAcrossClockChange_ChargesWholeDays(bool incBothDate, double expected)
+    {
+        var customer = new Customer { Id = "98767" };
+        tempWorkContext.Setup(x => x.WorkContext.CurrentCustomer).Returns(customer);
+        tempWorkContext.Setup(x => x.WorkContext.WorkingCurrency).Returns(_currency);
+        var product = new Product {
+            Id = "res1", Price = 10, Published = true, ProductTypeId = ProductType.Reservation,
+            IntervalUnitId = IntervalUnit.Day, IncBothDate = incBothDate
+        };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 10 });
+        tempDiscountServiceMock
+            .Setup(x => x.GetActiveDiscountsByContext(It.IsAny<DiscountType>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount>());
+        //the store's midnights of 2030-03-30 and 2030-04-01 in Warsaw: 47 hours, the clocks go forward between them
+        var item = new ShoppingCartItem {
+            ProductId = product.Id, Quantity = 1,
+            RentalStartDateUtc = new DateTime(2030, 3, 29, 23, 0, 0, DateTimeKind.Utc),
+            RentalEndDateUtc = new DateTime(2030, 3, 31, 22, 0, 0, DateTimeKind.Utc)
+        };
+
+        var price = (await _pricingService.GetUnitPrice(item, product, customer, _store, _currency)).unitprice;
+
+        Assert.AreEqual(expected, price);
+    }
+
+    [TestMethod]
+    public async Task GetUnitPrice_ReservationOfHalfADayMore_RoundsTheHalfUp()
+    {
+        var customer = new Customer { Id = "98767" };
+        tempWorkContext.Setup(x => x.WorkContext.CurrentCustomer).Returns(customer);
+        tempWorkContext.Setup(x => x.WorkContext.WorkingCurrency).Returns(_currency);
+        var product = new Product {
+            Id = "res1", Price = 10, Published = true, ProductTypeId = ProductType.Reservation,
+            IntervalUnitId = IntervalUnit.Day
+        };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 10 });
+        tempDiscountServiceMock
+            .Setup(x => x.GetActiveDiscountsByContext(It.IsAny<DiscountType>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount>());
+        //a range that does not run from midnight to midnight, e.g. stored before the store's time zone was used:
+        //2.5 days are charged as 3, not rounded to the even 2
+        var item = new ShoppingCartItem {
+            ProductId = product.Id, Quantity = 1,
+            RentalStartDateUtc = new DateTime(2030, 1, 10, 0, 0, 0, DateTimeKind.Utc),
+            RentalEndDateUtc = new DateTime(2030, 1, 12, 12, 0, 0, DateTimeKind.Utc)
+        };
+
+        var price = (await _pricingService.GetUnitPrice(item, product, customer, _store, _currency)).unitprice;
+
+        Assert.AreEqual(30, price);
+    }
+
+    [TestMethod]
     public async Task GetSubTotal_PricesTheItemForTheGivenCustomerStoreAndCurrency()
     {
         //Arrange - nothing is set on the ambient context: the price must come from the arguments alone

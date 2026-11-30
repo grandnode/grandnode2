@@ -1,3 +1,4 @@
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
@@ -45,10 +46,12 @@ public abstract class BaseProductReservationController(
         var reservations =
             await productReservationService.GetProductReservationsByProductId(productId, null, null, null,
                 command.Page - 1, command.PageSize);
+        //the slots are generated in the store's time, and shown in it
+        var storeTimeZone = await productReservationService.GetTimeZone(product);
         var reservationModel = reservations
             .Select(x => new ProductModel.ReservationModel {
                 ReservationId = x.Id,
-                Date = x.Date,
+                Date = x.Date.ToStoreTime(storeTimeZone),
                 OrderId = x.OrderId,
                 ProductId = x.ProductId,
                 Parameter = x.Parameter,

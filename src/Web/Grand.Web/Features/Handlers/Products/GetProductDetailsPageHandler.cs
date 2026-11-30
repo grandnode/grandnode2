@@ -1132,15 +1132,17 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
             model.IntervalUnit = product.IntervalUnitId;
             model.Interval = product.Interval;
             model.IncBothDate = product.IncBothDate;
+            var storeTimeZone = await _productReservationService.GetTimeZone(product);
 
             if (updateCartItem == null)
             {
                 //the slots held in a cart are not offered, as in the month list
                 var now = DateTime.UtcNow;
-                var firstDates = await _productReservationService.GetFirstVacantDates(product.Id, now);
+                var firstDates = await _productReservationService.GetFirstVacantDates(product.Id,
+                    product.FirstBookableSlot(now, storeTimeZone));
 
-                //the calendar opens on the first vacant slot
-                model.StartDate = firstDates.Count > 0 ? firstDates[0].Date : now;
+                //the calendar opens on the first vacant slot, in the store's time
+                model.StartDate = (firstDates.Count > 0 ? firstDates[0].Date : now).ToStoreTime(storeTimeZone);
 
                 foreach (var item in firstDates.Where(x => x.Parameter != ""))
                     model.Parameters.Add(new SelectListItem { Text = item.Parameter, Value = item.Parameter });
@@ -1149,8 +1151,9 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
             }
             else
             {
-                model.RentalStartDateUtc = updateCartItem.RentalStartDateUtc;
-                model.RentalEndDateUtc = updateCartItem.RentalEndDateUtc;
+                //in the store's time, despite the names: the quick view shows them as the dates they are written with
+                model.RentalStartDateUtc = updateCartItem.RentalStartDateUtc?.ToStoreTime(storeTimeZone);
+                model.RentalEndDateUtc = updateCartItem.RentalEndDateUtc?.ToStoreTime(storeTimeZone);
                 model.RentalReservationId = updateCartItem.ReservationId;
             }
         }

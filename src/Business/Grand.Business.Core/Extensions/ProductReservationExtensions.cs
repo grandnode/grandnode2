@@ -21,12 +21,13 @@ public static class ProductReservationExtensions
     /// </summary>
     public static IGrouping<string?, ProductReservation>? FindGroupToBook(
         this IEnumerable<ProductReservation> reservations, Product product, DateTime rentalStartDate,
-        DateTime rentalEndDate)
+        DateTime rentalEndDate, TimeZoneInfo storeTimeZone)
     {
+        var bookedDays = BookedDays(product, rentalStartDate, rentalEndDate, storeTimeZone).ToList();
         foreach (var group in reservations.GroupBy(x => x.Resource))
         {
-            var freeDays = group.Select(x => x.Date.Date).ToHashSet();
-            if (BookedDays(product, rentalStartDate, rentalEndDate).All(day => freeDays.Contains(day)))
+            var freeDays = group.Select(x => x.Date.ToStoreTime(storeTimeZone).Date).ToHashSet();
+            if (bookedDays.All(day => freeDays.Contains(day)))
                 return group;
         }
 
@@ -34,8 +35,8 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
-    ///     Gets the slot dates a query must read for a rental period: only the date part of a stored slot counts, so a
-    ///     day either side covers any time-of-day offset
+    ///     Gets the slot dates a query must read for a rental period: a day either side covers the offset of any
+    ///     store's time zone, the store dates of the slots read are compared in memory
     /// </summary>
     /// <returns>Earliest slot date (inclusive) and the date the range ends before (exclusive)</returns>
     public static (DateTime From, DateTime To) SlotRangeOfRentalPeriod(DateTime rentalStartDate,
@@ -48,22 +49,43 @@ public static class ProductReservationExtensions
     ///     Gets the reservations of a resource that fall within the rental period
     /// </summary>
     public static IEnumerable<ProductReservation> InRentalPeriod(this IEnumerable<ProductReservation> reservations,
-        Product product, DateTime rentalStartDate, DateTime rentalEndDate)
+        Product product, DateTime rentalStartDate, DateTime rentalEndDate, TimeZoneInfo storeTimeZone)
     {
-        var bookedDays = BookedDays(product, rentalStartDate, rentalEndDate).ToHashSet();
-        return reservations.Where(x => bookedDays.Contains(x.Date.Date));
+        var bookedDays = BookedDays(product, rentalStartDate, rentalEndDate, storeTimeZone).ToHashSet();
+        return reservations.Where(x => bookedDays.Contains(x.Date.ToStoreTime(storeTimeZone).Date));
     }
 
     /// <summary>
-    ///     Gets the days that a rental period covers. Reservations of day products are generated at the store's local
-    ///     midnight and read back as UTC, so the time of day of a stored reservation is an arbitrary offset, while the
-    ///     dates posted by the datepicker are always midnight - only the date part may be compared.
+    ///     Gets the earliest slot a customer may book now: a day product's from the store's today, which began at
+    ///     the store's midnight, an hour or minute product's from now
     /// </summary>
-    private static IEnumerable<DateTime> BookedDays(Product product, DateTime rentalStartDate, DateTime rentalEndDate)
+    public static DateTime FirstBookableSlot(this Product product, DateTime utcNow, TimeZoneInfo storeTimeZone)
+    {
+        return product.IntervalUnitId == IntervalUnit.Day
+            ? utcNow.ToStoreTime(storeTimeZone).Date.StoreTimeToUtc(storeTimeZone)
+            : utcNow;
+    }
+
+    /// <summary>
+    ///     Gets a reservation date as the store shows it: in the store's time zone, in the reservation date format
+    /// </summary>
+    public static string FormatReservationDate(this DateTime date, TimeZoneInfo storeTimeZone, string? format)
+    {
+        return date.ToStoreTime(storeTimeZone).ToString(format);
+    }
+
+    /// <summary>
+    ///     Gets the store dates that a rental period covers. A day slot is the store's midnight and the rental dates
+    ///     of a cart item are store midnights too, all stored as UTC: a day is the store date of an instant, which
+    ///     a clock change between two days does not shift.
+    /// </summary>
+    private static IEnumerable<DateTime> BookedDays(Product product, DateTime rentalStartDate, DateTime rentalEndDate,
+        TimeZoneInfo storeTimeZone)
     {
         var includeEndDate = product.IncBothDate && product.IntervalUnitId == IntervalUnit.Day;
-        for (var iterator = rentalStartDate.Date;
-             includeEndDate ? iterator <= rentalEndDate.Date : iterator < rentalEndDate.Date;
+        var endDate = rentalEndDate.ToStoreTime(storeTimeZone).Date;
+        for (var iterator = rentalStartDate.ToStoreTime(storeTimeZone).Date;
+             includeEndDate ? iterator <= endDate : iterator < endDate;
              iterator = iterator.AddDays(1))
             yield return iterator;
     }

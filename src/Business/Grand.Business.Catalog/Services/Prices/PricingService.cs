@@ -12,7 +12,6 @@ using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Domain.Stores;
 using Grand.Mediator;
-using System.Globalization;
 
 namespace Grand.Business.Catalog.Services.Prices;
 
@@ -158,14 +157,10 @@ public class PricingService : IPricingService
             if (product.ProductTypeId == ProductType.Reservation)
                 if (rentalStartDate.HasValue && rentalEndDate.HasValue)
                 {
-                    _ = product.IncBothDate
-                        ? double.TryParse(
-                            ((rentalEndDate - rentalStartDate).Value.TotalDays + 1).ToString(CultureInfo
-                                .InvariantCulture), out var d)
-                        : double.TryParse(
-                            (rentalEndDate - rentalStartDate).Value.TotalDays.ToString(CultureInfo.InvariantCulture),
-                            out d);
-                    price *= d;
+                    //the dates are the store's midnights: a clock change between them adds or takes an hour
+                    var days = Math.Round((rentalEndDate.Value - rentalStartDate.Value).TotalDays,
+                        MidpointRounding.AwayFromZero);
+                    price *= product.IncBothDate ? days + 1 : days;
                 }
 
             if (includeDiscounts)

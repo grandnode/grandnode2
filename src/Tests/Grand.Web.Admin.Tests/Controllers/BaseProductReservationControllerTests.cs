@@ -29,14 +29,20 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         IProductReservationService productReservationService,
         IEnumTranslationService enumTranslationService,
         IAdminDataScope<Product> scope)
-        : BaseProductReservationController(productService, translationService, productReservationService, enumTranslationService, scope);
+        : BaseProductReservationController(productService, translationService, productReservationService,
+            enumTranslationService, scope);
 
-    protected override TestProductReservationController CreateController() => new(
-        _productServiceMock.Object,
-        _translationServiceMock.Object,
-        _productReservationServiceMock.Object,
-        _enumTranslationServiceMock.Object,
-        _scopeMock.Object);
+    protected override TestProductReservationController CreateController()
+    {
+        //slots shown in UTC unless a test gives the product another zone
+        _productReservationServiceMock.Setup(s => s.GetTimeZone(It.IsAny<Product>())).ReturnsAsync(TimeZoneInfo.Utc);
+        return new TestProductReservationController(
+            _productServiceMock.Object,
+            _translationServiceMock.Object,
+            _productReservationServiceMock.Object,
+            _enumTranslationServiceMock.Object,
+            _scopeMock.Object);
+    }
 
     private static ProductReservation NewReservation(string id, string productId, string orderId = "") =>
         new() { Id = id, ProductId = productId, OrderId = orderId, Date = DateTime.UtcNow };
@@ -81,6 +87,30 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         var gridModel = json.Value as Grand.Web.Common.DataSource.DataSourceResult;
         Assert.IsNotNull(gridModel);
         Assert.AreEqual(1, gridModel.Total);
+    }
+
+    [TestMethod]
+    public async Task ListReservations_ShowsTheDateInStoreTime()
+    {
+        var product = new Product { Id = "p1" };
+        _productReservationServiceMock.Setup(s => s.GetTimeZone(product))
+            .ReturnsAsync(TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw"));
+        _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(true);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        var slot = NewReservation("r1", "p1");
+        slot.Date = new DateTime(2030, 1, 6, 23, 0, 0, DateTimeKind.Utc);
+        _productReservationServiceMock
+            .Setup(s => s.GetProductReservationsByProductId("p1", null, null, null, 0, 10))
+            .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { slot }, 0, 10));
+
+        var result = await _controller.ListReservations(
+            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 1, PageSize = 10 }, "p1");
+
+        var gridModel = (DataSourceResult)((JsonResult)result).Value!;
+        var row = ((IEnumerable<ProductModel.ReservationModel>)gridModel.Data!).Single();
+        Assert.AreEqual(new DateTime(2030, 1, 7), row.Date);
+        Assert.AreEqual(DateTimeKind.Unspecified, row.Date.Kind);
     }
 
     // A product shared with other stores opens read-only on Store: the tab loads, but the

@@ -836,7 +836,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             cId = sc.cId
         };
 
-        var reservationInfo = ReservationInfo(sc, product);
+        var reservationInfo = await ReservationInfo(sc, product);
 
         if (string.IsNullOrEmpty(reservationInfo)) return orderItem;
         if (!string.IsNullOrEmpty(orderItem.AttributeDescription))
@@ -846,15 +846,19 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         return orderItem;
     }
 
-    private static string? ReservationInfo(ShoppingCartItem sc, Product product)
+    private async Task<string?> ReservationInfo(ShoppingCartItem sc, Product product)
     {
         var reservationInfo = "";
         if (product.ProductTypeId == ProductType.Reservation)
         {
+            //as the cart shows the dates: in the store's time, in the reservation date format
+            var storeTimeZone = await _productReservationService.GetTimeZone(product);
+            var format = _shoppingCartSettings.ReservationDateFormat;
             if (sc.RentalEndDateUtc == default(DateTime) || sc.RentalEndDateUtc == null)
-                reservationInfo = sc.RentalStartDateUtc.ToString();
+                reservationInfo = sc.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, format) ?? "";
             else
-                reservationInfo = sc.RentalStartDateUtc + " - " + sc.RentalEndDateUtc;
+                reservationInfo = sc.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, format) + " - " +
+                                  sc.RentalEndDateUtc.Value.FormatReservationDate(storeTimeZone, format);
 
             if (!string.IsNullOrEmpty(sc.Parameter)) reservationInfo += "<br>" + sc.Parameter;
 

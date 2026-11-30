@@ -30,6 +30,7 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
     private readonly IProductService _productService;
     private readonly IShoppingCartService _shoppingCartService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
+    private readonly IProductReservationService _productReservationService;
     private readonly ITaxService _taxService;
     private readonly TaxSettings _taxSettings;
     private readonly IRequestTranslationService _translationService;
@@ -46,6 +47,7 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
         IProductService productService,
         IAuctionService auctionService,
         ShoppingCartSettings shoppingCartSettings,
+        IProductReservationService productReservationService,
         TaxSettings taxSettings,
         MediaSettings mediaSettings)
     {
@@ -60,6 +62,7 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
         _productService = productService;
         _auctionService = auctionService;
         _shoppingCartSettings = shoppingCartSettings;
+        _productReservationService = productReservationService;
         _taxSettings = taxSettings;
         _mediaSettings = mediaSettings;
     }
@@ -81,14 +84,15 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
         //reservation info
         if (request.Product.ProductTypeId == ProductType.Reservation)
         {
+            var storeTimeZone = await _productReservationService.GetTimeZone(request.Product);
             if (request.EndDate == default(DateTime) || request.EndDate == null)
                 model.ReservationInfo =
                     string.Format(_translationService.GetResource("ShoppingCart.Reservation.StartDate"),
-                        request.StartDate?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                        request.StartDate?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
             else
                 model.ReservationInfo = string.Format(_translationService.GetResource("ShoppingCart.Reservation.Date"),
-                    request.StartDate?.ToString(_shoppingCartSettings.ReservationDateFormat),
-                    request.EndDate?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                    request.StartDate?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat),
+                    request.EndDate?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
 
             if (!string.IsNullOrEmpty(request.Parameter))
                 model.ReservationInfo += "<br>" +
