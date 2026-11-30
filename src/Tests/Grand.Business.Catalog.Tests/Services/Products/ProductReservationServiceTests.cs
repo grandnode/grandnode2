@@ -1,10 +1,12 @@
 ﻿using Grand.Business.Catalog.Services.Products;
 using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Catalog;
+using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Infrastructure.Events;
 using Grand.Mediator;
@@ -21,6 +23,8 @@ public class ProductReservationServiceTests
     private ShoppingCartSettings _shoppingCartSettings;
     //UTC unless a test sets the store's zone: a stored day slot is then the UTC midnight of Day(d)
     private TimeZoneInfo _storeTimeZone = TimeZoneInfo.Utc;
+    private readonly Mock<ISettingService> _settingServiceMock = new();
+    private readonly Mock<IDateTimeService> _dateTimeServiceMock = new();
 
     private ProductReservationService _service;
 
@@ -30,11 +34,13 @@ public class ProductReservationServiceTests
         _mediatorMock = new Mock<IMediator>();
         _shoppingCartSettings = new ShoppingCartSettings { ReservationHoldMinutes = 10 };
 
-        var dateTimeServiceMock = new Mock<IDateTimeService>();
-        dateTimeServiceMock.Setup(x => x.CurrentTimeZone).Returns(() => _storeTimeZone);
+        //every store has the zone of _storeTimeZone unless a test sets another
+        _settingServiceMock.Setup(x => x.LoadSetting<DateTimeSettings>(It.IsAny<string?>()))
+            .ReturnsAsync(() => new DateTimeSettings { DefaultStoreTimeZoneId = _storeTimeZone.Id });
+        _dateTimeServiceMock.Setup(x => x.FindTimeZoneById(It.IsAny<string>())).Returns(() => _storeTimeZone);
 
         _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
-            _shoppingCartSettings, dateTimeServiceMock.Object);
+            _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
     }
 
     [TestMethod]
@@ -1011,5 +1017,87 @@ public class ProductReservationServiceTests
 
         Assert.IsNotNull(booked);
         CollectionAssert.AreEquivalent(new[] { slots[1].Id, slots[2].Id }, booked.Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_HoursInTheSpringGap_AreSkippedWhateverTheKindOfThePlanDates()
+    {
+        _storeTimeZone = Warsaw;
+        //a plan built in code may carry UTC dates: they are still the store's wall-clock dates
+        var sunday = new DateTime(2030, 3, 31, 0, 0, 0, DateTimeKind.Utc);
+
+        var result = await _service.GenerateCalendar(HourProduct,
+            Plan(IntervalUnit.Minute, sunday, sunday, [DayOfWeek.Sunday], 30, "01:00", "04:00"));
+
+        Assert.AreEqual(new ReservationCalendarResult(5, 0), result);
+    }
+
+    [TestMethod]
+    public async Task GenerateCalendar_HoursOnTheAutumnChange_OneSlotPerWallTime()
+    {
+        _storeTimeZone = Warsaw;
+        //clocks go back from 03:00 to 02:00 on Sunday 2030-10-27 in Warsaw: 02:00 and 02:30 happen twice
+        var sunday = new DateTime(2030, 10, 27);
+
+        var result = await _service.GenerateCalendar(HourProduct,
+            Plan(IntervalUnit.Minute, sunday, sunday, [DayOfWeek.Sunday], 30, "01:00", "04:00"));
+
+        Assert.AreEqual(new ReservationCalendarResult(7, 0), result);
+        var times = _repository.Table.OrderBy(x => x.Date).ToList().Select(x => x.Date.ToStoreTime(Warsaw).TimeOfDay);
+        CollectionAssert.AreEqual(
+            new[] { "01:00", "01:30", "02:00", "02:30", "03:00", "03:30", "04:00" }.Select(TimeSpan.Parse).ToArray(),
+            times.ToArray());
+    }
+
+    // --- time zone of a product -------------------------------------------------------------------------
+
+    private void GivenStoreZones(string globalZoneId, params (string StoreId, string ZoneId)[] storeZones)
+    {
+        _settingServiceMock.Setup(x => x.LoadSetting<DateTimeSettings>(It.IsAny<string?>()))
+            .ReturnsAsync((string? storeId) => new DateTimeSettings {
+                DefaultStoreTimeZoneId = storeZones.Where(z => z.StoreId == storeId).Select(z => z.ZoneId)
+                    .DefaultIfEmpty(globalZoneId).First()
+            });
+        _dateTimeServiceMock.Setup(x => x.FindTimeZoneById(It.IsAny<string>()))
+            .Returns((string id) => TimeZoneInfo.FindSystemTimeZoneById(id));
+    }
+
+    [TestMethod]
+    public async Task GetTimeZone_ProductOfOneStore_UsesThatStoresZone()
+    {
+        GivenStoreZones("UTC", ("s2", "Europe/Warsaw"));
+        var product = new Product { LimitedToStores = true, Stores = ["s2"] };
+
+        Assert.AreEqual(Warsaw.BaseUtcOffset, (await _service.GetTimeZone(product)).BaseUtcOffset);
+    }
+
+    [TestMethod]
+    public async Task GetTimeZone_ProductOfSeveralStores_UsesTheZoneOfAllStores()
+    {
+        //each store sees the same days of a product it shares
+        GivenStoreZones("UTC", ("s1", "Europe/Warsaw"), ("s2", "Europe/Warsaw"));
+        var product = new Product { LimitedToStores = true, Stores = ["s1", "s2"] };
+
+        Assert.AreEqual(TimeSpan.Zero, (await _service.GetTimeZone(product)).BaseUtcOffset);
+    }
+
+    [TestMethod]
+    public async Task GetTimeZone_ProductOfEveryStore_UsesTheZoneOfAllStores()
+    {
+        GivenStoreZones("Europe/Warsaw", ("s1", "UTC"));
+
+        Assert.AreEqual(Warsaw.BaseUtcOffset, (await _service.GetTimeZone(new Product())).BaseUtcOffset);
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("Gone/Zone")]
+    public async Task GetTimeZone_NoZoneOrUnknownZone_UsesTheServerZone(string zoneId)
+    {
+        //as DateTimeService.CurrentTimeZone does
+        GivenStoreZones(zoneId);
+        _dateTimeServiceMock.Setup(x => x.FindTimeZoneById("Gone/Zone")).Throws<TimeZoneNotFoundException>();
+
+        Assert.AreEqual(TimeZoneInfo.Local, await _service.GetTimeZone(new Product()));
     }
 }

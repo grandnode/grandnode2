@@ -1,10 +1,12 @@
 ﻿using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Catalog;
+using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
@@ -20,6 +22,7 @@ public class ProductReservationService : IProductReservationService
     private readonly IMediator _mediator;
     private readonly IRepository<ProductReservation> _productReservationRepository;
     private readonly IResourceLock _resourceLock;
+    private readonly ISettingService _settingService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
 
     public ProductReservationService(
@@ -27,13 +30,15 @@ public class ProductReservationService : IProductReservationService
         IMediator mediator,
         IResourceLock resourceLock,
         ShoppingCartSettings shoppingCartSettings,
-        IDateTimeService dateTimeService)
+        IDateTimeService dateTimeService,
+        ISettingService settingService)
     {
         _productReservationRepository = productReservationRepository;
         _mediator = mediator;
         _resourceLock = resourceLock;
         _shoppingCartSettings = shoppingCartSettings;
         _dateTimeService = dateTimeService;
+        _settingService = settingService;
     }
 
 
@@ -230,6 +235,27 @@ public class ProductReservationService : IProductReservationService
         return (await SlotsToBook(product, shoppingCartItem)).Count > 0;
     }
 
+    public virtual async Task<TimeZoneInfo> GetTimeZone(Product product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        //a product of one store follows that store, a shared one the zone of all stores: the slots of a product are
+        //the same days whichever store shows them
+        var storeId = product.LimitedToStores && product.Stores.Count == 1 ? product.Stores[0] : "";
+        var timeZoneId = (await _settingService.LoadSetting<DateTimeSettings>(storeId)).DefaultStoreTimeZoneId;
+        if (string.IsNullOrEmpty(timeZoneId))
+            return TimeZoneInfo.Local;
+        try
+        {
+            return _dateTimeService.FindTimeZoneById(timeZoneId);
+        }
+        catch (Exception exc) when (exc is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            //unknown on this machine: the server's zone, as DateTimeService.CurrentTimeZone falls back to
+            return TimeZoneInfo.Local;
+        }
+    }
+
     public virtual async Task ReleaseHolds(ShoppingCartItem shoppingCartItem)
     {
         ArgumentNullException.ThrowIfNull(shoppingCartItem);
@@ -295,7 +321,7 @@ public class ProductReservationService : IProductReservationService
             return new ReservationCalendarResult(0, 0, IntervalUnitChanged: true);
 
         //the plan is in the store's wall-clock time, the slots are stored as UTC
-        var storeTimeZone = _dateTimeService.CurrentTimeZone;
+        var storeTimeZone = await GetTimeZone(product);
 
         //stored as the slots generated before: FindGroupToBook groups day slots by the resource as stored, null included
         var resource = byDays ? plan.Resource : "";
@@ -366,8 +392,12 @@ public class ProductReservationService : IProductReservationService
             }
 
             for (var time = plan.StartTime; time <= plan.EndTime; time += timeStep)
-                if (!storeTimeZone.IsInvalidTime(day + time))
-                    yield return (day + time).StoreTimeToUtc(storeTimeZone);
+            {
+                //a wall-clock time, whatever kind the plan's dates were given with
+                var storeTime = DateTime.SpecifyKind(day + time, DateTimeKind.Unspecified);
+                if (!storeTimeZone.IsInvalidTime(storeTime))
+                    yield return storeTime.StoreTimeToUtc(storeTimeZone);
+            }
         }
     }
 
@@ -478,7 +508,7 @@ public class ProductReservationService : IProductReservationService
 
         //the resource the item holds first, so a renewed hold and the order keep what the customer was given
         var held = free.Where(x => x.ShoppingCartItemId == itemId).ToList();
-        var storeTimeZone = _dateTimeService.CurrentTimeZone;
+        var storeTimeZone = await GetTimeZone(product);
         var groupToBook = (held.Count > 0 ? held.FindGroupToBook(product, start, end, storeTimeZone) : null) ??
                           free.FindGroupToBook(product, start, end, storeTimeZone);
         return groupToBook?.InRentalPeriod(product, start, end, storeTimeZone).ToList() ?? [];
