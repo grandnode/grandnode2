@@ -56,6 +56,17 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
+    ///     Gets the earliest slot a customer may book now: a day product's from the store's today, which began at
+    ///     the store's midnight, an hour or minute product's from now
+    /// </summary>
+    public static DateTime FirstBookableSlot(this Product product, DateTime utcNow, TimeZoneInfo storeTimeZone)
+    {
+        return product.IntervalUnitId == IntervalUnit.Day
+            ? utcNow.ToStoreTime(storeTimeZone).Date.StoreTimeToUtc(storeTimeZone)
+            : utcNow;
+    }
+
+    /// <summary>
     ///     Gets a reservation date as the store shows it: in the store's time zone, in the reservation date format
     /// </summary>
     public static string FormatReservationDate(this DateTime date, TimeZoneInfo storeTimeZone, string? format)

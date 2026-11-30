@@ -1137,7 +1137,8 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
             {
                 //the slots held in a cart are not offered, as in the month list
                 var now = DateTime.UtcNow;
-                var firstDates = await _productReservationService.GetFirstVacantDates(product.Id, now);
+                var firstDates = await _productReservationService.GetFirstVacantDates(product.Id,
+                    product.FirstBookableSlot(now, _dateTimeService.CurrentTimeZone));
 
                 //the calendar opens on the first vacant slot, in the store's time
                 model.StartDate = (firstDates.Count > 0 ? firstDates[0].Date : now).ToStoreTime(_dateTimeService.CurrentTimeZone);

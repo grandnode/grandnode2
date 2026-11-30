@@ -253,10 +253,11 @@ public class ProductController : BasePublicController
         var storeMonth = new DateTime(year, month, 1);
         var monthStart = storeMonth.StoreTimeToUtc(storeTimeZone);
         var to = storeMonth.AddMonths(1).StoreTimeToUtc(storeTimeZone);
-        var now = DateTime.UtcNow;
-        if (to <= now)
+        //a day product may be booked for the store's today, whose slot began at the store's midnight
+        var firstBookable = product.FirstBookableSlot(DateTime.UtcNow, storeTimeZone);
+        if (to <= firstBookable)
             return Json(Array.Empty<object>());
-        var from = monthStart > now ? monthStart : now;
+        var from = monthStart > firstBookable ? monthStart : firstBookable;
 
         //a slot in another customer's cart is not offered; of the customer's own, the hour slots of the cart are
         //left out as before, and a day range stays, so an item edited in the cart can keep or extend its dates

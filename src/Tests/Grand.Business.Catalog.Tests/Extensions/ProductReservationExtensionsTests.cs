@@ -42,6 +42,24 @@ public class ProductReservationExtensionsTests
     }
 
     [TestMethod]
+    public void FirstBookableSlot_DayProduct_IsTheStoresTodayMidnight()
+    {
+        //09:00 on 2030-01-08 in Warsaw: today's day slot began at 23:00Z the day before
+        var now = new DateTime(2030, 1, 8, 8, 0, 0, DateTimeKind.Utc);
+
+        Assert.AreEqual(new DateTime(2030, 1, 7, 23, 0, 0, DateTimeKind.Utc), DayProduct.FirstBookableSlot(now, Warsaw));
+    }
+
+    [TestMethod]
+    public void FirstBookableSlot_HourProduct_IsNow()
+    {
+        var now = new DateTime(2030, 1, 8, 8, 0, 0, DateTimeKind.Utc);
+        var hourProduct = new Product { ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour };
+
+        Assert.AreEqual(now, hourProduct.FirstBookableSlot(now, Warsaw));
+    }
+
+    [TestMethod]
     public void FormatReservationDate_ShowsStoreTime()
     {
         var culture = CultureInfo.CurrentCulture;

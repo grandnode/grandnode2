@@ -1,4 +1,4 @@
-using Grand.Business.Core.Interfaces.Catalog.Products;
+﻿using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Security;
@@ -216,6 +216,22 @@ public class ProductControllerReservationDatesTests
         _reservationServiceMock.Verify(x => x.GetProductReservationsByProductId("p1", true,
             It.Is<DateTime?>(from => from >= now && from <= DateTime.UtcNow), nextMonth, 0, int.MaxValue, null, "c1"),
             Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CurrentMonth_DayProduct_QueriesFromTheStoresTodayMidnight()
+    {
+        _product.IntervalUnitId = IntervalUnit.Day;
+        var now = DateTime.UtcNow;
+        //today's slot is the store's midnight, earlier than now: a calendar from now never offers it
+        var today = now.Date;
+        if (today.AddDays(1) - now < TimeSpan.FromMinutes(1))
+            Assert.Inconclusive("The day ends while the test runs.");
+
+        await GetDates(month: now.Month, year: now.Year);
+
+        _reservationServiceMock.Verify(x => x.GetProductReservationsByProductId("p1", true,
+            It.Is<DateTime?>(from => from == today), It.IsAny<DateTime?>(), 0, int.MaxValue, null, "c1"), Times.Once);
     }
 
     [TestMethod]
