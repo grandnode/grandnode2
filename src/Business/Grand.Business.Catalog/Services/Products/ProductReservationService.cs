@@ -15,21 +15,21 @@ namespace Grand.Business.Catalog.Services.Products;
 /// </summary>
 public class ProductReservationService : IProductReservationService
 {
-    private readonly IRepository<CustomerReservationsHelper> _customerReservationsHelperRepository;
     private readonly IMediator _mediator;
     private readonly IRepository<ProductReservation> _productReservationRepository;
     private readonly IResourceLock _resourceLock;
+    private readonly ShoppingCartSettings _shoppingCartSettings;
 
     public ProductReservationService(
         IRepository<ProductReservation> productReservationRepository,
-        IRepository<CustomerReservationsHelper> customerReservationsHelperRepository,
         IMediator mediator,
-        IResourceLock resourceLock)
+        IResourceLock resourceLock,
+        ShoppingCartSettings shoppingCartSettings)
     {
         _productReservationRepository = productReservationRepository;
-        _customerReservationsHelperRepository = customerReservationsHelperRepository;
         _mediator = mediator;
         _resourceLock = resourceLock;
+        _shoppingCartSettings = shoppingCartSettings;
     }
 
 
@@ -43,10 +43,12 @@ public class ProductReservationService : IProductReservationService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <param name="parameter">Only the slots with this parameter; all when empty</param>
+    /// <param name="availableToCustomerId">Leave out the slots held now in the cart of any other customer</param>
     /// <returns>Product reservations</returns>
     public virtual async Task<IPagedList<ProductReservation>> GetProductReservationsByProductId(string productId,
         bool? showVacant, DateTime? from, DateTime? to,
-        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null)
+        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null,
+        string? availableToCustomerId = null)
     {
         var query = _productReservationRepository.Table.Where(x => x.ProductId == productId);
 
@@ -64,23 +66,29 @@ public class ProductReservationService : IProductReservationService
         if (!string.IsNullOrEmpty(parameter))
             query = query.Where(x => x.Parameter == parameter);
 
+        if (!string.IsNullOrEmpty(availableToCustomerId))
+        {
+            //the customer's own holds stay, so an item edited in the cart can keep or extend its dates
+            var now = DateTime.UtcNow;
+            query = query.Where(x =>
+                x.HeldUntilUtc == null || x.HeldUntilUtc <= now || x.HeldByCustomerId == availableToCustomerId);
+        }
+
         query = query.OrderBy(x => x.Date);
         return await _productReservationRepository.PagedAsync(query, pageIndex, pageSize);
     }
 
     /// <summary>
-    ///     Gets, for each parameter of the vacant slots of a product at or after a date, the date of its first slot
+    ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
+    ///     date of its first slot
     /// </summary>
     /// <param name="productId">Product Id</param>
     /// <param name="from">Earliest slot date (inclusive)</param>
-    /// <param name="excludedIds">Slots to leave out, e.g. the ones already in the customer's cart</param>
     /// <returns>One entry per parameter, the earliest first; empty when no vacant slot is left</returns>
-    public virtual async Task<IList<FirstVacantDate>> GetFirstVacantDates(string productId, DateTime from,
-        IList<string>? excludedIds = null)
+    public virtual async Task<IList<FirstVacantDate>> GetFirstVacantDates(string productId, DateTime from)
     {
-        var query = VacantSlots(productId).Where(x => x.Date >= from);
-        if (excludedIds is { Count: > 0 })
-            query = query.Where(x => !excludedIds.Contains(x.Id));
+        //a slot in a cart, the customer's own included, is not offered again
+        var query = NotHeld(VacantSlots(productId), DateTime.UtcNow).Where(x => x.Date >= from);
 
         //one row per parameter, grouped in the database
         var groups = await _productReservationRepository.ToListAsync(query
@@ -97,34 +105,161 @@ public class ProductReservationService : IProductReservationService
     }
 
     public virtual async Task<IList<ProductReservation>?> TryBook(Product product,
-        ShoppingCartItem shoppingCartItem, string orderId)
+        ShoppingCartItem shoppingCartItem, string orderId, string orderItemId)
     {
         ArgumentNullException.ThrowIfNull(product);
         ArgumentNullException.ThrowIfNull(shoppingCartItem);
         ArgumentException.ThrowIfNullOrEmpty(orderId);
+        ArgumentException.ThrowIfNullOrEmpty(orderItemId);
 
         IList<ProductReservation> slots;
         await using (await _resourceLock.Acquire([LockKey(product.Id)]))
         {
-            slots = await VacantSlotsToBook(product, shoppingCartItem);
+            slots = await SlotsToBook(product, shoppingCartItem);
             //a cart item with no slot to book would be paid for and get none
             if (slots.Count == 0)
                 return null;
 
             var ids = slots.Select(x => x.Id).ToList();
+            //a booked slot is no longer held: the cart item goes with the order
             await _productReservationRepository.UpdateManyAsync(x => ids.Contains(x.Id),
-                UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, orderId));
+                ClearHold().Set(x => x.OrderId, orderId).Set(x => x.OrderItemId, orderItemId));
         }
 
         foreach (var slot in slots)
         {
             slot.OrderId = orderId;
+            slot.OrderItemId = orderItemId;
+            slot.ShoppingCartItemId = null;
+            slot.HeldByCustomerId = null;
+            slot.HeldUntilUtc = null;
 
             //event
             await _mediator.EntityUpdated(slot);
         }
 
         return slots;
+    }
+
+    public virtual async Task<bool> TryHold(Product product, ShoppingCartItem shoppingCartItem, string customerId)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(shoppingCartItem);
+        ArgumentException.ThrowIfNullOrEmpty(customerId);
+
+        var minutes = _shoppingCartSettings.ReservationHoldMinutes;
+        //checked first without the lock: every view of the cart checks its items, and most find their hold still fresh
+        var current = await SlotsToBook(product, shoppingCartItem);
+        if (current.Count == 0)
+            return false;
+        //with no minutes the cart blocks no one, so there is nothing to write
+        if (minutes <= 0 || current.All(x => IsFreshHold(x, shoppingCartItem.Id, customerId, minutes)))
+            return true;
+
+        var itemId = shoppingCartItem.Id;
+        var heldUntil = DateTime.UtcNow.AddMinutes(minutes);
+        List<ProductReservation> released;
+        IList<ProductReservation> slots;
+        await using (await _resourceLock.Acquire([LockKey(product.Id)]))
+        {
+            slots = await SlotsToBook(product, shoppingCartItem);
+            if (slots.Count == 0)
+                return false;
+
+            //a cart item holds only the slots of its current choice
+            var ids = slots.Select(x => x.Id).ToList();
+            released = (await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
+                .Where(x => x.ShoppingCartItemId == itemId && !ids.Contains(x.Id)))).ToList();
+            if (released.Count > 0)
+            {
+                var releasedIds = released.Select(x => x.Id).ToList();
+                await _productReservationRepository.UpdateManyAsync(x => releasedIds.Contains(x.Id), ClearHold());
+            }
+
+            await _productReservationRepository.UpdateManyAsync(x => ids.Contains(x.Id),
+                UpdateBuilder<ProductReservation>.Create()
+                    .Set(x => x.ShoppingCartItemId, itemId)
+                    .Set(x => x.HeldByCustomerId, customerId)
+                    .Set(x => x.HeldUntilUtc, heldUntil));
+        }
+
+        foreach (var slot in released)
+            await PublishHold(slot, null, null, null);
+        foreach (var slot in slots)
+            await PublishHold(slot, itemId, customerId, heldUntil);
+
+        return true;
+    }
+
+    public virtual async Task MoveHolds(ShoppingCartItem from, ShoppingCartItem to, string customerId)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentException.ThrowIfNullOrEmpty(customerId);
+
+        var fromId = from.Id;
+        List<ProductReservation> moved;
+        //under the product lock, so no other cart takes the slots between the two items
+        await using (await _resourceLock.Acquire([LockKey(from.ProductId)]))
+        {
+            moved = (await _productReservationRepository.ToListAsync(VacantSlots(from.ProductId)
+                .Where(x => x.ShoppingCartItemId == fromId))).ToList();
+            if (moved.Count == 0)
+                return;
+
+            var ids = moved.Select(x => x.Id).ToList();
+            await _productReservationRepository.UpdateManyAsync(x => ids.Contains(x.Id),
+                UpdateBuilder<ProductReservation>.Create()
+                    .Set(x => x.ShoppingCartItemId, to.Id)
+                    .Set(x => x.HeldByCustomerId, customerId));
+        }
+
+        foreach (var slot in moved)
+            await PublishHold(slot, to.Id, customerId, slot.HeldUntilUtc);
+    }
+
+    public virtual async Task<bool> CanBook(Product product, ShoppingCartItem shoppingCartItem)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(shoppingCartItem);
+
+        return (await SlotsToBook(product, shoppingCartItem)).Count > 0;
+    }
+
+    public virtual async Task ReleaseHolds(ShoppingCartItem shoppingCartItem)
+    {
+        ArgumentNullException.ThrowIfNull(shoppingCartItem);
+
+        var itemId = shoppingCartItem.Id;
+        //a booked slot belongs to its order, not to the cart item it came from
+        var released = await _productReservationRepository.ToListAsync(VacantSlots(shoppingCartItem.ProductId)
+            .Where(x => x.ShoppingCartItemId == itemId));
+        if (released.Count == 0)
+            return;
+
+        var ids = released.Select(x => x.Id).ToList();
+        await _productReservationRepository.UpdateManyAsync(x => ids.Contains(x.Id), ClearHold());
+        foreach (var slot in released)
+            await PublishHold(slot, null, null, null);
+    }
+
+    private async Task PublishHold(ProductReservation slot, string? shoppingCartItemId, string? customerId,
+        DateTime? heldUntilUtc)
+    {
+        slot.ShoppingCartItemId = shoppingCartItemId;
+        slot.HeldByCustomerId = customerId;
+        slot.HeldUntilUtc = heldUntilUtc;
+
+        //event
+        await _mediator.EntityUpdated(slot);
+    }
+
+    //held by the item for more than half of the hold time still: renewing it on every view would only add writes
+    private static bool IsFreshHold(ProductReservation slot, string shoppingCartItemId, string customerId, int minutes)
+    {
+        return slot.ShoppingCartItemId == shoppingCartItemId && slot.HeldByCustomerId == customerId &&
+               slot.HeldUntilUtc.HasValue &&
+               slot.HeldUntilUtc.Value.ToUniversalTime() > DateTime.UtcNow.AddMinutes(minutes / 2.0);
     }
 
     /// <summary>
@@ -279,34 +414,6 @@ public class ProductReservationService : IProductReservationService
         return _productReservationRepository.GetByIdAsync(id);
     }
 
-    /// <summary>
-    ///     Adds customer reservations helper
-    /// </summary>
-    /// <param name="crh"></param>
-    public virtual async Task InsertCustomerReservationsHelper(CustomerReservationsHelper crh)
-    {
-        ArgumentNullException.ThrowIfNull(crh);
-
-        await _customerReservationsHelperRepository.InsertAsync(crh);
-
-        //event
-        await _mediator.EntityInserted(crh);
-    }
-
-    /// <summary>
-    ///     Deletes customer reservations helper
-    /// </summary>
-    /// <param name="crh"></param>
-    public virtual async Task DeleteCustomerReservationsHelper(CustomerReservationsHelper crh)
-    {
-        ArgumentNullException.ThrowIfNull(crh);
-
-        await _customerReservationsHelperRepository.DeleteAsync(crh);
-
-        //event
-        await _mediator.EntityDeleted(crh);
-    }
-
 
     /// <summary>
     ///     Cancel reservations by orderId
@@ -323,59 +430,27 @@ public class ProductReservationService : IProductReservationService
             return;
 
         await _productReservationRepository.UpdateManyAsync(x => x.OrderId == orderId,
-            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, ""));
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
 
         foreach (var slot in slots)
         {
             slot.OrderId = "";
+            slot.OrderItemId = null;
 
             //event
             await _mediator.EntityUpdated(slot);
         }
     }
 
-    /// <summary>
-    ///     Gets customer reservations helper by id
-    /// </summary>
-    /// <param name="id"></param>
-    /// <returns>CustomerReservationsHelper</returns>
-    public virtual Task<CustomerReservationsHelper?> GetCustomerReservationsHelperById(string id)
+    //the slots a cart item books, of those free for it: vacant and held by no other cart item now
+    private async Task<IList<ProductReservation>> SlotsToBook(Product product, ShoppingCartItem shoppingCartItem)
     {
-        return _customerReservationsHelperRepository.GetByIdAsync(id);
-    }
-
-    /// <summary>
-    ///     Gets customer reservations helpers
-    /// </summary>
-    /// <returns>
-    ///     List<CustomerReservationsHelper />
-    /// </returns>
-    public virtual async Task<IList<CustomerReservationsHelper>> GetCustomerReservationsHelpers(string customerId)
-    {
-        return await _customerReservationsHelperRepository.ToListAsync(
-            _customerReservationsHelperRepository.Table.Where(x => x.CustomerId == customerId));
-    }
-
-    /// <summary>
-    ///     Gets customer reservations helper by Shopping Cart Item id
-    /// </summary>
-    /// <param name="sciId">sci ident</param>
-    /// <returns>
-    ///     IList<CustomerReservationsHelper />
-    /// </returns>
-    public virtual async Task<IList<CustomerReservationsHelper>> GetCustomerReservationsHelperBySciId(string sciId)
-    {
-        return await _customerReservationsHelperRepository.ToListAsync(
-            _customerReservationsHelperRepository.Table.Where(x => x.ShoppingCartItemId == sciId));
-    }
-
-    private async Task<IList<ProductReservation>> VacantSlotsToBook(Product product,
-        ShoppingCartItem shoppingCartItem)
-    {
+        var now = DateTime.UtcNow;
         if (!string.IsNullOrEmpty(shoppingCartItem.ReservationId))
         {
             var slot = await _productReservationRepository.GetByIdAsync(shoppingCartItem.ReservationId);
-            return slot != null && slot.ProductId == product.Id && string.IsNullOrEmpty(slot.OrderId)
+            return slot != null && slot.ProductId == product.Id && string.IsNullOrEmpty(slot.OrderId) &&
+                   IsFreeFor(slot, shoppingCartItem.Id, now)
                 ? [slot]
                 : [];
         }
@@ -385,24 +460,38 @@ public class ProductReservationService : IProductReservationService
         var start = shoppingCartItem.RentalStartDateUtc.Value;
         var end = shoppingCartItem.RentalEndDateUtc.Value;
 
-        //the slots held for the cart item when it was added, so the order gets the resource the customer was shown
-        var held = (await GetCustomerReservationsHelperBySciId(shoppingCartItem.Id))
-            .Select(x => x.ReservationId).ToList();
-        if (held.Count > 0)
-        {
-            var heldSlots = await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
-                .Where(x => held.Contains(x.Id)));
-            var heldGroup = heldSlots.FindGroupToBook(product, start, end);
-            if (heldGroup != null)
-                return heldGroup.InRentalPeriod(product, start, end).ToList();
-        }
-
         var (from, to) = ProductReservationExtensions.SlotRangeOfRentalPeriod(start, end);
-        var vacant = await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
+        var itemId = shoppingCartItem.Id;
+        var free = await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
+            .Where(x => x.HeldUntilUtc == null || x.HeldUntilUtc <= now || x.ShoppingCartItemId == itemId)
             .Where(x => x.Date >= from && x.Date < to)
             .OrderBy(x => x.Date));
-        var groupToBook = vacant.FindGroupToBook(product, start, end);
+
+        //the resource the item holds first, so a renewed hold and the order keep what the customer was given
+        var held = free.Where(x => x.ShoppingCartItemId == itemId).ToList();
+        var groupToBook = (held.Count > 0 ? held.FindGroupToBook(product, start, end) : null) ??
+                          free.FindGroupToBook(product, start, end);
         return groupToBook?.InRentalPeriod(product, start, end).ToList() ?? [];
+    }
+
+    //a stored date is read back in UTC (MongoDB) or local time (LiteDB)
+    private static bool IsFreeFor(ProductReservation slot, string shoppingCartItemId, DateTime now)
+    {
+        return slot.HeldUntilUtc == null || slot.HeldUntilUtc.Value.ToUniversalTime() <= now ||
+               slot.ShoppingCartItemId == shoppingCartItemId;
+    }
+
+    private static IQueryable<ProductReservation> NotHeld(IQueryable<ProductReservation> query, DateTime now)
+    {
+        return query.Where(x => x.HeldUntilUtc == null || x.HeldUntilUtc <= now);
+    }
+
+    private static UpdateBuilder<ProductReservation> ClearHold()
+    {
+        return UpdateBuilder<ProductReservation>.Create()
+            .Set(x => x.ShoppingCartItemId, null)
+            .Set(x => x.HeldByCustomerId, null)
+            .Set(x => x.HeldUntilUtc, null);
     }
 
     private IQueryable<ProductReservation> VacantSlots(string productId)

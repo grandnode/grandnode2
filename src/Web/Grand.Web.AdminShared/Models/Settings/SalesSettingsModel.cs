@@ -135,6 +135,9 @@ public class SalesSettingsModel : BaseModel
         [GrandResourceDisplayName("Admin.Settings.ShoppingCart.MaximumWishlistItems")]
         public int MaximumWishlistItems { get; set; }
 
+        [GrandResourceDisplayName("Admin.Settings.ShoppingCart.ReservationHoldMinutes")]
+        public int ReservationHoldMinutes { get; set; }
+
         [GrandResourceDisplayName("Admin.Settings.ShoppingCart.AllowOutOfStockItemsToBeAddedToWishlist")]
         public bool AllowOutOfStockItemsToBeAddedToWishlist { get; set; }
 

@@ -16,18 +16,18 @@ public class ProductReservationServiceTests
 {
     private Mock<IMediator> _mediatorMock;
     private IRepository<ProductReservation> _repository;
-    private IRepository<CustomerReservationsHelper> _repositoryCustomerReservationsHelper;
+    private ShoppingCartSettings _shoppingCartSettings;
 
     private ProductReservationService _service;
 
     public ProductReservationServiceTests()
     {
         _repository = new MongoDBRepositoryTest<ProductReservation>();
-        _repositoryCustomerReservationsHelper = new MongoDBRepositoryTest<CustomerReservationsHelper>();
         _mediatorMock = new Mock<IMediator>();
+        _shoppingCartSettings = new ShoppingCartSettings { ReservationHoldMinutes = 10 };
 
-        _service = new ProductReservationService(_repository, _repositoryCustomerReservationsHelper,
-            _mediatorMock.Object, new MongoResourceLockTest());
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
+            _shoppingCartSettings);
     }
 
     [TestMethod]
@@ -105,16 +105,48 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
-    public async Task GetFirstVacantDates_SkipsExcludedSlots()
+    public async Task GetFirstVacantDates_SkipsSlotsHeldInACart()
     {
         var from = new DateTime(2030, 3, 10, 0, 0, 0, DateTimeKind.Utc);
-        await _repository.InsertAsync(new ProductReservation { Id = "inCart", ProductId = "1", Date = from, Parameter = "Room A" });
-        await _repository.InsertAsync(new ProductReservation { Id = "next", ProductId = "1", Date = from.AddDays(1), Parameter = "Room A" });
-        await _repository.InsertAsync(new ProductReservation { Id = "onlyB", ProductId = "1", Date = from, Parameter = "Room B" });
+        await _repository.InsertAsync(new ProductReservation
+            { ProductId = "1", Date = from, Parameter = "Room A", HeldUntilUtc = DateTime.UtcNow.AddMinutes(5) });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = from.AddDays(1), Parameter = "Room A" });
+        await _repository.InsertAsync(new ProductReservation
+            { ProductId = "1", Date = from, Parameter = "Room B", HeldUntilUtc = DateTime.UtcNow.AddMinutes(5) });
+        //a hold that ran out leaves the slot free again
+        await _repository.InsertAsync(new ProductReservation
+            { ProductId = "1", Date = from.AddDays(2), Parameter = "Room C", HeldUntilUtc = DateTime.UtcNow.AddMinutes(-1) });
 
-        var result = await _service.GetFirstVacantDates("1", from, ["inCart", "onlyB"]);
+        var result = await _service.GetFirstVacantDates("1", from);
 
-        CollectionAssert.AreEqual(new[] { new FirstVacantDate("Room A", from.AddDays(1)) }, result.ToArray());
+        CollectionAssert.AreEqual(new[] {
+            new FirstVacantDate("Room A", from.AddDays(1)), new FirstVacantDate("Room C", from.AddDays(2))
+        }, result.ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetProductReservationsByProductId_AvailableToCustomer_LeavesOutOtherCustomersHolds()
+    {
+        await _repository.InsertAsync(new ProductReservation {
+            Id = "heldByOther", ProductId = "1", OrderId = "", HeldByCustomerId = "c2",
+            HeldUntilUtc = DateTime.UtcNow.AddMinutes(5)
+        });
+        await _repository.InsertAsync(new ProductReservation {
+            Id = "heldByMe", ProductId = "1", OrderId = "", HeldByCustomerId = "c1",
+            HeldUntilUtc = DateTime.UtcNow.AddMinutes(5)
+        });
+        await _repository.InsertAsync(new ProductReservation {
+            Id = "expired", ProductId = "1", OrderId = "", HeldByCustomerId = "c2",
+            HeldUntilUtc = DateTime.UtcNow.AddMinutes(-1)
+        });
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", OrderId = "" });
+
+        var all = await _service.GetProductReservationsByProductId("1", true, null, null);
+        var forMe = await _service.GetProductReservationsByProductId("1", true, null, null,
+            availableToCustomerId: "c1");
+
+        Assert.HasCount(4, all);
+        CollectionAssert.AreEquivalent(new[] { "heldByMe", "expired", "free" }, forMe.Select(x => x.Id).ToList());
     }
 
     [TestMethod]
@@ -179,29 +211,6 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
-    public async Task InsertCustomerReservationsHelperTest()
-    {
-        //Arrange
-        var p = new CustomerReservationsHelper();
-        //Act
-        await _service.InsertCustomerReservationsHelper(p);
-        //Assert
-        Assert.AreEqual(1, _repositoryCustomerReservationsHelper.Table.Count());
-    }
-
-    [TestMethod]
-    public async Task DeleteCustomerReservationsHelperTest()
-    {
-        //Arrange
-        var p = new CustomerReservationsHelper();
-        await _repositoryCustomerReservationsHelper.InsertAsync(p);
-        //Act
-        await _service.DeleteCustomerReservationsHelper(p);
-        //Assert
-        Assert.AreEqual(0, _repository.Table.Count());
-    }
-
-    [TestMethod]
     public async Task CancelReservationsByOrderIdTest()
     {
         //Arrange
@@ -211,49 +220,6 @@ public class ProductReservationServiceTests
         await _service.CancelReservationsByOrderId("1");
         //Assert
         Assert.AreEqual(0, _repository.Table.Where(x => x.OrderId == "1").Count());
-    }
-
-    [TestMethod]
-    public async Task GetCustomerReservationsHelperByIdTest()
-    {
-        //Arrange
-        var p = new CustomerReservationsHelper { CustomerId = "1" };
-        await _repositoryCustomerReservationsHelper.InsertAsync(p);
-        //Act
-        var result = await _service.GetCustomerReservationsHelperById(p.Id);
-        //Assert
-        Assert.IsNotNull(result);
-        Assert.AreEqual("1", result.CustomerId);
-    }
-
-    [TestMethod]
-    public async Task GetCustomerReservationsHelpersTest()
-    {
-        //Arrange
-        await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper { CustomerId = "1" });
-        await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper { CustomerId = "1" });
-        await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper { CustomerId = "2" });
-        //Act
-        var result = await _service.GetCustomerReservationsHelpers("1");
-        //Assert
-        Assert.IsNotNull(result);
-        Assert.HasCount(2, result);
-    }
-
-    [TestMethod]
-    public async Task GetCustomerReservationsHelperBySciIdTest()
-    {
-        //Arrange
-        await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper
-            { ShoppingCartItemId = "1" });
-        await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper
-            { ShoppingCartItemId = "1" });
-        await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper { CustomerId = "2" });
-        //Act
-        var result = await _service.GetCustomerReservationsHelperBySciId("1");
-        //Assert
-        Assert.IsNotNull(result);
-        Assert.HasCount(2, result);
     }
 
     private static readonly Product HourProduct = new() {
@@ -292,7 +258,7 @@ public class ProductReservationServiceTests
     {
         var slot = await InsertSlot(Day(10).AddHours(9));
 
-        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1");
+        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1", "oi1");
 
         Assert.IsNotNull(booked);
         Assert.AreEqual(slot.Id, booked.Single().Id);
@@ -304,7 +270,7 @@ public class ProductReservationServiceTests
     {
         var slot = await InsertSlot(Day(10).AddHours(9), orderId: "other");
 
-        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1");
+        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1", "oi1");
 
         Assert.IsNull(booked);
         Assert.AreEqual("other", (await _repository.GetByIdAsync(slot.Id))!.OrderId);
@@ -315,7 +281,7 @@ public class ProductReservationServiceTests
     {
         var slot = await InsertSlot(Day(10).AddHours(9), productId: "p2");
 
-        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1");
+        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1", "oi1");
 
         Assert.IsNull(booked);
         Assert.AreEqual("", (await _repository.GetByIdAsync(slot.Id))!.OrderId);
@@ -327,8 +293,8 @@ public class ProductReservationServiceTests
         var slot = await InsertSlot(Day(10).AddHours(9));
         var item = new ShoppingCartItem { ReservationId = slot.Id };
 
-        await _service.TryBook(HourProduct, item, "o1");
-        var second = await _service.TryBook(HourProduct, item, "o1");
+        await _service.TryBook(HourProduct, item, "o1", "oi1");
+        var second = await _service.TryBook(HourProduct, item, "o1", "oi1");
 
         Assert.IsNull(second);
     }
@@ -341,7 +307,7 @@ public class ProductReservationServiceTests
         var a12 = await InsertSlot(Day(12), "A");
         var b10 = await InsertSlot(Day(10), "B");
 
-        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1");
+        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1", "oi1");
 
         Assert.IsNotNull(booked);
         CollectionAssert.AreEquivalent(new[] { a10.Id, a11.Id }, booked.Select(x => x.Id).ToList());
@@ -358,7 +324,7 @@ public class ProductReservationServiceTests
         var b10 = await InsertSlot(Day(10), "B");
         var b11 = await InsertSlot(Day(11), "B");
 
-        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1");
+        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1", "oi1");
 
         Assert.IsNotNull(booked);
         CollectionAssert.AreEquivalent(new[] { b10.Id, b11.Id }, booked.Select(x => x.Id).ToList());
@@ -370,9 +336,9 @@ public class ProductReservationServiceTests
         await InsertSlot(Day(10), "A");
         await InsertSlot(Day(10), "B");
 
-        var first = await _service.TryBook(DayProduct, DayRange(10, 11), "o1");
-        var second = await _service.TryBook(DayProduct, DayRange(10, 11), "o1");
-        var third = await _service.TryBook(DayProduct, DayRange(10, 11), "o1");
+        var first = await _service.TryBook(DayProduct, DayRange(10, 11), "o1", "oi1");
+        var second = await _service.TryBook(DayProduct, DayRange(10, 11), "o1", "oi1");
+        var third = await _service.TryBook(DayProduct, DayRange(10, 11), "o1", "oi1");
 
         Assert.AreNotEqual(first!.Single().Resource, second!.Single().Resource);
         Assert.IsNull(third);
@@ -384,7 +350,7 @@ public class ProductReservationServiceTests
         await InsertSlot(Day(10), "A");
         await InsertSlot(Day(11), "A", "other");
 
-        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1");
+        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1", "oi1");
 
         Assert.IsNull(booked);
         Assert.AreEqual(0, _repository.Table.Count(x => x.OrderId == "o1"));
@@ -392,9 +358,18 @@ public class ProductReservationServiceTests
 
     private async Task Hold(ShoppingCartItem item, params ProductReservation[] slots)
     {
+        await Hold(item, DateTime.UtcNow.AddMinutes(5), slots);
+    }
+
+    private async Task Hold(ShoppingCartItem item, DateTime heldUntilUtc, params ProductReservation[] slots)
+    {
         foreach (var slot in slots)
-            await _repositoryCustomerReservationsHelper.InsertAsync(new CustomerReservationsHelper
-                { CustomerId = "c1", ShoppingCartItemId = item.Id, ReservationId = slot.Id });
+        {
+            slot.ShoppingCartItemId = item.Id;
+            slot.HeldByCustomerId = "c1";
+            slot.HeldUntilUtc = heldUntilUtc;
+            await _repository.UpdateAsync(slot);
+        }
     }
 
     [TestMethod]
@@ -408,7 +383,7 @@ public class ProductReservationServiceTests
         item.Id = "sci1";
         await Hold(item, b10, b11);
 
-        var booked = await _service.TryBook(DayProduct, item, "o1");
+        var booked = await _service.TryBook(DayProduct, item, "o1", "oi1");
 
         Assert.IsNotNull(booked);
         CollectionAssert.AreEquivalent(new[] { b10.Id, b11.Id }, booked.Select(x => x.Id).ToList());
@@ -425,7 +400,7 @@ public class ProductReservationServiceTests
         item.Id = "sci1";
         await Hold(item, b10, b11);
 
-        var booked = await _service.TryBook(DayProduct, item, "o1");
+        var booked = await _service.TryBook(DayProduct, item, "o1", "oi1");
 
         Assert.IsNotNull(booked);
         CollectionAssert.AreEquivalent(new[] { a10.Id, a11.Id }, booked.Select(x => x.Id).ToList());
@@ -441,7 +416,7 @@ public class ProductReservationServiceTests
         var a10 = await InsertSlot(Day(10), "A");
         var a11 = await InsertSlot(Day(11), "A");
 
-        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1");
+        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1", "oi1");
 
         Assert.IsNotNull(booked);
         CollectionAssert.AreEquivalent(new[] { a10.Id, a11.Id }, booked.Select(x => x.Id).ToList());
@@ -453,7 +428,7 @@ public class ProductReservationServiceTests
         await InsertSlot(Day(10), "A");
         await InsertSlot(Day(11), "A");
 
-        await _service.TryBook(DayProduct, DayRange(10, 12), "o1");
+        await _service.TryBook(DayProduct, DayRange(10, 12), "o1", "oi1");
 
         _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.OrderId == "o1"),
             It.IsAny<CancellationToken>()), Times.Exactly(2));
@@ -479,9 +454,311 @@ public class ProductReservationServiceTests
     {
         await InsertSlot(Day(10), "A");
 
-        Assert.IsNull(await _service.TryBook(HourProduct, new ShoppingCartItem(), "o1"));
+        Assert.IsNull(await _service.TryBook(HourProduct, new ShoppingCartItem(), "o1", "oi1"));
         //an empty period covers no day
-        Assert.IsNull(await _service.TryBook(DayProduct, DayRange(10, 10), "o1"));
+        Assert.IsNull(await _service.TryBook(DayProduct, DayRange(10, 10), "o1", "oi1"));
+    }
+
+    [TestMethod]
+    public async Task TryBook_SlotHeldByAnotherItem_ReturnsNull()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        await Hold(new ShoppingCartItem { Id = "other" }, slot);
+
+        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1", "oi1");
+
+        Assert.IsNull(booked);
+        Assert.AreEqual("", (await _repository.GetByIdAsync(slot.Id))!.OrderId);
+    }
+
+    [TestMethod]
+    public async Task TryBook_ItsOwnHold_BooksItForTheOrderItemAndEndsTheHold()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        var item = new ShoppingCartItem { Id = "sci1", ReservationId = slot.Id };
+        await Hold(item, slot);
+
+        var booked = await _service.TryBook(HourProduct, item, "o1", "oi1");
+
+        Assert.IsNotNull(booked);
+        var stored = (await _repository.GetByIdAsync(slot.Id))!;
+        Assert.AreEqual("o1", stored.OrderId);
+        Assert.AreEqual("oi1", stored.OrderItemId);
+        Assert.IsNull(stored.ShoppingCartItemId);
+        Assert.IsNull(stored.HeldByCustomerId);
+        Assert.IsNull(stored.HeldUntilUtc);
+    }
+
+    [TestMethod]
+    public async Task TryBook_ExpiredHoldOfAnotherItem_BooksIt()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        await Hold(new ShoppingCartItem { Id = "other" }, DateTime.UtcNow.AddMinutes(-1), slot);
+
+        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1", "oi1");
+
+        Assert.IsNotNull(booked);
+    }
+
+    [TestMethod]
+    public async Task CancelReservationsByOrderId_ClearsTheOrderItem()
+    {
+        var slot = await InsertSlot(Day(10), "A", "o1");
+        slot.OrderItemId = "oi1";
+        await _repository.UpdateAsync(slot);
+
+        await _service.CancelReservationsByOrderId("o1");
+
+        Assert.IsNull((await _repository.GetByIdAsync(slot.Id))!.OrderItemId);
+    }
+
+    // --- TryHold / ReleaseHolds -----------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task TryHold_HourSlot_HoldsItForTheItemAndCustomer()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        var item = new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id };
+
+        var held = await _service.TryHold(HourProduct, item, "c1");
+
+        Assert.IsTrue(held);
+        var stored = (await _repository.GetByIdAsync(slot.Id))!;
+        Assert.AreEqual("sci1", stored.ShoppingCartItemId);
+        Assert.AreEqual("c1", stored.HeldByCustomerId);
+        var until = stored.HeldUntilUtc!.Value.ToUniversalTime();
+        Assert.IsTrue(until > DateTime.UtcNow.AddMinutes(9) && until <= DateTime.UtcNow.AddMinutes(10));
+    }
+
+    [TestMethod]
+    public async Task TryHold_SlotHeldByAnotherItem_RefusesAndKeepsThatHold()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        await Hold(new ShoppingCartItem { Id = "other" }, slot);
+
+        var held = await _service.TryHold(HourProduct,
+            new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id }, "c2");
+
+        Assert.IsFalse(held);
+        Assert.AreEqual("other", (await _repository.GetByIdAsync(slot.Id))!.ShoppingCartItemId);
+    }
+
+    [TestMethod]
+    public async Task TryHold_SlotBooked_Refuses()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9), orderId: "o1");
+
+        Assert.IsFalse(await _service.TryHold(HourProduct,
+            new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id }, "c1"));
+    }
+
+    [TestMethod]
+    public async Task TryHold_ExpiredHoldOfAnotherItem_TakesIt()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        await Hold(new ShoppingCartItem { Id = "other" }, DateTime.UtcNow.AddMinutes(-1), slot);
+
+        var held = await _service.TryHold(HourProduct,
+            new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id }, "c2");
+
+        Assert.IsTrue(held);
+        var stored = (await _repository.GetByIdAsync(slot.Id))!;
+        Assert.AreEqual("sci1", stored.ShoppingCartItemId);
+        Assert.AreEqual("c2", stored.HeldByCustomerId);
+    }
+
+    [TestMethod]
+    public async Task TryHold_ItsOwnExpiredHold_Renews()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        var item = new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id };
+        await Hold(item, DateTime.UtcNow.AddMinutes(-30), slot);
+
+        Assert.IsTrue(await _service.TryHold(HourProduct, item, "c1"));
+        Assert.IsTrue((await _repository.GetByIdAsync(slot.Id))!.HeldUntilUtc!.Value.ToUniversalTime() > DateTime.UtcNow);
+    }
+
+    [TestMethod]
+    public async Task TryHold_NoHoldMinutes_LeavesTheSlotFreeForOthers()
+    {
+        _shoppingCartSettings.ReservationHoldMinutes = 0;
+        var slot = await InsertSlot(Day(10).AddHours(9));
+
+        Assert.IsTrue(await _service.TryHold(HourProduct,
+            new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id }, "c1"));
+        Assert.IsTrue(await _service.TryHold(HourProduct,
+            new ShoppingCartItem { Id = "sci2", ProductId = "p1", ReservationId = slot.Id }, "c2"));
+        //nothing is held, so nothing is written
+        Assert.IsNull((await _repository.GetByIdAsync(slot.Id))!.ShoppingCartItemId);
+    }
+
+    [TestMethod]
+    public async Task TryHold_NoHoldMinutes_StillRefusesATakenSlot()
+    {
+        _shoppingCartSettings.ReservationHoldMinutes = 0;
+        var slot = await InsertSlot(Day(10).AddHours(9), orderId: "o1");
+
+        Assert.IsFalse(await _service.TryHold(HourProduct,
+            new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id }, "c1"));
+    }
+
+    [TestMethod]
+    public async Task TryHold_FreshOwnHold_WritesNothing()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        var item = new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id };
+        var heldUntil = DateTime.UtcNow.AddMinutes(9);
+        await Hold(item, heldUntil, slot);
+
+        Assert.IsTrue(await _service.TryHold(HourProduct, item, "c1"));
+
+        //more than half of the 10 minutes left: kept as it is, no write and no event
+        var stored = (await _repository.GetByIdAsync(slot.Id))!.HeldUntilUtc!.Value.ToUniversalTime();
+        Assert.IsTrue(Math.Abs((stored - heldUntil).TotalSeconds) < 1);
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<EntityUpdated<ProductReservation>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task TryHold_PublishesAnEventPerHeldAndReleasedSlot()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+        await InsertSlot(Day(12), "A");
+        var item = DayRange(10, 12);
+        await Hold(item, a10, a11);
+
+        item.RentalStartDateUtc = Day(11);
+        item.RentalEndDateUtc = Day(13);
+        await _service.TryHold(DayProduct, item, "c1");
+
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e =>
+            e.Entity.Id == a10.Id && e.Entity.ShoppingCartItemId == null), It.IsAny<CancellationToken>()), Times.Once);
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e =>
+            e.Entity.ShoppingCartItemId == item.Id), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task MoveHolds_MovesTheItemsHoldsToTheNewItemAndCustomer()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var takenSince = await InsertSlot(Day(11), "A");
+        var guestItem = DayRange(10, 12);
+        var heldUntil = DateTime.UtcNow.AddMinutes(5);
+        await Hold(guestItem, heldUntil, a10);
+        //another cart took the second slot after the guest's hold ran out
+        await Hold(new ShoppingCartItem { Id = "other" }, takenSince);
+        var accountItem = DayRange(10, 12);
+
+        await _service.MoveHolds(guestItem, accountItem, "c9");
+
+        var moved = (await _repository.GetByIdAsync(a10.Id))!;
+        Assert.AreEqual(accountItem.Id, moved.ShoppingCartItemId);
+        Assert.AreEqual("c9", moved.HeldByCustomerId);
+        Assert.IsTrue(Math.Abs((moved.HeldUntilUtc!.Value.ToUniversalTime() - heldUntil).TotalSeconds) < 1);
+        Assert.AreEqual("other", (await _repository.GetByIdAsync(takenSince.Id))!.ShoppingCartItemId);
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e =>
+            e.Entity.Id == a10.Id && e.Entity.HeldByCustomerId == "c9"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task TryHold_DayRangeOfASecondItem_HoldsAnotherResource()
+    {
+        await InsertSlot(Day(10), "A");
+        await InsertSlot(Day(11), "A");
+        await InsertSlot(Day(10), "B");
+        await InsertSlot(Day(11), "B");
+        var first = DayRange(10, 12);
+        var second = DayRange(10, 12);
+
+        Assert.IsTrue(await _service.TryHold(DayProduct, first, "c1"));
+        Assert.IsTrue(await _service.TryHold(DayProduct, second, "c1"));
+        Assert.IsFalse(await _service.TryHold(DayProduct, DayRange(10, 12), "c1"));
+
+        var resources = _repository.Table.Where(x => x.ShoppingCartItemId == second.Id).Select(x => x.Resource)
+            .Distinct().ToList();
+        Assert.AreEqual("B", resources.Single());
+    }
+
+    [TestMethod]
+    public async Task TryHold_ItsHeldResource_KeepsIt()
+    {
+        await InsertSlot(Day(10), "A");
+        await InsertSlot(Day(11), "A");
+        var b10 = await InsertSlot(Day(10), "B");
+        var b11 = await InsertSlot(Day(11), "B");
+        var item = DayRange(10, 12);
+        await Hold(item, b10, b11);
+
+        Assert.IsTrue(await _service.TryHold(DayProduct, item, "c1"));
+
+        CollectionAssert.AreEquivalent(new[] { b10.Id, b11.Id },
+            _repository.Table.Where(x => x.ShoppingCartItemId == item.Id).Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
+    public async Task TryHold_NewRange_ReleasesTheSlotsOutsideIt()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+        var a12 = await InsertSlot(Day(12), "A");
+        var item = DayRange(10, 12);
+        await Hold(item, a10, a11);
+
+        item.RentalStartDateUtc = Day(11);
+        item.RentalEndDateUtc = Day(13);
+        Assert.IsTrue(await _service.TryHold(DayProduct, item, "c1"));
+
+        CollectionAssert.AreEquivalent(new[] { a11.Id, a12.Id },
+            _repository.Table.Where(x => x.ShoppingCartItemId == item.Id).Select(x => x.Id).ToList());
+        var released = (await _repository.GetByIdAsync(a10.Id))!;
+        Assert.IsNull(released.HeldByCustomerId);
+        Assert.IsNull(released.HeldUntilUtc);
+    }
+
+    [TestMethod]
+    public async Task TryHold_NothingFree_KeepsTheOldHolds()
+    {
+        var a10 = await InsertSlot(Day(10).AddHours(9));
+        var taken = await InsertSlot(Day(10).AddHours(10), orderId: "o1");
+        var item = new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = a10.Id };
+        await Hold(item, a10);
+
+        item.ReservationId = taken.Id;
+        Assert.IsFalse(await _service.TryHold(HourProduct, item, "c1"));
+
+        Assert.AreEqual("sci1", (await _repository.GetByIdAsync(a10.Id))!.ShoppingCartItemId);
+    }
+
+    [TestMethod]
+    public async Task CanBook_ChecksWithoutHolding()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        var heldByOther = await InsertSlot(Day(10).AddHours(10));
+        await Hold(new ShoppingCartItem { Id = "other" }, heldByOther);
+
+        Assert.IsTrue(await _service.CanBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }));
+        Assert.IsFalse(await _service.CanBook(HourProduct, new ShoppingCartItem { ReservationId = heldByOther.Id }));
+        Assert.IsNull((await _repository.GetByIdAsync(slot.Id))!.HeldUntilUtc);
+    }
+
+    [TestMethod]
+    public async Task ReleaseHolds_ClearsOnlyTheVacantSlotsOfTheItem()
+    {
+        var mine = await InsertSlot(Day(10), "A");
+        var booked = await InsertSlot(Day(11), "A", "o1");
+        var others = await InsertSlot(Day(10), "B");
+        var item = DayRange(10, 12);
+        await Hold(item, mine, booked);
+        await Hold(new ShoppingCartItem { Id = "other" }, others);
+
+        await _service.ReleaseHolds(item);
+
+        Assert.IsNull((await _repository.GetByIdAsync(mine.Id))!.ShoppingCartItemId);
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.Id == mine.Id),
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.AreEqual(item.Id, (await _repository.GetByIdAsync(booked.Id))!.ShoppingCartItemId);
+        Assert.AreEqual("other", (await _repository.GetByIdAsync(others.Id))!.ShoppingCartItemId);
     }
 
     // --- GenerateCalendar ------------------------------------------------------------------------------

@@ -74,7 +74,6 @@ public class ProductControllerPreviewTests
             contextAccessorMock.Object,
             new Mock<IRequestTranslationService>().Object,
             _recentlyViewedMock.Object,
-            new Mock<IShoppingCartService>().Object,
             _aclServiceMock.Object,
             _permissionServiceMock.Object,
             _mediatorMock.Object,

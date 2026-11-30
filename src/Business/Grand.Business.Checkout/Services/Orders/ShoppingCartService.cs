@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.ShoppingCart;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Common.Localization;
@@ -28,7 +29,8 @@ public class ShoppingCartService : IShoppingCartService
         IMediator mediator,
         IShoppingCartValidator shoppingCartValidator,
         ITranslationService translationService,
-        ShoppingCartSettings shoppingCartSettings)
+        ShoppingCartSettings shoppingCartSettings,
+        IProductReservationService productReservationService)
     {
         _productService = productService;
         _customerService = customerService;
@@ -36,6 +38,7 @@ public class ShoppingCartService : IShoppingCartService
         _shoppingCartValidator = shoppingCartValidator;
         _translationService = translationService;
         _shoppingCartSettings = shoppingCartSettings;
+        _productReservationService = productReservationService;
     }
 
     #endregion
@@ -48,6 +51,7 @@ public class ShoppingCartService : IShoppingCartService
     private readonly IShoppingCartValidator _shoppingCartValidator;
     private readonly ITranslationService _translationService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
+    private readonly IProductReservationService _productReservationService;
 
     #endregion
 
@@ -247,38 +251,31 @@ public class ShoppingCartService : IShoppingCartService
                 Parameter = parameter,
                 Duration = duration
             };
+        //a cart item holds its slots once all checks pass, and the hold checks that they are free; a caller that
+        //skips the reservation check holds them itself
+        var holdsSlots = product.ProductTypeId == ProductType.Reservation &&
+                         shoppingCartType == ShoppingCartType.ShoppingCart && validator.GetReservationWarnings;
         warnings.AddRange(
-            await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem, product, validator,
-                language));
+            await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem, product,
+                holdsSlots ? validator.WithoutReservationHold() : validator, language));
 
         if (warnings.Any()) return (warnings, shoppingCartItem);
+
+        //held before the item is saved: a slot another cart took is not added at all
+        if (holdsSlots && !await _productReservationService.TryHold(product, shoppingCartItem, customer.Id))
+        {
+            warnings.Add(_translationService.GetResource(shoppingCartItem.SlotsTakenResource(), language.Id));
+            return (warnings, shoppingCartItem);
+        }
+
         if (update) await UpdateExistingShoppingCartItem(shoppingCartItem, customer, attributes ?? []);
         else
             shoppingCartItem = await InsertNewItem(customer, product, shoppingCartItem, language,
                 automaticallyAddRequiredProductsIfEnabled);
-
-        if (product.ProductTypeId == ProductType.Reservation)
-            await _mediator.Send(new AddCustomerReservationCommand {
-                Customer = customer,
-                Product = product,
-                ShoppingCartItem = shoppingCartItem,
-                RentalStartDate = rentalStartDate,
-                RentalEndDate = rentalEndDate,
-                ReservationId = reservationId
-            });
         //reset checkout info
         await _customerService.ResetCheckoutData(customer, storeId);
 
         return (warnings, shoppingCartItem);
-    }
-
-    /// <summary>
-    ///     Compares a posted date with a stored one: a date without a kind is stored as local time, and the
-    ///     database reads it back as UTC (MongoDB) or local (LiteDB)
-    /// </summary>
-    private static bool SameInstant(DateTime? posted, DateTime? stored)
-    {
-        return posted?.ToUniversalTime() == stored?.ToUniversalTime();
     }
 
     private async Task UpdateExistingShoppingCartItem(ShoppingCartItem shoppingCartItem, Customer customer,
@@ -350,11 +347,6 @@ public class ShoppingCartService : IShoppingCartService
         {
             var product = await _productService.GetProductById(shoppingCartItem.ProductId);
             ArgumentNullException.ThrowIfNull(product);
-            //the slots held for the item follow a new slot or new dates, so the order books what the cart shows
-            var reservationChanged = product.ProductTypeId == ProductType.Reservation &&
-                                     ((reservationId != null && reservationId != shoppingCartItem.ReservationId) ||
-                                      !SameInstant(rentalStartDate, shoppingCartItem.RentalStartDateUtc) ||
-                                      !SameInstant(rentalEndDate, shoppingCartItem.RentalEndDateUtc));
             if (reservationId != null)
             {
                 shoppingCartItem.ReservationId = reservationId;
@@ -374,23 +366,19 @@ public class ShoppingCartService : IShoppingCartService
             shoppingCartItem.IsShipEnabled = product.IsShipEnabled;
             shoppingCartItem.IsTaxExempt = product.IsTaxExempt;
             shoppingCartItem.IsGiftVoucher = product.IsGiftVoucher;
-            //check warnings
+            //check warnings; the item's new slots are held only once every check passed, so an edit refused for
+            //any reason leaves the old holds as they are
+            var holdsSlots = product.ProductTypeId == ProductType.Reservation &&
+                             shoppingCartItem.ShoppingCartTypeId == ShoppingCartType.ShoppingCart;
+            var options = new ShoppingCartValidatorOptions();
             warnings.AddRange(await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem,
-                product, new ShoppingCartValidatorOptions(), language));
+                product, holdsSlots ? options.WithoutReservationHold() : options, language));
             if (warnings.Any()) return warnings;
 
-            //hold the new slots first: when they were taken meanwhile, the item keeps its old choice and holds
-            if (reservationChanged && !await _mediator.Send(new AddCustomerReservationCommand {
-                    Customer = customer,
-                    Product = product,
-                    ShoppingCartItem = shoppingCartItem,
-                    RentalStartDate = shoppingCartItem.RentalStartDateUtc,
-                    RentalEndDate = shoppingCartItem.RentalEndDateUtc,
-                    ReservationId = shoppingCartItem.ReservationId
-                }))
+            //the order books what the cart shows; when the new slots were taken, the item keeps its old holds
+            if (holdsSlots && !await _productReservationService.TryHold(product, shoppingCartItem, customer.Id))
             {
-                warnings.Add(_translationService.GetResource("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod",
-                    language.Id));
+                warnings.Add(_translationService.GetResource(shoppingCartItem.SlotsTakenResource(), language.Id));
                 return warnings;
             }
 
@@ -473,11 +461,17 @@ public class ShoppingCartService : IShoppingCartService
                     language)).Any())
                 continue;
 
-            await AddToCart(toCustomer, language, sci.ProductId, sci.ShoppingCartTypeId, sci.StoreId, sci.WarehouseId,
-                sci.Attributes, sci.EnteredPrice,
+            //the slots the item holds move with it: checked again, they would be refused as held by the old item
+            var isReservation = product?.ProductTypeId == ProductType.Reservation;
+            var (warnings, moved) = await AddToCart(toCustomer, language, sci.ProductId, sci.ShoppingCartTypeId,
+                sci.StoreId, sci.WarehouseId, sci.Attributes, sci.EnteredPrice,
                 sci.RentalStartDateUtc, sci.RentalEndDateUtc, sci.Quantity, false, sci.ReservationId, sci.Parameter,
                 sci.Duration,
-                new ShoppingCartValidatorOptions { GetRequiredProductWarnings = false });
+                new ShoppingCartValidatorOptions {
+                    GetRequiredProductWarnings = false, GetReservationWarnings = !isReservation
+                });
+            if (isReservation && !warnings.Any() && moved != null)
+                await _productReservationService.MoveHolds(sci, moved, toCustomer.Id);
         }
 
         foreach (var sci in fromCart) await DeleteShoppingCartItem(fromCustomer, sci);

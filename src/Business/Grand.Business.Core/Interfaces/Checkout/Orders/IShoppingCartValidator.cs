@@ -87,9 +87,13 @@ public interface IShoppingCartValidator
     /// <param name="product">product</param>
     /// <param name="shoppingCartItem">ShoppingCartItem</param>
     /// <param name="language">Language the warnings are written in</param>
+    /// <param name="holdSlots">
+    ///     Whether an item already in the cart holds its slots again; false leaves their availability to the caller,
+    ///     which holds them after the checks
+    /// </param>
     /// <returns>Warnings</returns>
     Task<IList<string>> GetReservationProductWarnings(Customer customer, Product product,
-        ShoppingCartItem shoppingCartItem, Language language);
+        ShoppingCartItem shoppingCartItem, Language language, bool holdSlots = true);
 
     /// <summary>
     ///     Validates shopping cart item for inventory
