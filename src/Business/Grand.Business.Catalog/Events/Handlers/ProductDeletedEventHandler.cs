@@ -1,4 +1,5 @@
-﻿using Grand.Data;
+﻿using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Data;
 using Grand.Domain.Catalog;
 using Grand.Domain.Customers;
 using Grand.Domain.Seo;
@@ -18,7 +19,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
     private readonly IRepository<EntityUrl> _entityUrlRepository;
     private readonly IRepository<ProductDeleted> _productDeletedRepository;
     private readonly IRepository<Product> _productRepository;
-    private readonly IRepository<ProductReservation> _productReservationRepository;
+    private readonly IProductReservationService _productReservationService;
     private readonly IRepository<ProductReview> _productReviewRepository;
     private readonly IRepository<ProductTag> _productTagRepository;
 
@@ -30,7 +31,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         IRepository<ProductTag> productTagRepository,
         IRepository<ProductReview> productReviewRepository,
         IRepository<ProductDeleted> productDeletedRepository,
-        IRepository<ProductReservation> productReservationRepository,
+        IProductReservationService productReservationService,
         ICacheBase cacheBase)
     {
         _productRepository = productRepository;
@@ -40,7 +41,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         _productTagRepository = productTagRepository;
         _productReviewRepository = productReviewRepository;
         _productDeletedRepository = productDeletedRepository;
-        _productReservationRepository = productReservationRepository;
+        _productReservationService = productReservationService;
         _cacheBase = cacheBase;
     }
 
@@ -74,8 +75,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         await _customerGroupProductRepository.DeleteManyAsync(x => x.ProductId == notification.Entity.Id);
 
         //delete vacant reservation slots - booked ones stay, their orders refer to them
-        await _productReservationRepository.DeleteManyAsync(x =>
-            x.ProductId == notification.Entity.Id && (x.OrderId == "" || x.OrderId == null));
+        await _productReservationService.DeleteVacantSlots(notification.Entity.Id);
 
         //delete url
         await _entityUrlRepository.DeleteManyAsync(x =>

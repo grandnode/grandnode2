@@ -129,4 +129,10 @@ public interface IProductReservationService
     /// </summary>
     /// <param name="orderId"></param>
     Task CancelReservationsByOrderId(string orderId);
+
+    /// <summary>
+    ///     Deletes the vacant slots of a product; booked ones stay, their orders refer to them
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    Task DeleteVacantSlots(string productId);
 }
