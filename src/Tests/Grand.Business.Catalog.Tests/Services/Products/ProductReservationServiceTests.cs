@@ -463,26 +463,6 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
-    public async Task DeleteVacantSlots_DeletesTheVacantSlotsOfTheProductOnly()
-    {
-        var vacant = await InsertSlot(Day(10), "A");
-        var vacantNull = await InsertSlot(Day(11), "A", null);
-        var held = await InsertSlot(Day(12), "A");
-        held.HeldByCustomerId = "c1";
-        held.HeldUntilUtc = DateTime.UtcNow.AddMinutes(10);
-        await _repository.UpdateAsync(held);
-        var booked = await InsertSlot(Day(13), "A", "o1");
-        var other = await InsertSlot(Day(10), "A", "", "p2");
-
-        await _service.DeleteVacantSlots("p1");
-
-        CollectionAssert.AreEquivalent(new[] { booked.Id, other.Id }, _repository.Table.Select(x => x.Id).ToList());
-        foreach (var slot in new[] { vacant, vacantNull, held })
-            _mediatorMock.Verify(x => x.Publish(It.Is<EntityDeleted<ProductReservation>>(e => e.Entity.Id == slot.Id),
-                It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [TestMethod]
     public async Task TryBook_NothingToBook_ReturnsNull()
     {
         await InsertSlot(Day(10), "A");

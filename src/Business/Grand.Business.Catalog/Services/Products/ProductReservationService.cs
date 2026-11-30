@@ -481,31 +481,6 @@ public class ProductReservationService : IProductReservationService
         }
     }
 
-    /// <summary>
-    ///     Deletes the vacant slots of a product; booked ones stay, their orders refer to them
-    /// </summary>
-    /// <param name="productId">Product Id</param>
-    public virtual async Task DeleteVacantSlots(string productId)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(productId);
-
-        IList<ProductReservation> slots;
-        //under the product's lock, so no checkout books a slot deleted in between
-        await using (await _resourceLock.Acquire([LockKey(productId)]))
-        {
-            slots = await _productReservationRepository.ToListAsync(VacantSlots(productId));
-            if (slots.Count == 0)
-                return;
-
-            var ids = slots.Select(x => x.Id).ToList();
-            await _productReservationRepository.DeleteManyAsync(x => ids.Contains(x.Id));
-        }
-
-        foreach (var slot in slots)
-            //event
-            await _mediator.EntityDeleted(slot);
-    }
-
     //the slots a cart item books, of those free for it: vacant and held by no other cart item now
     private async Task<IList<ProductReservation>> SlotsToBook(Product product, ShoppingCartItem shoppingCartItem)
     {

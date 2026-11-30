@@ -21,7 +21,7 @@ public class ProductDeletedEventHandlerTests
     private IRepository<EntityUrl> _entityUrlRepository;
     private ProductDeletedEventHandler _handler;
     private IRepository<ProductDeleted> _productDeletedRepository;
-    private Mock<IProductReservationService> _productReservationService;
+    private IRepository<ProductReservation> _productReservationRepository;
     private IRepository<ProductReview> _productReviewRepository;
     private IRepository<ProductTag> _productTagRepository;
     private Mock<IProductTagService> _productTagService;
@@ -37,12 +37,12 @@ public class ProductDeletedEventHandlerTests
         _productTagRepository = new MongoDBRepositoryTest<ProductTag>();
         _productReviewRepository = new MongoDBRepositoryTest<ProductReview>();
         _productDeletedRepository = new MongoDBRepositoryTest<ProductDeleted>();
-        _productReservationService = new Mock<IProductReservationService>();
+        _productReservationRepository = new MongoDBRepositoryTest<ProductReservation>();
         _productTagService = new Mock<IProductTagService>();
         _cacheMock = new Mock<ICacheBase>();
         _handler = new ProductDeletedEventHandler(_repository, _customerGroupProductRepository,
             _customerRepository, _entityUrlRepository, _productTagRepository, _productReviewRepository,
-            _productDeletedRepository, _productReservationService.Object, _cacheMock.Object);
+            _productDeletedRepository, _productReservationRepository, _cacheMock.Object);
     }
 
 
@@ -70,12 +70,22 @@ public class ProductDeletedEventHandlerTests
     }
 
     [TestMethod]
-    public async Task Handle_DeletesTheVacantSlotsOfTheProduct()
+    public async Task Handle_DeletesVacantSlotsOfTheProductOnly()
     {
+        //Arrange
+        await _productReservationRepository.InsertAsync(new ProductReservation { Id = "vacant", ProductId = "1", OrderId = "" });
+        await _productReservationRepository.InsertAsync(new ProductReservation { Id = "vacant-null", ProductId = "1" });
+        await _productReservationRepository.InsertAsync(new ProductReservation {
+            Id = "held", ProductId = "1", OrderId = "", HeldByCustomerId = "c1", HeldUntilUtc = DateTime.UtcNow.AddMinutes(10)
+        });
+        await _productReservationRepository.InsertAsync(new ProductReservation { Id = "booked", ProductId = "1", OrderId = "order1" });
+        await _productReservationRepository.InsertAsync(new ProductReservation { Id = "other", ProductId = "2", OrderId = "" });
+
         //Act
         await _handler.Handle(new EntityDeleted<Product>(new Product { Id = "1" }), CancellationToken.None);
 
         //Assert
-        _productReservationService.Verify(x => x.DeleteVacantSlots("1"), Times.Once);
+        var left = _productReservationRepository.Table.Select(x => x.Id).OrderBy(x => x).ToList();
+        CollectionAssert.AreEqual(new[] { "booked", "other" }, left);
     }
 }
