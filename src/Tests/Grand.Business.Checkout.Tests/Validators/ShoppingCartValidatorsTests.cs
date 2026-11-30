@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Catalog.Services.Products;
 using Grand.Business.Checkout.Validators;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.CheckoutAttributes;
 using Grand.Business.Core.Interfaces.Common.Directory;
@@ -33,6 +34,7 @@ public class ShoppingCartValidatorsTests
     private Mock<IProductService> _productServiceMock;
     private IStockQuantityService _stockQuantityService;
     private Mock<ITranslationService> _translationServiceMock;
+    private TimeZoneInfo _storeTimeZone = TimeZoneInfo.Utc;
 
     public ShoppingCartValidatorsTests()
     {
@@ -409,8 +411,10 @@ public class ShoppingCartValidatorsTests
                  })
             _translationServiceMock.Setup(x => x.GetResource(key, It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<bool>())).Returns(key);
+        var dateTimeServiceMock = new Mock<IDateTimeService>();
+        dateTimeServiceMock.Setup(x => x.CurrentTimeZone).Returns(_storeTimeZone);
         return new ShoppingCartReservationProductValidator(_translationServiceMock.Object,
-            _productReservationServiceMock.Object);
+            _productReservationServiceMock.Object, dateTimeServiceMock.Object);
     }
 
     private static Product ReservationProduct(IntervalUnit unit)
@@ -435,10 +439,71 @@ public class ShoppingCartValidatorsTests
         };
     }
 
-    private void SlotOfProduct(string id = "slot1", string productId = "1", string? orderId = "")
+    private void SlotOfProduct(string id = "slot1", string productId = "1", string? orderId = "",
+        DateTime? date = null)
     {
         _productReservationServiceMock.Setup(x => x.GetProductReservation(id))
-            .ReturnsAsync(new ProductReservation { Id = id, ProductId = productId, OrderId = orderId });
+            .ReturnsAsync(new ProductReservation {
+                Id = id, ProductId = productId, OrderId = orderId, Date = date ?? DateTime.UtcNow.AddDays(1)
+            });
+    }
+
+    //ten hours behind UTC: the store's today is not the server's for a part of every day
+    private static readonly TimeZoneInfo StoreBehindUtc =
+        TimeZoneInfo.CreateCustomTimeZone("Store-10", TimeSpan.FromHours(-10), "Store-10", "Store-10");
+
+    private static ShoppingCartItem StoreDayItem(int fromDays, int toDays)
+    {
+        var today = DateTime.UtcNow.ToStoreTime(StoreBehindUtc).Date;
+        return new ShoppingCartItem {
+            Id = "sci1", ProductId = "1", Quantity = 1, ShoppingCartTypeId = ShoppingCartType.ShoppingCart,
+            RentalStartDateUtc = today.AddDays(fromDays).StoreTimeToUtc(StoreBehindUtc),
+            RentalEndDateUtc = today.AddDays(toDays).StoreTimeToUtc(StoreBehindUtc)
+        };
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_DayRangeStartingStoreToday_Success()
+    {
+        _storeTimeZone = StoreBehindUtc;
+        var item = StoreDayItem(0, 1);
+        var product = ReservationProduct(IntervalUnit.Day);
+        _productReservationServiceMock.Setup(x => x.CanBook(product, item)).ReturnsAsync(true);
+
+        var result = await ReservationValidator().ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, item, Language));
+
+        Assert.IsTrue(result.IsValid);
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_DayRangeStartingStoreYesterday_Fail()
+    {
+        _storeTimeZone = StoreBehindUtc;
+        var item = StoreDayItem(-1, 1);
+        var product = ReservationProduct(IntervalUnit.Day);
+        _productReservationServiceMock.Setup(x => x.CanBook(product, item)).ReturnsAsync(true);
+
+        var result = await ReservationValidator().ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, item, Language));
+
+        Assert.IsTrue(result.Errors.Any(x =>
+            x.ErrorMessage == "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday"));
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_HourSlotInThePast_Fail()
+    {
+        SlotOfProduct(date: DateTime.UtcNow.AddHours(-1));
+        var item = HourItem();
+        var product = ReservationProduct(IntervalUnit.Hour);
+        _productReservationServiceMock.Setup(x => x.CanBook(product, item)).ReturnsAsync(true);
+
+        var result = await ReservationValidator().ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, item, Language));
+
+        Assert.IsTrue(result.Errors.Any(x =>
+            x.ErrorMessage == "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday"));
     }
 
     [TestMethod]

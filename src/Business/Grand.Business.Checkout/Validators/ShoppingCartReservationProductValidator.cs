@@ -1,6 +1,7 @@
 ﻿using FluentValidation;
 using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Domain.Catalog;
 using Grand.Domain.Customers;
@@ -19,7 +20,7 @@ public record ShoppingCartReservationProductValidatorRecord(
 public class ShoppingCartReservationProductValidator : AbstractValidator<ShoppingCartReservationProductValidatorRecord>
 {
     public ShoppingCartReservationProductValidator(ITranslationService translationService,
-        IProductReservationService productReservationService)
+        IProductReservationService productReservationService, IDateTimeService dateTimeService)
     {
         RuleFor(x => x).CustomAsync(async (value, context, _) =>
         {
@@ -63,6 +64,14 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                     return;
                 }
 
+                //a slot kept in the cart while its time went by
+                if (reservation.Date.ToUniversalTime() < DateTime.UtcNow)
+                {
+                    context.AddFailure(translationService.GetResource(
+                        "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
+                    return;
+                }
+
                 //an edited item may keep its slot but not take another item's
                 if (value.Customer.ShoppingCartItems.Any(x => x.ReservationId == item.ReservationId && x.Id != item.Id))
                 {
@@ -87,7 +96,11 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                     return;
                 }
 
-                if (item.RentalStartDateUtc.Value < DateTime.UtcNow || item.RentalEndDateUtc.Value < DateTime.UtcNow)
+                //the days are the store's: a range may start on the store's today
+                var storeTimeZone = dateTimeService.CurrentTimeZone;
+                var today = DateTime.UtcNow.ToStoreTime(storeTimeZone).Date;
+                if (item.RentalStartDateUtc.Value.ToStoreTime(storeTimeZone).Date < today ||
+                    item.RentalEndDateUtc.Value.ToStoreTime(storeTimeZone).Date < today)
                 {
                     context.AddFailure(translationService.GetResource(
                         "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
