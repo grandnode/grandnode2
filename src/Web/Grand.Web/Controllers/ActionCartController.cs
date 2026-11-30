@@ -37,7 +37,8 @@ public class ActionCartController : BasePublicController
         IShoppingCartValidator shoppingCartValidator,
         IMediator mediator,
         ShoppingCartSettings shoppingCartSettings,
-        IProductReservationService productReservationService)
+        IProductReservationService productReservationService,
+        IDateTimeService dateTimeService)
     {
         _productService = productService;
         _shoppingCartService = shoppingCartService;
@@ -49,6 +50,7 @@ public class ActionCartController : BasePublicController
         _mediator = mediator;
         _shoppingCartSettings = shoppingCartSettings;
         _productReservationService = productReservationService;
+        _dateTimeService = dateTimeService;
     }
 
     #endregion
@@ -65,6 +67,7 @@ public class ActionCartController : BasePublicController
     private readonly IMediator _mediator;
     private readonly ShoppingCartSettings _shoppingCartSettings;
     private readonly IProductReservationService _productReservationService;
+    private readonly IDateTimeService _dateTimeService;
 
     #endregion
 
@@ -171,6 +174,10 @@ public class ActionCartController : BasePublicController
     {
         product.ParseReservationDates(model.ReservationDatepickerFrom, model.ReservationDatepickerTo,
             out var rentalStartDate, out var rentalEndDate);
+        //the date picker posts the store's dates, a cart item keeps their instants
+        var storeTimeZone = _dateTimeService.CurrentTimeZone;
+        rentalStartDate = rentalStartDate?.StoreTimeToUtc(storeTimeZone);
+        rentalEndDate = rentalEndDate?.StoreTimeToUtc(storeTimeZone);
 
         switch (product.IntervalUnitId)
         {
@@ -188,17 +195,6 @@ public class ActionCartController : BasePublicController
                         message = _translationService.GetResource("ShoppingCart.Reservation.NoReservationFound")
                     }), null, null, "", "");
                 return (null, reservation.Date, rentalEndDate, reservation.Parameter, reservation.Duration);
-            }
-            case IntervalUnit.Day:
-            {
-                const string datePickerFormat = "MM/dd/yyyy";
-                if (!string.IsNullOrEmpty(model.ReservationDatepickerFrom))
-                    rentalStartDate = DateTime.ParseExact(model.ReservationDatepickerFrom, datePickerFormat,
-                        CultureInfo.InvariantCulture);
-                if (!string.IsNullOrEmpty(model.ReservationDatepickerTo))
-                    rentalEndDate = DateTime.ParseExact(model.ReservationDatepickerTo, datePickerFormat,
-                        CultureInfo.InvariantCulture);
-                break;
             }
         }
 

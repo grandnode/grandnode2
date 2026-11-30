@@ -1,5 +1,6 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Domain;
 using Grand.Domain.Catalog;
@@ -37,9 +38,12 @@ public class ProductControllerReservationDatesTests
     private readonly Mock<IPermissionService> _permissionServiceMock = new();
     private readonly Product _product = new() { Id = "p1", Published = true, ProductTypeId = ProductType.Reservation };
     private readonly Mock<IProductReservationService> _reservationServiceMock = new();
+    private readonly Mock<IDateTimeService> _dateTimeServiceMock = new();
+    private TimeZoneInfo _storeTimeZone = TimeZoneInfo.Utc;
 
     public ProductControllerReservationDatesTests()
     {
+        _dateTimeServiceMock.Setup(x => x.CurrentTimeZone).Returns(() => _storeTimeZone);
         var store = new Grand.Domain.Stores.Store { Id = "s1" };
         var workContextMock = new Mock<IWorkContext>();
         workContextMock.Setup(x => x.CurrentCustomer).Returns(_customer);
@@ -89,7 +93,7 @@ public class ProductControllerReservationDatesTests
         string? parameter = null)
     {
         var result = await _controller.GetDatesForMonth(productId, month, parameter, year,
-            _reservationServiceMock.Object);
+            _reservationServiceMock.Object, _dateTimeServiceMock.Object);
         var json = JsonSerializer.Serialize(((JsonResult)result).Value);
         return JsonDocument.Parse(json).RootElement;
     }
@@ -232,6 +236,43 @@ public class ProductControllerReservationDatesTests
         CollectionAssert.AreEquivalent(new[] { "Id", "Date" },
             slot.EnumerateObject().Select(x => x.Name).ToArray());
         Assert.AreEqual("r1", slot.GetProperty("Id").GetString());
-        Assert.AreEqual(day, slot.GetProperty("Date").GetDateTime().ToUniversalTime());
+        Assert.AreEqual("2030-03-05T10:00:00", slot.GetProperty("Date").GetString());
+    }
+
+    // --- store time zone -------------------------------------------------------------------------------
+
+    private static readonly TimeZoneInfo Warsaw = TimeZoneInfo.FindSystemTimeZoneById("Europe/Warsaw");
+    //March 2030 in Warsaw: from the store's midnight in winter time to the one in summer time
+    private static readonly DateTime WarsawMarchFrom = new(2030, 2, 28, 23, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime WarsawMarchTo = new(2030, 3, 31, 22, 0, 0, DateTimeKind.Utc);
+
+    [TestMethod]
+    public async Task WarsawStore_ReadsTheStoreMonth()
+    {
+        _storeTimeZone = Warsaw;
+
+        await GetDates();
+
+        _reservationServiceMock.Verify(x => x.GetProductReservationsByProductId("p1", true, WarsawMarchFrom,
+            WarsawMarchTo, 0, int.MaxValue, null, "c1"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task WarsawStore_ReturnsStoreWallTime()
+    {
+        _storeTimeZone = Warsaw;
+        _reservationServiceMock
+            .Setup(x => x.GetProductReservationsByProductId("p1", true, WarsawMarchFrom, WarsawMarchTo, 0,
+                int.MaxValue, null, "c1"))
+            .ReturnsAsync(new PagedList<ProductReservation>([
+                new ProductReservation {
+                    Id = "r1", ProductId = "p1", Date = new DateTime(2030, 3, 10, 7, 0, 0, DateTimeKind.Utc)
+                }
+            ], 0, int.MaxValue));
+
+        var dates = await GetDates();
+
+        //the calendar script reads the day and the hour from the text as they are
+        Assert.AreEqual("2030-03-10T08:00:00", dates[0].GetProperty("Date").GetString());
     }
 }

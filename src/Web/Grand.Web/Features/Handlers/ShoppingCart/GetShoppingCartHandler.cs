@@ -409,15 +409,16 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
             //reservation info
             if (product.ProductTypeId == ProductType.Reservation)
             {
+                var storeTimeZone = _dateTimeService.CurrentTimeZone;
                 if (sci.RentalEndDateUtc == default(DateTime) || sci.RentalEndDateUtc == null)
                     cartItemModel.ReservationInfo =
                         string.Format(_translationService.GetResource("ShoppingCart.Reservation.StartDate"),
-                            sci.RentalStartDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                            sci.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
                 else
                     cartItemModel.ReservationInfo = string.Format(
                         _translationService.GetResource("ShoppingCart.Reservation.Date"),
-                        sci.RentalStartDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat),
-                        sci.RentalEndDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                        sci.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat),
+                        sci.RentalEndDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
 
                 if (!string.IsNullOrEmpty(sci.Parameter))
                 {

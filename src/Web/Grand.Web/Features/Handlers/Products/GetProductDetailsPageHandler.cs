@@ -1139,8 +1139,8 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                 var now = DateTime.UtcNow;
                 var firstDates = await _productReservationService.GetFirstVacantDates(product.Id, now);
 
-                //the calendar opens on the first vacant slot
-                model.StartDate = firstDates.Count > 0 ? firstDates[0].Date : now;
+                //the calendar opens on the first vacant slot, in the store's time
+                model.StartDate = (firstDates.Count > 0 ? firstDates[0].Date : now).ToStoreTime(_dateTimeService.CurrentTimeZone);
 
                 foreach (var item in firstDates.Where(x => x.Parameter != ""))
                     model.Parameters.Add(new SelectListItem { Text = item.Parameter, Value = item.Parameter });
@@ -1149,8 +1149,10 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
             }
             else
             {
-                model.RentalStartDateUtc = updateCartItem.RentalStartDateUtc;
-                model.RentalEndDateUtc = updateCartItem.RentalEndDateUtc;
+                //in the store's time, despite the names: the quick view shows them as the dates they are written with
+                var storeTimeZone = _dateTimeService.CurrentTimeZone;
+                model.RentalStartDateUtc = updateCartItem.RentalStartDateUtc?.ToStoreTime(storeTimeZone);
+                model.RentalEndDateUtc = updateCartItem.RentalEndDateUtc?.ToStoreTime(storeTimeZone);
                 model.RentalReservationId = updateCartItem.ReservationId;
             }
         }

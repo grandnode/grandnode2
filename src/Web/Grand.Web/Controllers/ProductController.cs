@@ -239,7 +239,8 @@ public class ProductController : BasePublicController
 
     [HttpPost]
     public virtual async Task<IActionResult> GetDatesForMonth(string productId, int month, string? parameter, int year,
-        [FromServices] IProductReservationService productReservationService)
+        [FromServices] IProductReservationService productReservationService,
+        [FromServices] IDateTimeService dateTimeService)
     {
         var product = await _productService.GetProductById(productId);
         if (product == null || !await CanViewOnStorefront(product))
@@ -247,8 +248,11 @@ public class ProductController : BasePublicController
 
         if (month is < 1 or > 12 || year is < 1 or > 9998)
             return Json(Array.Empty<object>());
-        var monthStart = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var to = monthStart.AddMonths(1);
+        //the month of the store's calendar
+        var storeTimeZone = dateTimeService.CurrentTimeZone;
+        var storeMonth = new DateTime(year, month, 1);
+        var monthStart = storeMonth.StoreTimeToUtc(storeTimeZone);
+        var to = storeMonth.AddMonths(1).StoreTimeToUtc(storeTimeZone);
         var now = DateTime.UtcNow;
         if (to <= now)
             return Json(Array.Empty<object>());
@@ -263,8 +267,9 @@ public class ProductController : BasePublicController
                 to, parameter: parameter, availableToCustomerId: customer.Id))
             .Where(x => !inCart.Contains(x.Id));
 
-        //the calendar script reads only these two fields
-        var toReturn = reservations.GroupBy(x => x.Date).Select(x => new { x.First().Id, Date = x.Key }).ToList();
+        //the calendar script reads only these two fields, and the day and the hour of the store's time as written
+        var toReturn = reservations.GroupBy(x => x.Date)
+            .Select(x => new { x.First().Id, Date = x.Key.ToStoreTime(storeTimeZone) }).ToList();
 
         return Json(toReturn);
     }
