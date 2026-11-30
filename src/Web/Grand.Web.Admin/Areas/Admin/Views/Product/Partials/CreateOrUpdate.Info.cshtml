@@ -76,6 +76,7 @@
             $('#tab-attributes-product').show();
             $('#tab-purchased-product').show();
             $('#tab-calendar').hide();
+            $('#group-reservation').hide();
             $('#tab-bundle-products').hide();
             $('#tab-bids').hide();
         } else if (selectedProductTypeId == @(((int)ProductType.GroupedProduct).ToString())) {
@@ -92,6 +93,7 @@
             $('#tab-attributes-product').hide();
             $('#tab-purchased-product').hide();
             $('#tab-calendar').hide();
+            $('#group-reservation').hide();
             $('#tab-bundle-products').hide();
             $('#tab-bids').hide();
         } else if (selectedProductTypeId == @(((int)ProductType.Reservation).ToString())){
@@ -108,6 +110,7 @@
             $('#tab-attributes-product').show();
             $('#tab-purchased-product').show();
             $('#tab-calendar').show();
+            $('#group-reservation').show();
             $('#tab-bundle-products').hide();
             $('#tab-bids').hide();
             $("#@Html.IdFor(model => model.ManageInventoryMethodId)").val("0");
@@ -131,12 +134,14 @@
             $('#tab-attributes-product').show();
             $('#tab-purchased-product').show();
             $('#tab-calendar').hide();
+            $('#group-reservation').hide();
             $('#tab-bundle-products').show();
             $('#tab-bids').hide();
             $("#@Html.IdFor(model => model.IsRecurring)").prop("checked", false);
         } else if (selectedProductTypeId == @(((int)ProductType.Auction).ToString())){
             $('#tab-bids').show();
             $('#tab-calendar').hide();
+            $('#group-reservation').hide();
             $('#tab-bundle-products').hide();
             $('#tab-attributes-product').hide();
             $('#group-required-other-products').hide();
@@ -508,6 +513,8 @@
         }
     </div>
 </admin-card>
+
+<partial name="Partials/Info.Reservation" model="Model"/>
 
 @{
     Func<int, HelperResult>

@@ -918,37 +918,38 @@ public class ProductReservationServiceTests
         Assert.AreEqual(0, _repository.Table.Count());
     }
 
+    // --- IntervalUnitChangeRefused ----------------------------------------------------------------------
+
     [TestMethod]
-    public async Task GenerateCalendar_SlotsByDays_RejectsAPlanByHours()
+    public async Task IntervalUnitChangeRefused_SlotsByDays_RefusesHours()
     {
-        await _service.GenerateCalendar(DayProduct, Plan(IntervalUnit.Day, Monday(), Monday(), [DayOfWeek.Monday], resource: "A"));
+        await InsertSlot(Day(10), "A");
 
-        var result = await _service.GenerateCalendar(DayProduct,
-            Plan(IntervalUnit.Hour, Monday(1), Monday(1), [DayOfWeek.Tuesday]));
-
-        Assert.IsTrue(result.IntervalUnitChanged);
-        Assert.AreEqual(1, _repository.Table.Count());
+        Assert.IsTrue(await _service.IntervalUnitChangeRefused(DayProduct, IntervalUnit.Hour));
     }
 
     [TestMethod]
-    public async Task GenerateCalendar_SlotsByHours_RejectsAPlanByDays()
+    public async Task IntervalUnitChangeRefused_SlotsByHours_RefusesDays()
     {
-        await _service.GenerateCalendar(HourProduct, Plan(IntervalUnit.Hour, Monday(), Monday(), [DayOfWeek.Monday]));
+        await InsertSlot(Day(10).AddHours(9));
 
-        var result = await _service.GenerateCalendar(HourProduct,
-            Plan(IntervalUnit.Day, Monday(1), Monday(1), [DayOfWeek.Tuesday], resource: "A"));
-
-        Assert.IsTrue(result.IntervalUnitChanged);
-        Assert.AreEqual(1, _repository.Table.Count());
+        Assert.IsTrue(await _service.IntervalUnitChangeRefused(HourProduct, IntervalUnit.Day));
     }
 
     [TestMethod]
-    public async Task GenerateCalendar_NoSlotsYet_AcceptsAnotherUnit()
+    public async Task IntervalUnitChangeRefused_SlotsByHours_AcceptsMinutes()
     {
-        var result = await _service.GenerateCalendar(DayProduct,
-            Plan(IntervalUnit.Hour, Monday(), Monday(), [DayOfWeek.Monday]));
+        await InsertSlot(Day(10).AddHours(9));
 
-        Assert.AreEqual(new ReservationCalendarResult(1, 0), result);
+        Assert.IsFalse(await _service.IntervalUnitChangeRefused(HourProduct, IntervalUnit.Minute));
+    }
+
+    [TestMethod]
+    public async Task IntervalUnitChangeRefused_NoSlotsOfTheProduct_AcceptsAnotherUnit()
+    {
+        await InsertSlot(Day(10), "A", productId: "other");
+
+        Assert.IsFalse(await _service.IntervalUnitChangeRefused(DayProduct, IntervalUnit.Hour));
     }
 
     //FindGroupToBook groups by the stored resource: a slot without one must stay null, as slots generated before

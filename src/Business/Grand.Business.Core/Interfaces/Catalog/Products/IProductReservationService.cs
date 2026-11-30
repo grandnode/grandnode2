@@ -88,8 +88,15 @@ public interface IProductReservationService
     /// </summary>
     /// <param name="product">Reservation product</param>
     /// <param name="plan">Slots to generate</param>
-    /// <returns>Slots created and skipped; nothing is created when the limit is reached or the interval unit would change</returns>
+    /// <returns>Slots created and skipped; nothing is created when the limit is reached</returns>
     Task<ReservationCalendarResult> GenerateCalendar(Product product, ReservationCalendarPlan plan);
+
+    /// <summary>
+    ///     Whether the product may not take the interval unit: it has slots, by days and the unit is not, or the reverse
+    /// </summary>
+    /// <param name="product">Reservation product as stored</param>
+    /// <param name="intervalUnit">Interval unit to save</param>
+    Task<bool> IntervalUnitChangeRefused(Product product, IntervalUnit intervalUnit);
 
     /// <summary>
     ///     Gets product reservations for product Id

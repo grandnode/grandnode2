@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Directory;
@@ -158,13 +159,15 @@ public class ProductViewModelServiceTests
             _stockMovementServiceMock.Object,
             _settingServiceMock.Object,
             _productUnitServiceMock.Object,
-            _locationServiceMock.Object);
+            _locationServiceMock.Object,
+            _productReservationServiceMock.Object);
         _locationServiceMock.Setup(x => x.GetLocationsByIds(It.IsAny<IList<string>>()))
             .ReturnsAsync(new List<WarehouseLocation>());
     }
 
     private readonly Mock<IProductUnitService> _productUnitServiceMock = new();
     private readonly Mock<IWarehouseLocationService> _locationServiceMock = new();
+    private readonly Mock<IProductReservationService> _productReservationServiceMock = new();
 
     [TestMethod]
     public async Task PrepareProductModel_StoreScope_UnitsOfOwnWarehousesOnly()
@@ -229,6 +232,29 @@ public class ProductViewModelServiceTests
         Assert.IsNull(await _productViewModelService.TrackingChangeRefused(product, model));
     }
 
+    [TestMethod]
+    public async Task IntervalUnitChangeRefused_SlotsOfTheOtherKind_Message()
+    {
+        var product = new Product { IntervalUnitId = IntervalUnit.Day };
+        var model = new ProductModel { IntervalUnitId = (int)IntervalUnit.Hour };
+        _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Admin");
+        _productReservationServiceMock.Setup(x => x.IntervalUnitChangeRefused(product, IntervalUnit.Hour))
+            .ReturnsAsync(true);
+        _translationServiceMock.Setup(x => x.GetResource("Admin.Catalog.Products.Calendar.CannotChangeInterval"))
+            .Returns("cannot change");
+
+        Assert.AreEqual("cannot change", await _productViewModelService.IntervalUnitChangeRefused(product, model));
+    }
+
+    [TestMethod]
+    public async Task IntervalUnitChangeRefused_Allowed_Null()
+    {
+        var product = new Product { IntervalUnitId = IntervalUnit.Day };
+        var model = new ProductModel { IntervalUnitId = (int)IntervalUnit.Day };
+
+        Assert.IsNull(await _productViewModelService.IntervalUnitChangeRefused(product, model));
+    }
+
     private void StockChangesOnlyThroughDocuments(bool value) =>
         _settingServiceMock.Setup(x => x.LoadSetting<InventorySettings>(It.IsAny<string>()))
             .ReturnsAsync(new InventorySettings { StockChangesOnlyThroughDocuments = value });
@@ -242,6 +268,21 @@ public class ProductViewModelServiceTests
             StockQuantity = posted, OriginalStockQuantity = original
         };
         return (product, model);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_SavesTheInterval()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        model.Interval = 2;
+        model.IntervalUnitId = (int)IntervalUnit.Hour;
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _productServiceMock.Verify(x => x.UpdateProductField(product, It.IsAny<Expression<Func<Product, int>>>(), 2),
+            Times.Once);
+        _productServiceMock.Verify(x => x.UpdateProductField(product,
+            It.IsAny<Expression<Func<Product, IntervalUnit>>>(), IntervalUnit.Hour), Times.Once);
     }
 
     [TestMethod]

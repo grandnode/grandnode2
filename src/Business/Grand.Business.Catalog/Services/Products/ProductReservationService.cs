@@ -311,14 +311,24 @@ public class ProductReservationService : IProductReservationService
         }
     }
 
+    /// <summary>
+    ///     Whether the product may not take the interval unit: it has slots, by days and the unit is not, or the reverse
+    /// </summary>
+    /// <param name="product">Reservation product as stored</param>
+    /// <param name="intervalUnit">Interval unit to save</param>
+    public virtual async Task<bool> IntervalUnitChangeRefused(Product product, IntervalUnit intervalUnit)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        //a day range books a resource and an hour slot is booked alone, so the slots of a product are all of one kind
+        return (intervalUnit == IntervalUnit.Day) != (product.IntervalUnitId == IntervalUnit.Day) &&
+               await _productReservationRepository.AnyAsync(
+                   _productReservationRepository.Table.Where(x => x.ProductId == product.Id));
+    }
+
     private async Task<ReservationCalendarResult> AddMissingSlots(Product product, ReservationCalendarPlan plan)
     {
         var byDays = plan.IntervalUnit == IntervalUnit.Day;
-        //a day range books a resource and an hour slot is booked alone, so the slots of a product are all of one kind
-        if (byDays != (product.IntervalUnitId == IntervalUnit.Day) &&
-            await _productReservationRepository.AnyAsync(
-                _productReservationRepository.Table.Where(x => x.ProductId == product.Id)))
-            return new ReservationCalendarResult(0, 0, IntervalUnitChanged: true);
 
         //the plan is in the store's wall-clock time, the slots are stored as UTC
         var storeTimeZone = await GetTimeZone(product);

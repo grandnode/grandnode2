@@ -99,7 +99,9 @@ public class CatalogProductMappingTests : VerifyBase
             Id = "prod-002",
             Name = "Calendar Product",
             Sku = "CAL-001",
-            IncBothDate = true
+            IncBothDate = true,
+            Interval = 2,
+            IntervalUnitId = IntervalUnit.Hour
         };
         return Verify(_mapper.Map<ProductModel>(source));
     }
@@ -110,9 +112,9 @@ public class CatalogProductMappingTests : VerifyBase
         var model = new ProductModel {
             Name = "Calendar Product",
             Sku = "CAL-001",
-            CalendarModel = new ProductModel.GenerateCalendarModel {
-                IncBothDate = true
-            }
+            IncBothDate = true,
+            Interval = 2,
+            IntervalUnitId = (int)IntervalUnit.Hour
         };
         return Verify(_mapper.Map<Product>(model));
     }

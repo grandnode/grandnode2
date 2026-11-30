@@ -65,7 +65,8 @@ public class ProductViewModelService(
     IStockMovementService stockMovementService,
     ISettingService settingService,
     IProductUnitService productUnitService,
-    IWarehouseLocationService locationService)
+    IWarehouseLocationService locationService,
+    IProductReservationService productReservationService)
     : IProductViewModelService
 {
     private StockSource ManualEditSource(Product product)
@@ -161,6 +162,16 @@ public class ProductViewModelService(
         return refused == UnitErrors.UnitsAssigned
             ? string.Format(message, await productUnitService.AssignedQuantity(stored.Id))
             : message;
+    }
+
+    public virtual async Task<string?> IntervalUnitChangeRefused(Product product, ProductModel model)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(model);
+
+        return await productReservationService.IntervalUnitChangeRefused(product, (IntervalUnit)model.IntervalUnitId)
+            ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CannotChangeInterval")
+            : null;
     }
 
     //serial numbers listed under a bucket: the rest are counted, and the list screen shows them all
@@ -280,12 +291,6 @@ public class ProductViewModelService(
                 model.AssociatedToProductId = product.ParentGroupedProductId;
                 model.AssociatedToProductName = parentGroupedProduct.Name;
             }
-
-            //reservation
-            model.CalendarModel.ProductId = product.Id;
-            model.CalendarModel.Interval = product.Interval;
-            model.CalendarModel.IntervalUnit = (int)product.IntervalUnitId;
-            model.CalendarModel.IncBothDate = product.IncBothDate;
 
             model.AutoAddRequiredProducts = product.AutoAddRequiredProducts;
             //product attributes
@@ -819,6 +824,9 @@ public class ProductViewModelService(
             }
 
         await productService.UpdateProduct(product);
+        //UpdateProduct leaves the interval out, so only the panels, whose Save checks the unit, change it
+        await productService.UpdateProductField(product, x => x.Interval, product.Interval);
+        await productService.UpdateProductField(product, x => x.IntervalUnitId, product.IntervalUnitId);
 
         //stock, kept in one place: a product kept per warehouse has its stock in the rows below
         if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && !product.UseMultipleWarehouses &&

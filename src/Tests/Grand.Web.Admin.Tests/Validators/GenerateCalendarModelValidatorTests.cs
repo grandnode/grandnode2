@@ -1,4 +1,3 @@
-using Grand.Domain.Catalog;
 using Grand.Infrastructure.Validators;
 using Grand.Web.AdminShared.Models.Catalog;
 using Grand.Web.AdminShared.Validators.Catalog;
@@ -21,13 +20,11 @@ public class GenerateCalendarModelValidatorTests
         return mock.Object;
     }
 
-    private static ProductModel.GenerateCalendarModel Model(IntervalUnit unit = IntervalUnit.Hour) => new() {
+    private static ProductModel.GenerateCalendarModel Model() => new() {
         StartDate = new DateTime(2030, 1, 7),
         EndDate = new DateTime(2030, 1, 7),
         StartTime = new DateTime(2030, 1, 7, 8, 0, 0),
         EndTime = new DateTime(2030, 1, 7, 18, 0, 0),
-        Interval = 1,
-        IntervalUnit = (int)unit,
         Quantity = 1,
         Monday = true
     };
@@ -41,12 +38,9 @@ public class GenerateCalendarModelValidatorTests
     }
 
     [TestMethod]
-    [DataRow(IntervalUnit.Minute)]
-    [DataRow(IntervalUnit.Hour)]
-    [DataRow(IntervalUnit.Day)]
-    public async Task Complete_IsValid(IntervalUnit unit)
+    public async Task Complete_IsValid()
     {
-        Assert.IsTrue((await _validator.ValidateAsync(Model(unit))).IsValid);
+        Assert.IsTrue((await _validator.ValidateAsync(Model())).IsValid);
     }
 
     [TestMethod]
@@ -74,51 +68,6 @@ public class GenerateCalendarModelValidatorTests
         model.EndDate = model.StartDate!.Value.AddDays(-1);
 
         await AssertInvalid(model, nameof(model.EndDate));
-    }
-
-    [TestMethod]
-    [DataRow(0)]
-    [DataRow(-1)]
-    public async Task IntervalNotPositive_IsInvalid(int interval)
-    {
-        var model = Model();
-        model.Interval = interval;
-
-        await AssertInvalid(model, nameof(model.Interval));
-    }
-
-    //slots by minutes or hours fill the hours of each day; a longer step is a calendar by days
-    [TestMethod]
-    [DataRow(IntervalUnit.Minute, 24 * 60)]
-    [DataRow(IntervalUnit.Hour, 24)]
-    [DataRow(IntervalUnit.Hour, 3_000_000)]
-    public async Task IntervalOfADayOrMoreByMinutesOrHours_IsInvalid(IntervalUnit unit, int interval)
-    {
-        var model = Model(unit);
-        model.Interval = interval;
-
-        await AssertInvalid(model, nameof(model.Interval));
-    }
-
-    [TestMethod]
-    [DataRow(IntervalUnit.Minute, 24 * 60 - 1)]
-    [DataRow(IntervalUnit.Hour, 23)]
-    [DataRow(IntervalUnit.Day, 48)]
-    public async Task IntervalShorterThanADayOrByDays_IsValid(IntervalUnit unit, int interval)
-    {
-        var model = Model(unit);
-        model.Interval = interval;
-
-        Assert.IsTrue((await _validator.ValidateAsync(model)).IsValid);
-    }
-
-    [TestMethod]
-    public async Task UnknownIntervalUnit_IsInvalid()
-    {
-        var model = Model();
-        model.IntervalUnit = 7;
-
-        await AssertInvalid(model, nameof(model.IntervalUnit));
     }
 
     [TestMethod]
@@ -158,13 +107,15 @@ public class GenerateCalendarModelValidatorTests
         await AssertInvalid(model, nameof(model.Quantity));
     }
 
-    //a calendar by days takes no times and no quantity
+    //a calendar by days posts no times and no quantity
     [TestMethod]
-    public async Task Day_IgnoresTimesAndQuantity()
+    public async Task DatesAndWeekDaysOnly_IsValid()
     {
-        var model = Model(IntervalUnit.Day);
-        model.EndTime = model.StartTime.AddHours(-1);
-        model.Quantity = 0;
+        var model = new ProductModel.GenerateCalendarModel {
+            StartDate = new DateTime(2030, 1, 7),
+            EndDate = new DateTime(2030, 1, 7),
+            Monday = true
+        };
 
         Assert.IsTrue((await _validator.ValidateAsync(model)).IsValid);
     }

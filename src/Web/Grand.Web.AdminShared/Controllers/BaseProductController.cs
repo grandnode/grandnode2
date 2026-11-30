@@ -174,6 +174,9 @@ public abstract class BaseProductController(
         //batches or serial numbers assigned stay where they are
         if (await productViewModelService.TrackingChangeRefused(product, model) is { } trackingRefused)
             ModelState.AddModelError("", trackingRefused);
+        //the slots generated stay of one kind
+        if (await productViewModelService.IntervalUnitChangeRefused(product, model) is { } intervalUnitRefused)
+            ModelState.AddModelError("", intervalUnitRefused);
 
         if (ModelState.IsValid)
         {
