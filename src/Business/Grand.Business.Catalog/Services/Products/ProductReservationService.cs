@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Domain;
@@ -15,6 +16,7 @@ namespace Grand.Business.Catalog.Services.Products;
 /// </summary>
 public class ProductReservationService : IProductReservationService
 {
+    private readonly IDateTimeService _dateTimeService;
     private readonly IMediator _mediator;
     private readonly IRepository<ProductReservation> _productReservationRepository;
     private readonly IResourceLock _resourceLock;
@@ -24,12 +26,14 @@ public class ProductReservationService : IProductReservationService
         IRepository<ProductReservation> productReservationRepository,
         IMediator mediator,
         IResourceLock resourceLock,
-        ShoppingCartSettings shoppingCartSettings)
+        ShoppingCartSettings shoppingCartSettings,
+        IDateTimeService dateTimeService)
     {
         _productReservationRepository = productReservationRepository;
         _mediator = mediator;
         _resourceLock = resourceLock;
         _shoppingCartSettings = shoppingCartSettings;
+        _dateTimeService = dateTimeService;
     }
 
 
@@ -290,17 +294,20 @@ public class ProductReservationService : IProductReservationService
                 _productReservationRepository.Table.Where(x => x.ProductId == product.Id)))
             return new ReservationCalendarResult(0, 0, IntervalUnitChanged: true);
 
+        //the plan is in the store's wall-clock time, the slots are stored as UTC
+        var storeTimeZone = _dateTimeService.CurrentTimeZone;
+
         //stored as the slots generated before: FindGroupToBook groups day slots by the resource as stored, null included
         var resource = byDays ? plan.Resource : "";
         var parameter = byDays ? "" : plan.Parameter;
         var quantity = byDays ? 1 : plan.Quantity;
 
-        var from = plan.StartDate.Date;
+        var from = plan.StartDate.Date.StoreTimeToUtc(storeTimeZone);
         //the last tick of the end date: a day added to the last date of the calendar would not exist
-        var to = plan.EndDate.Date.AddTicks(TimeSpan.TicksPerDay - 1);
+        var to = plan.EndDate.Date.AddTicks(TimeSpan.TicksPerDay - 1).StoreTimeToUtc(storeTimeZone);
         var inRange = await _productReservationRepository.ToListAsync(_productReservationRepository.Table
             .Where(x => x.ProductId == product.Id && x.Date >= from && x.Date <= to));
-        //compared in UTC: a slot is read back in UTC (MongoDB) or local time (LiteDB), the plan is in neither
+        //compared in UTC: a slot is read back in UTC (MongoDB) or local time (LiteDB)
         var existing = inRange
             .Where(x => (x.Resource ?? "") == (resource ?? "") && (x.Parameter ?? "") == (parameter ?? ""))
             .CountBy(x => x.Date.ToUniversalTime())
@@ -308,9 +315,9 @@ public class ProductReservationService : IProductReservationService
 
         var slots = new List<ProductReservation>();
         var skipped = 0;
-        foreach (var date in SlotDates(plan))
+        foreach (var date in SlotDates(plan, storeTimeZone))
         {
-            var has = existing.GetValueOrDefault(date.ToUniversalTime());
+            var has = existing.GetValueOrDefault(date);
             skipped += Math.Min(has, quantity);
             for (var i = has; i < quantity; i++)
             {
@@ -335,8 +342,9 @@ public class ProductReservationService : IProductReservationService
         return new ReservationCalendarResult(slots.Count, skipped);
     }
 
-    //a day of a calendar by days, or each time from the start to the end time of a day of a calendar by minutes or hours
-    private static IEnumerable<DateTime> SlotDates(ReservationCalendarPlan plan)
+    //a day of a calendar by days, or each time from the start to the end time of a day of a calendar by minutes or hours,
+    //in UTC: a day starts at the store's midnight, and a time the clocks skip when they go forward has no slot
+    private static IEnumerable<DateTime> SlotDates(ReservationCalendarPlan plan, TimeZoneInfo storeTimeZone)
     {
         var byDays = plan.IntervalUnit == IntervalUnit.Day;
         var dayStep = byDays ? plan.Interval : 1;
@@ -353,12 +361,13 @@ public class ProductReservationService : IProductReservationService
 
             if (byDays)
             {
-                yield return day;
+                yield return day.StoreTimeToUtc(storeTimeZone);
                 continue;
             }
 
             for (var time = plan.StartTime; time <= plan.EndTime; time += timeStep)
-                yield return day + time;
+                if (!storeTimeZone.IsInvalidTime(day + time))
+                    yield return (day + time).StoreTimeToUtc(storeTimeZone);
         }
     }
 
@@ -469,9 +478,10 @@ public class ProductReservationService : IProductReservationService
 
         //the resource the item holds first, so a renewed hold and the order keep what the customer was given
         var held = free.Where(x => x.ShoppingCartItemId == itemId).ToList();
-        var groupToBook = (held.Count > 0 ? held.FindGroupToBook(product, start, end) : null) ??
-                          free.FindGroupToBook(product, start, end);
-        return groupToBook?.InRentalPeriod(product, start, end).ToList() ?? [];
+        var storeTimeZone = _dateTimeService.CurrentTimeZone;
+        var groupToBook = (held.Count > 0 ? held.FindGroupToBook(product, start, end, storeTimeZone) : null) ??
+                          free.FindGroupToBook(product, start, end, storeTimeZone);
+        return groupToBook?.InRentalPeriod(product, start, end, storeTimeZone).ToList() ?? [];
     }
 
     //a stored date is read back in UTC (MongoDB) or local time (LiteDB)
