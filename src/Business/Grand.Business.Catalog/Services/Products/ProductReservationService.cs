@@ -10,7 +10,6 @@ using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
-using System.Linq.Expressions;
 
 namespace Grand.Business.Catalog.Services.Products;
 
@@ -464,7 +463,22 @@ public class ProductReservationService : IProductReservationService
         if (string.IsNullOrEmpty(orderId))
             return;
 
-        await Release(x => x.OrderId == orderId);
+        var slots = await _productReservationRepository.ToListAsync(
+            _productReservationRepository.Table.Where(x => x.OrderId == orderId));
+        if (slots.Count == 0)
+            return;
+
+        await _productReservationRepository.UpdateManyAsync(x => x.OrderId == orderId,
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
+
+        foreach (var slot in slots)
+        {
+            slot.OrderId = "";
+            slot.OrderItemId = null;
+
+            //event
+            await _mediator.EntityUpdated(slot);
+        }
     }
 
     /// <summary>
@@ -476,26 +490,13 @@ public class ProductReservationService : IProductReservationService
         if (string.IsNullOrEmpty(orderItemId))
             return;
 
-        await Release(x => x.OrderItemId == orderItemId);
-    }
-
-    //the booked slots the filter finds become vacant again
-    private async Task Release(Expression<Func<ProductReservation, bool>> filter)
-    {
-        var slots = await _productReservationRepository.ToListAsync(_productReservationRepository.Table.Where(filter));
-        if (slots.Count == 0)
-            return;
-
-        await _productReservationRepository.UpdateManyAsync(filter,
-            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
-
+        var slots = await _productReservationRepository.ToListAsync(
+            _productReservationRepository.Table.Where(x => x.OrderItemId == orderItemId));
         foreach (var slot in slots)
         {
             slot.OrderId = "";
             slot.OrderItemId = null;
-
-            //event
-            await _mediator.EntityUpdated(slot);
+            await UpdateProductReservation(slot);
         }
     }
 
