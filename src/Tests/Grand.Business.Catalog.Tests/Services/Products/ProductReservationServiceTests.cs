@@ -20,7 +20,6 @@ public class ProductReservationServiceTests
 {
     private Mock<IMediator> _mediatorMock;
     private IRepository<ProductReservation> _repository;
-    private IRepository<Product> _productRepository;
     private ShoppingCartSettings _shoppingCartSettings;
     //UTC unless a test sets the store's zone: a stored day slot is then the UTC midnight of Day(d)
     private TimeZoneInfo _storeTimeZone = TimeZoneInfo.Utc;
@@ -32,9 +31,6 @@ public class ProductReservationServiceTests
     public ProductReservationServiceTests()
     {
         _repository = new MongoDBRepositoryTest<ProductReservation>();
-        //the product of the slots exists unless a test deletes it
-        _productRepository = new MongoDBRepositoryTest<Product>();
-        _productRepository.InsertAsync(new Product { Id = "p1" }).GetAwaiter().GetResult();
         _mediatorMock = new Mock<IMediator>();
         _shoppingCartSettings = new ShoppingCartSettings { ReservationHoldMinutes = 10 };
 
@@ -43,8 +39,7 @@ public class ProductReservationServiceTests
             .ReturnsAsync(() => new DateTimeSettings { DefaultStoreTimeZoneId = _storeTimeZone.Id });
         _dateTimeServiceMock.Setup(x => x.FindTimeZoneById(It.IsAny<string>())).Returns(() => _storeTimeZone);
 
-        _service = new ProductReservationService(_repository, _productRepository, _mediatorMock.Object,
-            new MongoResourceLockTest(),
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
             _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
     }
 
@@ -465,22 +460,6 @@ public class ProductReservationServiceTests
         Assert.AreEqual(1, _repository.Table.Count(x => x.OrderId == "o2"));
         _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e => e.Entity.OrderId == ""),
             It.IsAny<CancellationToken>()), Times.Exactly(2));
-    }
-
-    [TestMethod]
-    public async Task CancelReservationsByOrderId_DeletesTheSlotsOfADeletedProduct()
-    {
-        var kept = await InsertSlot(Day(10), "A", "o1");
-        var orphan = await InsertSlot(Day(11), "A", "o1", "deleted");
-
-        await _service.CancelReservationsByOrderId("o1");
-
-        Assert.IsTrue(string.IsNullOrEmpty((await _repository.GetByIdAsync(kept.Id))!.OrderId));
-        Assert.IsNull(await _repository.GetByIdAsync(orphan.Id));
-        _mediatorMock.Verify(x => x.Publish(It.Is<EntityDeleted<ProductReservation>>(e => e.Entity.Id == orphan.Id),
-            It.IsAny<CancellationToken>()), Times.Once);
-        _mediatorMock.Verify(x => x.Publish(It.IsAny<EntityUpdated<ProductReservation>>(),
-            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

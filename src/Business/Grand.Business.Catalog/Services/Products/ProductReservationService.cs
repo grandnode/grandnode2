@@ -20,7 +20,6 @@ public class ProductReservationService : IProductReservationService
 {
     private readonly IDateTimeService _dateTimeService;
     private readonly IMediator _mediator;
-    private readonly IRepository<Product> _productRepository;
     private readonly IRepository<ProductReservation> _productReservationRepository;
     private readonly IResourceLock _resourceLock;
     private readonly ISettingService _settingService;
@@ -28,7 +27,6 @@ public class ProductReservationService : IProductReservationService
 
     public ProductReservationService(
         IRepository<ProductReservation> productReservationRepository,
-        IRepository<Product> productRepository,
         IMediator mediator,
         IResourceLock resourceLock,
         ShoppingCartSettings shoppingCartSettings,
@@ -36,7 +34,6 @@ public class ProductReservationService : IProductReservationService
         ISettingService settingService)
     {
         _productReservationRepository = productReservationRepository;
-        _productRepository = productRepository;
         _mediator = mediator;
         _resourceLock = resourceLock;
         _shoppingCartSettings = shoppingCartSettings;
@@ -471,37 +468,10 @@ public class ProductReservationService : IProductReservationService
         if (slots.Count == 0)
             return;
 
-        var productIds = slots.Select(x => x.ProductId).Distinct().ToList();
-        List<ProductReservation> orphans, freed;
-        //under the products' locks, so a product deleted meanwhile cannot miss a slot freed here
-        await using (await _resourceLock.Acquire(productIds.Select(LockKey)))
-        {
-            var existing = await _productRepository.ToListAsync(_productRepository.Table
-                .Where(x => productIds.Contains(x.Id)).Select(x => x.Id));
+        await _productReservationRepository.UpdateManyAsync(x => x.OrderId == orderId,
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
 
-            //a freed slot of a deleted product would be vacant with nothing left to delete it
-            orphans = slots.Where(x => !existing.Contains(x.ProductId)).ToList();
-            freed = slots.Except(orphans).ToList();
-
-            if (orphans.Count > 0)
-            {
-                var orphanIds = orphans.Select(x => x.Id).ToList();
-                await _productReservationRepository.DeleteManyAsync(x => orphanIds.Contains(x.Id));
-            }
-
-            if (freed.Count > 0)
-            {
-                var freedIds = freed.Select(x => x.Id).ToList();
-                await _productReservationRepository.UpdateManyAsync(x => freedIds.Contains(x.Id),
-                    UpdateBuilder<ProductReservation>.Create().Set(x => x.OrderId, "").Set(x => x.OrderItemId, null));
-            }
-        }
-
-        foreach (var slot in orphans)
-            //event
-            await _mediator.EntityDeleted(slot);
-
-        foreach (var slot in freed)
+        foreach (var slot in slots)
         {
             slot.OrderId = "";
             slot.OrderItemId = null;
