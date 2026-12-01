@@ -260,10 +260,19 @@ public class ProductReservationService : IProductReservationService
         if (current.Count == 0)
             return false;
         //with no minutes the cart blocks no one, so there is nothing to write
-        if (minutes <= 0 || current.All(x => IsFreshHold(x, shoppingCartItem.Id, customerId, minutes)))
+        if (minutes <= 0)
             return true;
-
         var itemId = shoppingCartItem.Id;
+        //a range shortened still holds the days it dropped, which only the write below releases
+        if (current.All(x => IsFreshHold(x, itemId, customerId, minutes)))
+        {
+            var currentIds = current.Select(x => x.Id).ToList();
+            var dropped = await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
+                .Where(x => x.ShoppingCartItemId == itemId && !currentIds.Contains(x.Id)));
+            if (dropped.Count == 0)
+                return true;
+        }
+
         var heldUntil = DateTime.UtcNow.AddMinutes(minutes);
         List<ProductReservation> released;
         IList<ProductReservation> slots;

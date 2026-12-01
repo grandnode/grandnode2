@@ -874,6 +874,23 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public async Task TryHold_RangeShortenedWithinAFreshHold_ReleasesTheDroppedDays()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+        var a12 = await InsertSlot(Day(12), "A");
+        var item = DayRange(10, 13);
+        await Hold(item, DateTime.UtcNow.AddMinutes(9), a10, a11, a12);
+
+        item.RentalEndDateUtc = Day(12);
+        Assert.IsTrue(await _service.TryHold(DayProduct, item, "c1"));
+
+        Assert.IsNull((await _repository.GetByIdAsync(a12.Id))!.ShoppingCartItemId);
+        Assert.AreEqual(item.Id, (await _repository.GetByIdAsync(a10.Id))!.ShoppingCartItemId);
+        Assert.AreEqual(item.Id, (await _repository.GetByIdAsync(a11.Id))!.ShoppingCartItemId);
+    }
+
+    [TestMethod]
     public async Task TryHold_PublishesAnEventPerHeldAndReleasedSlot()
     {
         var a10 = await InsertSlot(Day(10), "A");
