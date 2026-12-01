@@ -1,3 +1,4 @@
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
 
@@ -64,6 +65,20 @@ public static class ProductReservationExtensions
         return product.IntervalUnitId == IntervalUnit.Day
             ? utcNow.ToStoreTime(storeTimeZone).Date.StoreTimeToUtc(storeTimeZone)
             : utcNow;
+    }
+
+    /// <summary>
+    ///     Gets the state of a slot at a moment: booked by an order, held by a cart until its hold ends, or free
+    /// </summary>
+    public static ReservationState State(this ProductReservation slot, DateTime utcNow)
+    {
+        if (!string.IsNullOrEmpty(slot.OrderId))
+            return ReservationState.Booked;
+
+        //a stored date is read back in UTC (MongoDB) or local time (LiteDB)
+        return slot.HeldUntilUtc.HasValue && slot.HeldUntilUtc.Value.ToUniversalTime() > utcNow
+            ? ReservationState.Held
+            : ReservationState.Free;
     }
 
     /// <summary>

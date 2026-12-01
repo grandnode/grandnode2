@@ -463,6 +463,105 @@ public class ProductReservationServiceTests
             It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    private async Task InsertSlotsInEveryState()
+    {
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", Date = Day(10), Resource = "Tent 1" });
+        await _repository.InsertAsync(new ProductReservation {
+            Id = "expired", ProductId = "1", Date = Day(11), Resource = "Tent 2", HeldUntilUtc = DateTime.UtcNow.AddMinutes(-1)
+        });
+        await _repository.InsertAsync(new ProductReservation {
+            Id = "held", ProductId = "1", Date = Day(12), Resource = "Tent 1", HeldUntilUtc = DateTime.UtcNow.AddMinutes(10)
+        });
+        await _repository.InsertAsync(new ProductReservation { Id = "booked", ProductId = "1", Date = Day(13), OrderId = "o1" });
+        await _repository.InsertAsync(new ProductReservation { Id = "other", ProductId = "2", Date = Day(10) });
+    }
+
+    private async Task<string[]> SearchIds(ReservationState? state = null, string? resource = null,
+        DateTime? from = null, DateTime? to = null)
+    {
+        var result = await _service.SearchProductReservations("1", from, to, state, resource);
+        return result.Select(x => x.Id).ToArray();
+    }
+
+    [TestMethod]
+    public async Task SearchProductReservations_ByState_KeepsTheSlotsInThatStateNow()
+    {
+        await InsertSlotsInEveryState();
+
+        CollectionAssert.AreEqual(new[] { "free", "expired", "held", "booked" }, await SearchIds());
+        //a hold that ended leaves the slot free
+        CollectionAssert.AreEqual(new[] { "free", "expired" }, await SearchIds(ReservationState.Free));
+        CollectionAssert.AreEqual(new[] { "held" }, await SearchIds(ReservationState.Held));
+        CollectionAssert.AreEqual(new[] { "booked" }, await SearchIds(ReservationState.Booked));
+    }
+
+    [TestMethod]
+    public async Task SearchProductReservations_ResourceAndRange_KeepOnlyThoseSlots()
+    {
+        await InsertSlotsInEveryState();
+
+        CollectionAssert.AreEqual(new[] { "free", "held" }, await SearchIds(resource: "Tent 1"));
+        CollectionAssert.AreEqual(new[] { "expired", "held" }, await SearchIds(from: Day(11), to: Day(13)));
+    }
+
+    [TestMethod]
+    public async Task SearchProductReservations_LiteDb_BookedAndFree()
+    {
+        _repository = new LiteDBRepositoryMock<ProductReservation>();
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
+            _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
+        //LiteDB stores the empty OrderId as null; no holds, as the mock reads dates back in local time
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", Date = Day(10), OrderId = "" });
+        await _repository.InsertAsync(new ProductReservation { Id = "booked", ProductId = "1", Date = Day(11), OrderId = "o1" });
+        await _repository.InsertAsync(new ProductReservation { Id = "other", ProductId = "2", Date = Day(10) });
+
+        CollectionAssert.AreEqual(new[] { "free" }, await SearchIds(ReservationState.Free));
+        CollectionAssert.AreEqual(new[] { "booked" }, await SearchIds(ReservationState.Booked));
+        CollectionAssert.AreEqual(Array.Empty<string>(), await SearchIds(ReservationState.Held));
+    }
+
+    [TestMethod]
+    public Task DeleteVacantReservations_DeletesOnlyTheProductsUnbookedSlots()
+    {
+        return DeletesOnlyTheProductsUnbookedSlots();
+    }
+
+    [TestMethod]
+    public Task DeleteVacantReservations_LiteDb_DeletesOnlyTheProductsUnbookedSlots()
+    {
+        _repository = new LiteDBRepositoryMock<ProductReservation>();
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
+            _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
+
+        return DeletesOnlyTheProductsUnbookedSlots();
+    }
+
+    private async Task DeletesOnlyTheProductsUnbookedSlots()
+    {
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", Date = Day(10), OrderId = "" });
+        await _repository.InsertAsync(new ProductReservation {
+            Id = "held", ProductId = "1", Date = Day(11), OrderId = "", HeldByCustomerId = "c1"
+        });
+        await _repository.InsertAsync(new ProductReservation { Id = "booked", ProductId = "1", Date = Day(12), OrderId = "o1" });
+        await _repository.InsertAsync(new ProductReservation { Id = "foreign", ProductId = "2", Date = Day(10), OrderId = "" });
+        await _repository.InsertAsync(new ProductReservation { Id = "unselected", ProductId = "1", Date = Day(13), OrderId = "" });
+
+        var deleted = await _service.DeleteVacantReservations("1", ["free", "held", "booked", "foreign", "missing"]);
+
+        Assert.AreEqual(2, deleted);
+        CollectionAssert.AreEquivalent(new[] { "booked", "foreign", "unselected" },
+            _repository.Table.Select(x => x.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task DeleteVacantReservations_NoIds_DeletesNothing()
+    {
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", Date = Day(10), OrderId = "" });
+
+        Assert.AreEqual(0, await _service.DeleteVacantReservations("1", []));
+        Assert.AreEqual(1, _repository.Table.Count());
+    }
+
     [TestMethod]
     public Task CancelReservationsByOrderItemId_FreesOnlyThatItemsSlots()
     {

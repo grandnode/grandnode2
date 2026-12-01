@@ -2892,4 +2892,40 @@
 	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes.Hint" Area="Admin">
 		<Value>How long a reservation slot added to the cart is kept for the customer; meanwhile no other customer can add it. Afterwards the slot is free for others again, and the cart holds it once more while nobody took it. 0 - the cart does not hold the slot.</Value>
 	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Deleted" Area="Admin">
+		<Value>Slots deleted: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.HeldUntil" Area="Admin">
+		<Value>Held until</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State" Area="Admin">
+		<Value>State</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Booked" Area="Admin">
+		<Value>Booked</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Free" Area="Admin">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Held" Area="Admin">
+		<Value>In a cart</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Deleted" Area="Vendor">
+		<Value>Slots deleted: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.HeldUntil" Area="Vendor">
+		<Value>Held until</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State" Area="Vendor">
+		<Value>State</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Booked" Area="Vendor">
+		<Value>Booked</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Free" Area="Vendor">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Held" Area="Vendor">
+		<Value>In a cart</Value>
+	</Resource>
 </Language>

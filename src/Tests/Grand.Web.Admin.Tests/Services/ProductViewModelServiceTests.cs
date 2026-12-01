@@ -488,6 +488,33 @@ public class ProductViewModelServiceTests
     }
 
     [TestMethod]
+    public async Task PrepareProductModel_ReservationProduct_CalendarListsFromTheStoresToday()
+    {
+        StockChangesOnlyThroughDocuments(false);
+        //far east of UTC, so the store's today is the date of its own clock
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Kiritimati");
+        var product = new Product { Name = "p", ProductTypeId = ProductType.Reservation };
+        _productReservationServiceMock.Setup(x => x.GetTimeZone(product)).ReturnsAsync(zone);
+        var model = new ProductModel();
+
+        await _productViewModelService.PrepareProductModel(model, product, false, false);
+
+        Assert.AreEqual(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date, model.ReservationList.SearchFrom);
+    }
+
+    [TestMethod]
+    public async Task PrepareProductModel_OtherProduct_NoCalendarFilter()
+    {
+        StockChangesOnlyThroughDocuments(false);
+        var model = new ProductModel();
+
+        await _productViewModelService.PrepareProductModel(model, new Product { Name = "p" }, false, false);
+
+        Assert.IsNull(model.ReservationList.SearchFrom);
+        _productReservationServiceMock.Verify(x => x.GetTimeZone(It.IsAny<Product>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task UpdateBulkEdit_ProductInExternalWarehouse_StockIgnored()
     {
         StockChangesOnlyThroughDocuments(false);

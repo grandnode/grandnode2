@@ -284,6 +284,11 @@ public class ProductViewModelService(
                 ? dateTimeService.ConvertToUserTime(product.UpdatedOnUtc.Value, DateTimeKind.Utc)
                 : null;
 
+            //the calendar lists the slots from the store's today on
+            if (product.ProductTypeId == ProductType.Reservation)
+                model.ReservationList.SearchFrom = DateTime.UtcNow
+                    .ToStoreTime(await productReservationService.GetTimeZone(product)).Date;
+
             //parent grouped product
             var parentGroupedProduct = await productService.GetProductById(product.ParentGroupedProductId);
             if (parentGroupedProduct != null)

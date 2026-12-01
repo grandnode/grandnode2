@@ -63,5 +63,6 @@
   CopyProductModel: {
     CopyImages: false,
     Published: false
-  }
+  },
+  ReservationList: {}
 }

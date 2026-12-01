@@ -445,6 +445,10 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     //copy product
     public CopyProductModel CopyProductModel { get; set; } = new();
 
+    //the filters of the calendar grid, read by its own requests; never saved with the product
+    [BindNever]
+    public ReservationListModel ReservationList { get; set; } = new();
+
     //ACL (customer groups)
     [UIHint("CustomerGroups")]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.LimitedToGroups")]
@@ -790,6 +794,29 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
         public string? OrderId { get; set; }
         public string? ProductId { get; set; }
         public string? Duration { get; set; }
+        public int? OrderNumber { get; set; }
+        public int State { get; set; }
+        public DateTime? HeldUntil { get; set; }
+    }
+
+    public class ReservationListModel : BaseModel
+    {
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.StartDate")]
+        [UIHint("DateNullable")]
+        public DateTime? SearchFrom { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.EndDate")]
+        [UIHint("DateNullable")]
+        public DateTime? SearchTo { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Calendar.State")]
+        public int? SearchState { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Resource")]
+        public string? SearchResource { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Parameter")]
+        public string? SearchParameter { get; set; }
     }
 
     public class BidModel : BaseEntityModel
