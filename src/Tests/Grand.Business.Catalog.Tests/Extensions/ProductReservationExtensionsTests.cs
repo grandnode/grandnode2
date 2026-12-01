@@ -1,4 +1,5 @@
 using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Globalization;
@@ -75,5 +76,80 @@ public class ProductReservationExtensionsTests
         {
             CultureInfo.CurrentCulture = culture;
         }
+    }
+
+    // --- availability ----------------------------------------------------------------------------------
+
+    private static string[] LastEndDates(IEnumerable<ProductReservation> slots, Product product)
+    {
+        return slots.AvailableDays(product, Warsaw)
+            .Select(x => $"{x.Date:MM-dd}>{x.LastEndDate:MM-dd}")
+            .ToArray();
+    }
+
+    [TestMethod]
+    public void AvailableDays_ARangeReachesOnlyAsFarAsOneResource()
+    {
+        //every day from the 10th to the 14th has a free resource, but none has them all
+        var slots = new[] {
+            Slot(1, 10, "A"), Slot(1, 11, "A"), Slot(1, 12, "A"),
+            Slot(1, 12, "B"), Slot(1, 13, "B"), Slot(1, 14, "B")
+        };
+
+        //the end date is not booked: a range ends the day after its last free day
+        CollectionAssert.AreEqual(new[] { "01-10>01-13", "01-11>01-13", "01-12>01-15", "01-13>01-15", "01-14>01-15" },
+            LastEndDates(slots, DayProduct));
+    }
+
+    [TestMethod]
+    public void AvailableDays_BothDatesBooked_EndsOnTheLastFreeDay()
+    {
+        var product = new Product {
+            ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day, IncBothDate = true
+        };
+        var slots = new[] { Slot(1, 10, "A"), Slot(1, 11, "A") };
+
+        CollectionAssert.AreEqual(new[] { "01-10>01-11", "01-11>01-11" }, LastEndDates(slots, product));
+    }
+
+    [TestMethod]
+    public void AvailableDays_AGapEndsTheRange()
+    {
+        var slots = new[] { Slot(1, 12, "A"), Slot(1, 10, "A"), Slot(1, 13, "A") };
+
+        CollectionAssert.AreEqual(new[] { "01-10>01-11", "01-12>01-14", "01-13>01-14" },
+            LastEndDates(slots, DayProduct));
+    }
+
+    [TestMethod]
+    public void AvailableDays_AcrossSpringClockChange_KeepsTheStoreDays()
+    {
+        var slots = new[] { Slot(3, 30, "A"), Slot(3, 31, "A"), Slot(4, 1, "A") };
+
+        CollectionAssert.AreEqual(new[] { "03-30>04-02", "03-31>04-02", "04-01>04-02" },
+            LastEndDates(slots, DayProduct));
+    }
+
+    [TestMethod]
+    public void AvailableSlots_ByStoreDate_AtStoreTime_EarliestFirst()
+    {
+        var slots = new[] {
+            //00:30 on the 11th in Warsaw
+            new ProductReservation {
+                Id = "r3", Date = new DateTime(2030, 1, 10, 23, 30, 0, DateTimeKind.Utc), Parameter = "Room A",
+                Duration = "1 hour"
+            },
+            new ProductReservation { Id = "r2", Date = new DateTime(2030, 1, 10, 9, 0, 0, DateTimeKind.Utc) },
+            new ProductReservation { Id = "r1", Date = new DateTime(2030, 1, 10, 8, 0, 0, DateTimeKind.Utc) }
+        };
+
+        var dates = slots.AvailableSlots(Warsaw);
+
+        CollectionAssert.AreEqual(new[] { new DateTime(2030, 1, 10), new DateTime(2030, 1, 11) },
+            dates.Select(x => x.Date).ToArray());
+        Assert.IsTrue(dates.All(x => x.LastEndDate == null));
+        CollectionAssert.AreEqual(new[] { "r1", "r2" }, dates[0].Slots.Select(x => x.Id).ToArray());
+        Assert.AreEqual(new ReservationAvailableSlot("r3", new DateTime(2030, 1, 11, 0, 30, 0), "Room A", "1 hour"),
+            dates[1].Slots.Single());
     }
 }

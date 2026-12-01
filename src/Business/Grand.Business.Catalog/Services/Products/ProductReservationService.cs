@@ -6,6 +6,7 @@ using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Catalog;
+using Grand.Domain.Customers;
 using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Infrastructure.Extensions;
@@ -178,6 +179,34 @@ public class ProductReservationService : IProductReservationService
             .OrderBy(x => x.Date)
             .ThenBy(x => x.Parameter, StringComparer.Ordinal)
             .ToList();
+    }
+
+    public virtual async Task<IList<ReservationAvailableDate>> GetAvailability(Product product, Customer customer,
+        DateTime firstDate, DateTime lastDate, string? parameter)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(customer);
+
+        var byDays = product.IntervalUnitId == IntervalUnit.Day;
+        var storeTimeZone = await GetTimeZone(product);
+        var from = firstDate.Date.StoreTimeToUtc(storeTimeZone);
+        var to = lastDate.Date.AddDays(1).StoreTimeToUtc(storeTimeZone);
+        var firstBookable = product.FirstBookableSlot(DateTime.UtcNow, storeTimeZone);
+        if (from < firstBookable)
+            from = firstBookable;
+        if (to <= from)
+            return [];
+
+        //a range books one resource whatever the parameter of its slots, as the cart does
+        var free = await GetProductReservationsByProductId(product.Id, true, from, to,
+            parameter: byDays ? null : parameter, availableToCustomerId: customer.Id);
+        if (byDays)
+            return free.AvailableDays(product, storeTimeZone);
+
+        //a slot of the cart is not offered for a second item
+        var inCart = customer.ShoppingCartItems.Where(x => !string.IsNullOrEmpty(x.ReservationId))
+            .Select(x => x.ReservationId).ToHashSet();
+        return free.Where(x => !inCart.Contains(x.Id)).AvailableSlots(storeTimeZone);
     }
 
     public virtual async Task<IList<ProductReservation>?> TryBook(Product product,

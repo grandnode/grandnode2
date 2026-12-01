@@ -47,6 +47,56 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
+    ///     Gets the store dates free slots of a product by days start a range on, each with the last end date a range
+    ///     starting on it can take on one resource: the end of the run of free days that follows it, a day later when
+    ///     the end date is not booked
+    /// </summary>
+    /// <returns>One entry per date, the earliest first</returns>
+    public static IList<ReservationAvailableDate> AvailableDays(this IEnumerable<ProductReservation> freeSlots,
+        Product product, TimeZoneInfo storeTimeZone)
+    {
+        var lastEndDates = new Dictionary<DateTime, DateTime>();
+        //the resources as FindGroupToBook groups them: a range books one
+        foreach (var group in freeSlots.GroupBy(x => x.Resource))
+        {
+            DateTime runEnd = default, nextDay = default;
+            //walked from the last day back: a day followed by a free one ends where that one does
+            foreach (var day in group.Select(x => x.Date.ToStoreTime(storeTimeZone).Date).Distinct()
+                         .OrderDescending())
+            {
+                if (day.AddDays(1) != nextDay)
+                    runEnd = day;
+                nextDay = day;
+
+                var lastEndDate = product.IncBothDate ? runEnd : runEnd.AddDays(1);
+                if (!lastEndDates.TryGetValue(day, out var known) || lastEndDate > known)
+                    lastEndDates[day] = lastEndDate;
+            }
+        }
+
+        return lastEndDates.OrderBy(x => x.Key)
+            .Select(x => new ReservationAvailableDate(x.Key, x.Value, []))
+            .ToList();
+    }
+
+    /// <summary>
+    ///     Gets the free slots of a product by minutes or hours by their store dates, at their store times
+    /// </summary>
+    /// <returns>One entry per date, the earliest first, its slots the earliest first</returns>
+    public static IList<ReservationAvailableDate> AvailableSlots(this IEnumerable<ProductReservation> freeSlots,
+        TimeZoneInfo storeTimeZone)
+    {
+        return freeSlots
+            .Select(x => (Slot: x, Time: x.Date.ToStoreTime(storeTimeZone)))
+            .GroupBy(x => x.Time.Date)
+            .OrderBy(x => x.Key)
+            .Select(g => new ReservationAvailableDate(g.Key, null, g.OrderBy(x => x.Time)
+                .Select(x => new ReservationAvailableSlot(x.Slot.Id, x.Time, x.Slot.Parameter, x.Slot.Duration))
+                .ToList()))
+            .ToList();
+    }
+
+    /// <summary>
     ///     Gets the reservations of a resource that fall within the rental period
     /// </summary>
     public static IEnumerable<ProductReservation> InRentalPeriod(this IEnumerable<ProductReservation> reservations,
