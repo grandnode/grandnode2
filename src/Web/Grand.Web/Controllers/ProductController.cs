@@ -27,6 +27,7 @@ using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using Grand.SharedKernel.Attributes;
 using Grand.SharedKernel.Extensions;
 using Grand.Web.Common.Localization;
@@ -272,6 +273,43 @@ public class ProductController : BasePublicController
             .Select(x => new { x.First().Id, Date = x.Key.ToStoreTime(storeTimeZone) }).ToList();
 
         return Json(toReturn);
+    }
+
+    /// <summary>
+    ///     What the customer can book of a reservation product between two store dates (yyyy-MM-dd, both included): by
+    ///     days, a year at most, each date a range starts on with the last end date it can take on one resource; by
+    ///     minutes or hours, a month at most, each date with its free slots. A cart item edited keeps its own slots.
+    /// </summary>
+    [HttpGet]
+    public virtual async Task<IActionResult> ReservationAvailability(string productId, DateTime from, DateTime to,
+        string? parameter, string? shoppingCartItemId,
+        [FromServices] IProductReservationService productReservationService)
+    {
+        var product = await _productService.GetProductById(productId);
+        if (product is not { ProductTypeId: ProductType.Reservation } || !await CanViewOnStorefront(product))
+            return Json(Array.Empty<object>());
+
+        //the slots of a month by minutes or hours are already many to read at once
+        var maxDates = product.IntervalUnitId == IntervalUnit.Day ? 366 : 31;
+        if (to.Year > 9998 || to < from || (to - from).TotalDays >= maxDates)
+            return Json(Array.Empty<object>());
+
+        var dates = await productReservationService.GetAvailability(product,
+            _contextAccessor.WorkContext.CurrentCustomer, from, to, parameter, shoppingCartItemId);
+
+        //store dates and times as written, whatever the time zone of the browser
+        if (product.IntervalUnitId == IntervalUnit.Day)
+            return Json(dates.Select(x => new {
+                Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                LastEndDate = x.LastEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            }));
+
+        return Json(dates.Select(x => new {
+            Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            Slots = x.Slots.Select(s => new {
+                s.Id, Time = s.Time.ToString("HH:mm", CultureInfo.InvariantCulture), s.Parameter, s.Duration
+            })
+        }));
     }
 
     #endregion
