@@ -26,6 +26,7 @@ const BY_DAYS = 10
 // ReservationAvailability reads a year of dates at most (a month for hours)
 const DAYS_READ = 365
 const DAY_MS = 24 * 60 * 60 * 1000
+const STALE = Symbol('stale')
 
 const toDate = iso => new Date(iso + 'T00:00:00Z')
 const toIso = date => date.toISOString().slice(0, 10)
@@ -153,9 +154,6 @@ const ReservationPicker = {
         }
     },
     watch: {
-        parameter() {
-            this.refresh()
-        },
         // the quick view keeps the picker when it opens another product, or the same one again
         product() {
             this.generation++
@@ -215,6 +213,7 @@ const ReservationPicker = {
             if (this.byDays) this.readDays(this.month)
             else this.readSlots(this.month)
         },
+        // resolves to the dates read, null when the read failed, STALE when a refresh came first
         request(from, to) {
             const generation = this.generation
             this.loading++
@@ -227,11 +226,13 @@ const ReservationPicker = {
                     shoppingCartItemId: this.shoppingCartItemId || null
                 }
             })
-                .then(({ data }) => (generation === this.generation ? data : null))
+                .then(({ data }) => data)
                 .catch(error => {
                     notifyRequestError(error, this.res.warning)
                     return null
                 })
+                // what a refresh replaced is left alone: it belongs to the reads started after it
+                .then(dates => (generation === this.generation ? dates : STALE))
                 .finally(() => this.loading--)
         },
         // a year from the month shown, unless a read already covers the month
@@ -243,6 +244,7 @@ const ReservationPicker = {
             const range = { from, to: addDays(from, DAYS_READ) }
             this.readRanges.push(range)
             return this.request(range.from, range.to).then(dates => {
+                if (dates === STALE) return
                 if (!dates) {
                     this.readRanges = this.readRanges.filter(x => x !== range)
                     return
@@ -264,6 +266,7 @@ const ReservationPicker = {
             if (this.readMonths[month]) return
             this.readMonths[month] = true
             this.request(month, monthEnd(month)).then(dates => {
+                if (dates === STALE) return
                 if (!dates) {
                     delete this.readMonths[month]
                     return
@@ -295,7 +298,7 @@ const ReservationPicker = {
 <div class="reservation-info">
     <div v-if="parameters.length" class="reservation-parameter mb-2">
         <label :for="uid + '-parameter'" class="col-form-label">{{ res.parameter }}:</label>
-        <select :id="uid + '-parameter'" v-model="parameter" class="form-select">
+        <select :id="uid + '-parameter'" v-model="parameter" class="form-select" @change="refresh">
             <option v-for="item in parameters" :key="item.Value" :value="item.Value">{{ item.Text }}</option>
         </select>
     </div>
