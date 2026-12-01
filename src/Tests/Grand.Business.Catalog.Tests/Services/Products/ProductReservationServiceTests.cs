@@ -1032,6 +1032,44 @@ public class ProductReservationServiceTests
         Assert.AreEqual("other", (await _repository.GetByIdAsync(others.Id))!.ShoppingCartItemId);
     }
 
+    [TestMethod]
+    public async Task GetHeldUntil_HeldItem_ReturnsTheEarliestEnd()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+        var item = DayRange(10, 12);
+        var first = DateTime.UtcNow.AddMinutes(5);
+        await Hold(item, first, a10);
+        await Hold(item, first.AddMinutes(3), a11);
+
+        var heldUntil = await _service.GetHeldUntil(item);
+
+        //a stored date keeps milliseconds only
+        Assert.IsLessThan(TimeSpan.FromMilliseconds(1), (heldUntil!.Value - first).Duration());
+    }
+
+    [TestMethod]
+    public async Task GetHeldUntil_HoldEnded_ReturnsNull()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        var item = new ShoppingCartItem { ProductId = "p1", ReservationId = slot.Id };
+        await Hold(item, DateTime.UtcNow.AddMinutes(-1), slot);
+
+        Assert.IsNull(await _service.GetHeldUntil(item));
+    }
+
+    [TestMethod]
+    public async Task GetHeldUntil_NoHoldOfTheItem_ReturnsNull()
+    {
+        var booked = await InsertSlot(Day(10), "A", "o1");
+        var others = await InsertSlot(Day(11), "A");
+        var item = DayRange(10, 12);
+        await Hold(item, booked);
+        await Hold(new ShoppingCartItem { Id = "other" }, others);
+
+        Assert.IsNull(await _service.GetHeldUntil(item));
+    }
+
     // --- GenerateCalendar ------------------------------------------------------------------------------
 
     //2030-01-07 is a Monday; unspecified kind, as the admin form posts the dates

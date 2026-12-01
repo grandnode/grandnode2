@@ -519,6 +519,13 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
             foreach (var warning in itemWarnings)
                 cartItemModel.Warnings.Add(warning);
 
+            //read after the warnings: checking the item renews its hold, or finds its slots taken
+            if (product.ProductTypeId == ProductType.Reservation &&
+                await _productReservationService.GetHeldUntil(sci) is { } heldUntil)
+                cartItemModel.ReservationInfo += "<br>" + string.Format(
+                    _translationService.GetResource("ShoppingCart.Reservation.HeldUntil"),
+                    heldUntil.ToStoreTime(await _productReservationService.GetTimeZone(product)).ToString("t"));
+
             model.Items.Add(cartItemModel);
         }
 

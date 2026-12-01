@@ -2928,4 +2928,7 @@
 	<Resource Name="Vendor.Catalog.Products.Calendar.State.Held" Area="Vendor">
 		<Value>In a cart</Value>
 	</Resource>
+	<Resource Name="ShoppingCart.Reservation.HeldUntil" Area="Front">
+		<Value>Held for you until {0}</Value>
+	</Resource>
 </Language>

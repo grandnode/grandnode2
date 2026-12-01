@@ -84,6 +84,13 @@ public interface IProductReservationService
     Task ReleaseHolds(ShoppingCartItem shoppingCartItem);
 
     /// <summary>
+    ///     Gets when the hold of a cart item on its slots ends
+    /// </summary>
+    /// <param name="shoppingCartItem">Cart item</param>
+    /// <returns>The end in UTC, or null when the item holds no slot now</returns>
+    Task<DateTime?> GetHeldUntil(ShoppingCartItem shoppingCartItem);
+
+    /// <summary>
     ///     Adds to the product's calendar the slots of a plan it does not have yet. A slot it has is one with the same
     ///     date, resource and parameter; for a quantity, only the missing ones are added.
     /// </summary>
