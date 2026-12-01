@@ -53,12 +53,10 @@ public class ProductReservationService : IProductReservationService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <param name="parameter">Only the slots with this parameter; all when empty</param>
-    /// <param name="availableToCustomerId">Leave out the slots held now in the cart of any other customer</param>
     /// <returns>Product reservations</returns>
     public virtual async Task<IPagedList<ProductReservation>> GetProductReservationsByProductId(string productId,
         bool? showVacant, DateTime? from, DateTime? to,
-        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null,
-        string? availableToCustomerId = null)
+        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null)
     {
         var query = _productReservationRepository.Table.Where(x => x.ProductId == productId);
 
@@ -75,14 +73,6 @@ public class ProductReservationService : IProductReservationService
 
         if (!string.IsNullOrEmpty(parameter))
             query = query.Where(x => x.Parameter == parameter);
-
-        if (!string.IsNullOrEmpty(availableToCustomerId))
-        {
-            //the customer's own holds stay, so an item edited in the cart can keep or extend its dates
-            var now = DateTime.UtcNow;
-            query = query.Where(x =>
-                x.HeldUntilUtc == null || x.HeldUntilUtc <= now || x.HeldByCustomerId == availableToCustomerId);
-        }
 
         query = query.OrderBy(x => x.Date);
         return await _productReservationRepository.PagedAsync(query, pageIndex, pageSize);

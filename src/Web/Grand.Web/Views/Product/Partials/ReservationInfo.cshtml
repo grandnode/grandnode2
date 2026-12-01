@@ -1,54 +1,37 @@
 ﻿@using System.Globalization
 @model ProductDetailsModel
-@inject SeoSettings seoSettings
-<div>
-    @if (Model.Parameters.Any())
-    {
-        <div class="container" style="margin-left:-15px">
-            <label for="parameterDropdown" class="col-form-label">@Loc["Products.AdditionalParameter"]:</label>
-            <select class="form-select form-control" name="parameterDropdown" id="parameterDropdown">
-                @foreach (var parameter in Model.Parameters)
-                {
-                    <option value="@parameter.Value">@parameter.Text</option>
-                }
-            </select>
-        </div>
-    }
-
-    @if (Model.IntervalUnit == IntervalUnit.Day)
-    {
-        <div>
-            <h5>@Loc["Products.Reservation.DateFrom"]:</h5>
-            <input name="reservationDatepickerFrom" id="reservationDatepickerFrom" class="form-control datepicker"/>
-        </div>
-        <div>
-            <h5>@Loc["Products.Reservation.DateTo"]:</h5>
-            <input name="reservationDatepickerTo" id="reservationDatepickerTo" class="form-control datepicker"/>
-        </div>
-    }
-    else
-    {
-        <div>
-            <h5>@Loc["Products.Reservation.Date"]:</h5>
-            <input id="reservationDatepicker" class="form-control datepicker"/>
-        </div>
-        <div>
-            <h5 style="margin-top:10px">@Loc["Products.Reservation.Hour"]:</h5>
-            <div id="hoursDiv" class="d-inline-flex flex-wrap" data-bs-toggle="buttons"></div>
-        </div>
-    }
+@* the picker is its own island inside the product page's: views/reservation-picker.js *@
+<div vue-island="reservationInfo">
+    <reservation-picker :product="reservationInfo.product" :shopping-cart-item-id="reservationInfo.shoppingCartItemId" :options="reservationInfo"></reservation-picker>
 </div>
 
 <script type="application/json" data-grand-vm="reservationInfo">@Json.Serialize(new {
-                                                                    productId = Model.Id,
-                                                                    start = new {
-                                                                        date = Model.StartDate.ToString("d", CultureInfo.CreateSpecificCulture("en-US")),
-                                                                        year = Model.StartDate.Year,
-                                                                        month = Model.StartDate.Month
+                                                                    name = "reservationInfo",
+                                                                    product = new {
+                                                                        Model.Id,
+                                                                        Model.IntervalUnit,
+                                                                        Model.IncBothDate,
+                                                                        Parameters = Model.Parameters.Select(x => new { x.Text, x.Value }),
+                                                                        Model.StartDate,
+                                                                        Model.RentalStartDateUtc,
+                                                                        Model.RentalEndDateUtc,
+                                                                        Model.RentalReservationId
                                                                     },
+                                                                    shoppingCartItemId = Model.AddToCart.UpdatedShoppingCartItemId,
+                                                                    culture = CultureInfo.CurrentCulture.Name,
                                                                     routes = new {
-                                                                        datesForMonth = Url.Action("GetDatesForMonth", "Product"),
-                                                                        attributeChange = Url.Action("productdetails_attributechange", "product", new { productId = Model.Id })
+                                                                        availability = Url.Action("ReservationAvailability", "Product"),
+                                                                        attributeChange = Url.Action("productdetails_attributechange", "Product")
                                                                     },
-                                                                    res = new { noAvailableReservations = Loc["Products.Noavailablereservations"].ToString() }
+                                                                    res = new {
+                                                                        parameter = Loc["Products.AdditionalParameter"].ToString(),
+                                                                        date = Loc["Products.Reservation.Date"].ToString(),
+                                                                        dateFrom = Loc["Products.Reservation.DateFrom"].ToString(),
+                                                                        dateTo = Loc["Products.Reservation.DateTo"].ToString(),
+                                                                        hour = Loc["Products.Reservation.Hour"].ToString(),
+                                                                        noAvailableReservations = Loc["Products.Noavailablereservations"].ToString(),
+                                                                        previous = Loc["Pager.Previous"].ToString(),
+                                                                        next = Loc["Pager.Next"].ToString(),
+                                                                        warning = Loc["common.warning"].ToString()
+                                                                    }
                                                                 })</script>

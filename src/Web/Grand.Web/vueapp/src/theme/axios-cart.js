@@ -206,18 +206,6 @@ var AxiosCart = {
 
                 window.bootstrap.Modal.getOrCreateInstance(document.getElementById('ModalQuickView')).show();
 
-                if (response.data.model.ProductType == 20) {
-
-                    var fullDate = new Date(response.data.model.StartDate).toLocaleDateString('en-US');
-                    var year = new Date(response.data.model.StartDate).getFullYear();
-                    var month = new Date(response.data.model.StartDate).getUTCMonth() + 1;
-
-                    Object.assign(window.vm.PopupQuickViewVueModal, { ReservationFullDate: fullDate });
-                    Object.assign(window.vm.PopupQuickViewVueModal, { ReservationYear: year });
-                    Object.assign(window.vm.PopupQuickViewVueModal, { ReservationMonth: month });
-
-                }
-
             }
         }
         if (response.data.message) {
@@ -227,9 +215,8 @@ var AxiosCart = {
                 window.bootstrap.Modal.getOrCreateInstance(document.getElementById('ModalQuickView')).hide();
                 window.bootstrap.Modal.getOrCreateInstance(document.getElementById('ModalAddToCart')).show();
                 if (response.data.refreshreservation == true) {
-                    var dropdown = document.querySelector("#parameterDropdown");
-                    var param = dropdown ? dropdown.value : "";
-                    window.Reservation.fillAvailableDates(window.Reservation.currentYear, window.Reservation.currentMonth, param, true);
+                    //the reservation picker (views/reservation-picker.js) asks again what is free
+                    document.dispatchEvent(new CustomEvent('grand:reservation-booked'));
                 }
 
             }

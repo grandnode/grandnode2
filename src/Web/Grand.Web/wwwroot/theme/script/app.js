@@ -532,15 +532,6 @@ var vm = Vue.shell({
                 }
             })
         },
-        initReservationQV: function () {
-            if (vm.PopupQuickViewVueModal !== null && vm.PopupQuickViewVueModal.ProductType == 20) {
-                var productId = vm.PopupQuickViewVueModal.Id;
-                var fullDate = vm.PopupQuickViewVueModal.ReservationFullDate;
-                var year = vm.PopupQuickViewVueModal.ReservationYear;
-                var month = vm.PopupQuickViewVueModal.ReservationMonth;
-                Reservation.init(fullDate, year, month, "No available reservations", "/Product/GetDatesForMonth", productId, "/product/productdetails_attributechange?productId=" + productId);
-            }
-        },
         getLinkedProductsQV: function (id) {
             axios({
                 url: '/Product/RelatedProducts',

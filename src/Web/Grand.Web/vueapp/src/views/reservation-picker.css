@@ -1,0 +1,92 @@
+/*
+ * The reservation picker's calendar (replaces pikaday.css). Text keeps the theme's
+ * colour and the highlights are translucent, so a dark theme needs no override.
+ */
+.reservation-calendar {
+    max-width: 22rem;
+    margin-block: .5rem;
+}
+
+.reservation-calendar__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-block-end: .25rem;
+}
+
+.reservation-calendar__title {
+    font-weight: 600;
+    text-transform: capitalize;
+}
+
+.reservation-calendar__nav {
+    color: inherit;
+}
+
+.reservation-calendar__nav:disabled {
+    border-color: transparent;
+}
+
+.reservation-calendar__grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+}
+
+.reservation-calendar__weekday {
+    padding-block: .25rem;
+    font-size: .75rem;
+    text-align: center;
+    opacity: .7;
+}
+
+.reservation-calendar__day {
+    aspect-ratio: 1;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: .25rem;
+    background: transparent;
+    color: inherit;
+    font-size: .875rem;
+}
+
+.reservation-calendar__day:not(:disabled):hover,
+.reservation-calendar__day.is-in-range {
+    background: rgba(var(--bs-primary-rgb), .15);
+}
+
+.reservation-calendar__day:focus-visible {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 1px;
+}
+
+.reservation-calendar__day:disabled {
+    opacity: .35;
+    cursor: default;
+}
+
+/* the text colour stays the theme's: a fixed white was unreadable on a light primary */
+.reservation-calendar__day.is-selected,
+.reservation-calendar__day.is-selected:hover {
+    border-color: currentColor;
+    background: rgba(var(--bs-primary-rgb), .3);
+    font-weight: 700;
+    opacity: 1;
+}
+
+.reservation-calendar__empty {
+    margin: .5rem 0 0;
+    font-size: .875rem;
+}
+
+.reservation-dates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 2rem;
+}
+
+.reservation-slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+}

@@ -1,4 +1,5 @@
-﻿<div class="modal fade" id="ModalQuickView" tabindex="-1" aria-hidden="true" vue-island>
+﻿@using System.Globalization
+<div class="modal fade" id="ModalQuickView" tabindex="-1" aria-hidden="true" vue-island="reservationQuickView">
     <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-body">
@@ -233,3 +234,23 @@
     </div>
 </div>
 <script type="application/json" data-grand-vm="quickViewModal">{"elements":{"modalId":"ModalQuickView"}}</script>
+@* the routes and labels of the reservation picker in Partials/QuickView/ReservationInfo *@
+<script type="application/json" data-grand-vm="reservationInfo">@Json.Serialize(new {
+                                                                    name = "reservationQuickView",
+                                                                    culture = CultureInfo.CurrentCulture.Name,
+                                                                    routes = new {
+                                                                        availability = Url.Action("ReservationAvailability", "Product"),
+                                                                        attributeChange = Url.Action("productdetails_attributechange", "Product")
+                                                                    },
+                                                                    res = new {
+                                                                        parameter = Loc["Products.AdditionalParameter"].ToString(),
+                                                                        date = Loc["Products.Reservation.Date"].ToString(),
+                                                                        dateFrom = Loc["Products.Reservation.DateFrom"].ToString(),
+                                                                        dateTo = Loc["Products.Reservation.DateTo"].ToString(),
+                                                                        hour = Loc["Products.Reservation.Hour"].ToString(),
+                                                                        noAvailableReservations = Loc["Products.Noavailablereservations"].ToString(),
+                                                                        previous = Loc["Pager.Previous"].ToString(),
+                                                                        next = Loc["Pager.Next"].ToString(),
+                                                                        warning = Loc["common.warning"].ToString()
+                                                                    }
+                                                                })</script>

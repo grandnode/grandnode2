@@ -5,6 +5,7 @@ using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
+using Grand.Domain.Permissions;
 using Grand.Infrastructure;
 using Grand.Mediator;
 using Grand.Web.Common.Localization;
@@ -32,6 +33,7 @@ public class ProductControllerReservationAvailabilityTests
     private readonly Mock<IAclService> _aclServiceMock = new();
     private readonly ProductController _controller;
     private readonly Customer _customer = new() { Id = "c1" };
+    private readonly Mock<IPermissionService> _permissionServiceMock = new();
 
     private readonly Product _product = new() {
         Id = "p1", Published = true, ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day
@@ -65,7 +67,7 @@ public class ProductControllerReservationAvailabilityTests
             new Mock<IRequestTranslationService>().Object,
             new Mock<IRecentlyViewedProductsService>().Object,
             _aclServiceMock.Object,
-            new Mock<IPermissionService>().Object,
+            _permissionServiceMock.Object,
             new Mock<IMediator>().Object,
             new CatalogSettings { AllowViewUnpublishedProductPage = false },
             new CaptchaSettings(),
@@ -126,6 +128,43 @@ public class ProductControllerReservationAvailabilityTests
 
         Assert.AreEqual(0, dates.GetArrayLength());
         AssertNotAsked();
+    }
+
+    [TestMethod]
+    public async Task UnpublishedProduct_CatalogManagerPreviewIsAnswered()
+    {
+        _product.Published = false;
+        _permissionServiceMock.Setup(x => x.Authorize(StandardPermission.ManageProducts, _customer))
+            .ReturnsAsync(true);
+        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 11), []));
+
+        var dates = await GetAvailability();
+
+        Assert.AreEqual(1, dates.GetArrayLength());
+    }
+
+    [TestMethod]
+    public async Task ProductOutsideItsAvailabilityWindow_ReturnsNothing()
+    {
+        _product.AvailableEndDateTimeUtc = DateTime.UtcNow.AddDays(-1);
+
+        var dates = await GetAvailability();
+
+        Assert.AreEqual(0, dates.GetArrayLength());
+        AssertNotAsked();
+    }
+
+    [TestMethod]
+    public async Task ProductOutsideItsAvailabilityWindow_CatalogManagerPreviewIsAnswered()
+    {
+        _product.AvailableStartDateTimeUtc = DateTime.UtcNow.AddDays(30);
+        _permissionServiceMock.Setup(x => x.Authorize(StandardPermission.ManageProducts, _customer))
+            .ReturnsAsync(true);
+        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 11), []));
+
+        var dates = await GetAvailability();
+
+        Assert.AreEqual(1, dates.GetArrayLength());
     }
 
     [TestMethod]
