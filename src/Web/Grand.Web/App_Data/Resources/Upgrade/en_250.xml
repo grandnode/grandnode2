@@ -2931,6 +2931,9 @@
 	<Resource Name="ShoppingCart.Reservation.HeldUntil" Area="Front">
 		<Value>Held for you until {0}</Value>
 	</Resource>
+	<Resource Name="Admin.Settings.Customer.HideReservationsTab" Area="Admin">
+		<Value>Hide 'Reservations' tab</Value>
+	</Resource>
 	<Resource Name="Account.Reservations" Area="Front">
 		<Value>Reservations</Value>
 	</Resource>

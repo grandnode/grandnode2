@@ -90,7 +90,7 @@ public class GetCustomerReservationsHandler : IRequestHandler<GetCustomerReserva
                     new[] { reservation.Resource, reservation.Parameter }.Where(x => !string.IsNullOrEmpty(x))),
                 OrderId = reservation.OrderId,
                 OrderNumber = order?.OrderNumber ?? 0,
-                IsPast = reservation.LastDate.ToUniversalTime() < upcomingFrom
+                IsPast = reservation.LastDate < upcomingFrom
             });
         }
 

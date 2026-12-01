@@ -1,4 +1,3 @@
-using Grand.Business.Core.Queries.Catalog;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
 using Grand.Mediator;
@@ -20,12 +19,15 @@ namespace Grand.Web.Controllers;
 public class ReservationController : BasePublicController
 {
     private readonly IContextAccessor _contextAccessor;
+    private readonly CustomerSettings _customerSettings;
     private readonly IMediator _mediator;
 
-    public ReservationController(IContextAccessor contextAccessor, IMediator mediator)
+    public ReservationController(IContextAccessor contextAccessor, IMediator mediator,
+        CustomerSettings customerSettings)
     {
         _contextAccessor = contextAccessor;
         _mediator = mediator;
+        _customerSettings = customerSettings;
     }
 
     //My account / Reservations
@@ -33,13 +35,12 @@ public class ReservationController : BasePublicController
     [CustomerGroupAuthorize(SystemCustomerGroupNames.Registered)]
     public virtual async Task<IActionResult> List(OrderPagingModel command)
     {
-        var store = _contextAccessor.StoreContext.CurrentStore;
-        if (!await _mediator.Send(new HasReservationProductsQuery { StoreId = store.Id }))
+        if (_customerSettings.HideReservationsTab)
             return RedirectToRoute("CustomerInfo");
 
         var model = await _mediator.Send(new GetCustomerReservations {
             Customer = _contextAccessor.WorkContext.CurrentCustomer,
-            Store = store,
+            Store = _contextAccessor.StoreContext.CurrentStore,
             Language = _contextAccessor.WorkContext.WorkingLanguage,
             Command = command
         });

@@ -1,12 +1,10 @@
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Customers;
-using Grand.Business.Core.Queries.Catalog;
 using Grand.Domain;
 using Grand.Domain.Customers;
 using Grand.Domain.Orders;
 using Grand.Domain.Vendors;
 using Grand.Infrastructure.Configuration;
-using Grand.Mediator;
 using Grand.Web.Features.Handlers.Customers;
 using Grand.Web.Features.Models.Customers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -38,18 +36,10 @@ public class GetNavigationHandlerTests
         return recurring;
     }
 
-    private static Mock<IMediator> MediatorWith(bool reservationProducts)
-    {
-        var mediator = new Mock<IMediator>();
-        mediator.Setup(x => x.Send(It.Is<HasReservationProductsQuery>(q => q.StoreId == "s1"),
-            It.IsAny<CancellationToken>())).ReturnsAsync(reservationProducts);
-        return mediator;
-    }
-
     private static async Task<bool> HideChangePassword(OidcLoginConfig config)
     {
         var handler = new GetNavigationHandler(new CustomerSettings(), new LoyaltyPointsSettings(),
-            new OrderSettings(), new VendorSettings(), config, CustomerServiceWith(0).Object, RecurringPaymentsWith(0).Object, MediatorWith(false).Object);
+            new OrderSettings(), new VendorSettings(), config, CustomerServiceWith(0).Object, RecurringPaymentsWith(0).Object);
         var model = await handler.Handle(new GetNavigation { Language = new Grand.Domain.Localization.Language(), Store = new Grand.Domain.Stores.Store(), Customer = new Customer() }, CancellationToken.None);
         return model.HideChangePassword;
     }
@@ -72,7 +62,7 @@ public class GetNavigationHandlerTests
         var customers = CustomerServiceWith(subAccounts);
         var handler = new GetNavigationHandler(new CustomerSettings { HideSubAccountsTab = featureOff },
             new LoyaltyPointsSettings(), new OrderSettings(), new VendorSettings(), new OidcLoginConfig(),
-            customers.Object, RecurringPaymentsWith(0).Object, MediatorWith(false).Object);
+            customers.Object, RecurringPaymentsWith(0).Object);
         var model = await handler.Handle(new GetNavigation { Language = new Grand.Domain.Localization.Language(), Store = new Grand.Domain.Stores.Store(), Customer = customer }, CancellationToken.None);
         return model.HideOrderApprovals;
     }
@@ -106,8 +96,7 @@ public class GetNavigationHandlerTests
     {
         var handler = new GetNavigationHandler(new CustomerSettings { HideRecurringPaymentsTab = featureOff },
             new LoyaltyPointsSettings(), new OrderSettings(), new VendorSettings(), new OidcLoginConfig(),
-            CustomerServiceWith(0).Object, RecurringPaymentsWith(recurringPayments).Object,
-            MediatorWith(false).Object);
+            CustomerServiceWith(0).Object, RecurringPaymentsWith(recurringPayments).Object);
         var model = await handler.Handle(new GetNavigation { Language = new Grand.Domain.Localization.Language(),
             Customer = new Customer { Id = "c1" },
             Store = withStore ? new Grand.Domain.Stores.Store { Id = "s1" } : null!
@@ -139,33 +128,26 @@ public class GetNavigationHandlerTests
         Assert.IsTrue(await HideRecurringPayments(1, withStore: false));
     }
 
-    private static async Task<bool> HideReservations(bool reservationProducts, bool withStore = true)
+    private static async Task<bool> HideReservations(bool tabOff)
     {
-        var handler = new GetNavigationHandler(new CustomerSettings(), new LoyaltyPointsSettings(),
-            new OrderSettings(), new VendorSettings(), new OidcLoginConfig(), CustomerServiceWith(0).Object,
-            RecurringPaymentsWith(0).Object, MediatorWith(reservationProducts).Object);
+        var handler = new GetNavigationHandler(new CustomerSettings { HideReservationsTab = tabOff },
+            new LoyaltyPointsSettings(), new OrderSettings(), new VendorSettings(), new OidcLoginConfig(),
+            CustomerServiceWith(0).Object, RecurringPaymentsWith(0).Object);
         var model = await handler.Handle(new GetNavigation { Language = new Grand.Domain.Localization.Language(),
-            Customer = new Customer { Id = "c1" },
-            Store = withStore ? new Grand.Domain.Stores.Store { Id = "s1" } : null!
+            Customer = new Customer { Id = "c1" }, Store = new Grand.Domain.Stores.Store { Id = "s1" }
         }, CancellationToken.None);
         return model.HideReservations;
     }
 
     [TestMethod]
-    public async Task Navigation_StoreWithReservationProducts_ShowsReservations()
+    public async Task Navigation_ReservationsTabOn_ShowsReservations()
     {
-        Assert.IsFalse(await HideReservations(true));
+        Assert.IsFalse(await HideReservations(false));
     }
 
     [TestMethod]
-    public async Task Navigation_StoreWithoutReservationProducts_HidesReservations()
+    public async Task Navigation_ReservationsTabOff_HidesReservations()
     {
-        Assert.IsTrue(await HideReservations(false));
-    }
-
-    [TestMethod]
-    public async Task Navigation_NoStore_HidesReservations()
-    {
-        Assert.IsTrue(await HideReservations(true, withStore: false));
+        Assert.IsTrue(await HideReservations(true));
     }
 }
