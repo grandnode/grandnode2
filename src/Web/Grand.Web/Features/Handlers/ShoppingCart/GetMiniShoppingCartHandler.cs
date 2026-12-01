@@ -183,6 +183,13 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
                                        _translationService.GetResource("ShoppingCart.Reservation.Duration"),
                                        sci.Duration);
 
+                //the cart page renews an ended hold; until then the item shows none
+                if (await _productReservationService.GetHeldUntil(sci) is { } heldUntil)
+                    reservation += "<br>" +
+                                   string.Format(
+                                       _translationService.GetResource("ShoppingCart.Reservation.HeldUntil"),
+                                       heldUntil.FormatHeldUntil(storeTimeZone, DateTime.UtcNow));
+
                 if (string.IsNullOrEmpty(cartItemModel.AttributeInfo))
                     cartItemModel.AttributeInfo = reservation;
                 else

@@ -380,6 +380,22 @@ public class ProductReservationService : IProductReservationService
             await PublishHold(slot, null, null, null);
     }
 
+    public virtual async Task<DateTime?> GetHeldUntil(ShoppingCartItem shoppingCartItem)
+    {
+        ArgumentNullException.ThrowIfNull(shoppingCartItem);
+
+        var itemId = shoppingCartItem.Id;
+        var held = await _productReservationRepository.ToListAsync(VacantSlots(shoppingCartItem.ProductId)
+            .Where(x => x.ShoppingCartItemId == itemId && x.HeldUntilUtc != null));
+        if (held.Count == 0)
+            return null;
+
+        //the item's slots are held together, so the first to run out ends the hold;
+        //a stored date is read back in UTC (MongoDB) or local time (LiteDB)
+        var heldUntil = held.Min(x => x.HeldUntilUtc!.Value.ToUniversalTime());
+        return heldUntil > DateTime.UtcNow ? heldUntil : null;
+    }
+
     private async Task PublishHold(ProductReservation slot, string? shoppingCartItemId, string? customerId,
         DateTime? heldUntilUtc)
     {

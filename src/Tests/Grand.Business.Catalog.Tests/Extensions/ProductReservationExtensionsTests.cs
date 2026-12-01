@@ -131,6 +131,28 @@ public class ProductReservationExtensionsTests
     }
 
     [TestMethod]
+    public void FormatHeldUntil_SameStoreDay_ShowsTheStoreTimeOnly()
+    {
+        //18:04 and 18:14 on 2030-01-10 in Warsaw
+        var now = new DateTime(2030, 1, 10, 17, 4, 0, DateTimeKind.Utc);
+
+        var text = now.AddMinutes(10).FormatHeldUntil(Warsaw, now);
+
+        Assert.AreEqual(new DateTime(2030, 1, 10, 18, 14, 0).ToString("t"), text);
+    }
+
+    [TestMethod]
+    public void FormatHeldUntil_NextStoreDay_ShowsTheDateToo()
+    {
+        //23:58 on 2030-01-10 in Warsaw, still the 10th in UTC; the hold ends at 00:08 on the 11th there
+        var now = new DateTime(2030, 1, 10, 22, 58, 0, DateTimeKind.Utc);
+
+        var text = now.AddMinutes(10).FormatHeldUntil(Warsaw, now);
+
+        Assert.AreEqual(new DateTime(2030, 1, 11, 0, 8, 0).ToString("g"), text);
+    }
+
+    [TestMethod]
     public void AvailableSlots_ByStoreDate_AtStoreTime_EarliestFirst()
     {
         var slots = new[] {

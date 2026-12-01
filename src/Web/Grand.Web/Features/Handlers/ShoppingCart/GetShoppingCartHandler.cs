@@ -410,9 +410,10 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                     product.RecurringTotalCycles);
 
             //reservation info
+            TimeZoneInfo? storeTimeZone = null;
             if (product.ProductTypeId == ProductType.Reservation)
             {
-                var storeTimeZone = await _productReservationService.GetTimeZone(product);
+                storeTimeZone = await _productReservationService.GetTimeZone(product);
                 if (sci.RentalEndDateUtc == default(DateTime) || sci.RentalEndDateUtc == null)
                     cartItemModel.ReservationInfo =
                         string.Format(_translationService.GetResource("ShoppingCart.Reservation.StartDate"),
@@ -518,6 +519,14 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                 new ShoppingCartValidatorOptions(), request.Language);
             foreach (var warning in itemWarnings)
                 cartItemModel.Warnings.Add(warning);
+
+            //read after the warnings: checking the item renews its hold, or finds its slots taken; an item with a
+            //warning may still hold the slots of its former choice, which it cannot book as it is
+            if (storeTimeZone != null && itemWarnings.Count == 0 &&
+                await _productReservationService.GetHeldUntil(sci) is { } heldUntil)
+                cartItemModel.ReservationInfo += "<br>" + string.Format(
+                    _translationService.GetResource("ShoppingCart.Reservation.HeldUntil"),
+                    heldUntil.FormatHeldUntil(storeTimeZone, DateTime.UtcNow));
 
             model.Items.Add(cartItemModel);
         }
