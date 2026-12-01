@@ -93,6 +93,19 @@ public static partial class CacheKey
     public static string PRODUCTS_SHOWONHOMEPAGE => "Grand.product.showonhomepage";
 
     /// <summary>
+    ///     Key for caching whether a store has reservation products
+    /// </summary>
+    /// <remarks>
+    ///     {0} : store ID
+    /// </remarks>
+    public static string PRODUCTS_RESERVATION_KEY => "Grand.product.reservation-{0}";
+
+    /// <summary>
+    ///     Key pattern to clear cache
+    /// </summary>
+    public static string PRODUCTS_RESERVATION_PATTERN => "Grand.product.reservation";
+
+    /// <summary>
     ///     Compare products cookie name
     /// </summary>
     public static string PRODUCTS_COMPARE_COOKIE_NAME => "Grand.CompareProduct";

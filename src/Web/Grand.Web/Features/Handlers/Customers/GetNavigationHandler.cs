@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Queries.Catalog;
 using Grand.Domain.Customers;
 using Grand.Domain.Orders;
 using Grand.Domain.Vendors;
@@ -16,6 +17,7 @@ public class GetNavigationHandler : IRequestHandler<GetNavigation, CustomerNavig
     private readonly ICustomerService _customerService;
     private readonly LoyaltyPointsSettings _loyaltyPointsSettings;
     private readonly OidcLoginConfig _loginConfig;
+    private readonly IMediator _mediator;
     private readonly OrderSettings _orderSettings;
     private readonly IRecurringPaymentService _recurringPaymentService;
     private readonly VendorSettings _vendorSettings;
@@ -27,7 +29,8 @@ public class GetNavigationHandler : IRequestHandler<GetNavigation, CustomerNavig
         VendorSettings vendorSettings,
         OidcLoginConfig loginConfig,
         ICustomerService customerService,
-        IRecurringPaymentService recurringPaymentService)
+        IRecurringPaymentService recurringPaymentService,
+        IMediator mediator)
     {
         _customerSettings = customerSettings;
         _loyaltyPointsSettings = loyaltyPointsSettings;
@@ -36,6 +39,7 @@ public class GetNavigationHandler : IRequestHandler<GetNavigation, CustomerNavig
         _loginConfig = loginConfig;
         _customerService = customerService;
         _recurringPaymentService = recurringPaymentService;
+        _mediator = mediator;
     }
 
     public async Task<CustomerNavigationModel> Handle(GetNavigation request, CancellationToken cancellationToken)
@@ -45,6 +49,7 @@ public class GetNavigationHandler : IRequestHandler<GetNavigation, CustomerNavig
             HideLoyaltyPoints = !_loyaltyPointsSettings.Enabled,
             HideDeleteAccount = !_customerSettings.AllowUsersToDeleteAccount,
             HideMerchandiseReturns = !_orderSettings.MerchandiseReturnsEnabled,
+            HideReservations = !await HasReservationProducts(request.Store),
             HideDownloadableProducts = _customerSettings.HideDownloadableProductsTab,
             HideOutOfStockSubscriptions = _customerSettings.HideOutOfStockSubscriptionsTab,
             HideAuctions = _customerSettings.HideAuctionsTab,
@@ -72,6 +77,17 @@ public class GetNavigationHandler : IRequestHandler<GetNavigation, CustomerNavig
 
         var subAccounts = await _customerService.GetAllCustomers(ownerId: customer.Id, pageSize: 1);
         return subAccounts.TotalCount > 0;
+    }
+
+    /// <summary>
+    ///     A store without reservation products has no reservations to list
+    /// </summary>
+    private async Task<bool> HasReservationProducts(Domain.Stores.Store? store)
+    {
+        if (store == null)
+            return false;
+
+        return await _mediator.Send(new HasReservationProductsQuery { StoreId = store.Id });
     }
 
     /// <summary>

@@ -2931,4 +2931,28 @@
 	<Resource Name="ShoppingCart.Reservation.HeldUntil" Area="Front">
 		<Value>Held for you until {0}</Value>
 	</Resource>
+	<Resource Name="Account.Reservations" Area="Front">
+		<Value>Reservations</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Date" Area="Front">
+		<Value>Date</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.NoReservations" Area="Front">
+		<Value>You have no reservations yet.</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Option" Area="Front">
+		<Value>Option</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Order" Area="Front">
+		<Value>Order</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Past" Area="Front">
+		<Value>Past</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Product" Area="Front">
+		<Value>Product</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Upcoming" Area="Front">
+		<Value>Upcoming</Value>
+	</Resource>
 </Language>
