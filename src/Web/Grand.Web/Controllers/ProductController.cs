@@ -238,43 +238,6 @@ public class ProductController : BasePublicController
 
     #region Calendar
 
-    [HttpPost]
-    public virtual async Task<IActionResult> GetDatesForMonth(string productId, int month, string? parameter, int year,
-        [FromServices] IProductReservationService productReservationService)
-    {
-        var product = await _productService.GetProductById(productId);
-        if (product == null || !await CanViewOnStorefront(product))
-            return Json(Array.Empty<object>());
-
-        if (month is < 1 or > 12 || year is < 1 or > 9998)
-            return Json(Array.Empty<object>());
-        //the month of the store's calendar
-        var storeTimeZone = await productReservationService.GetTimeZone(product);
-        var storeMonth = new DateTime(year, month, 1);
-        var monthStart = storeMonth.StoreTimeToUtc(storeTimeZone);
-        var to = storeMonth.AddMonths(1).StoreTimeToUtc(storeTimeZone);
-        //a day product may be booked for the store's today, whose slot began at the store's midnight
-        var firstBookable = product.FirstBookableSlot(DateTime.UtcNow, storeTimeZone);
-        if (to <= firstBookable)
-            return Json(Array.Empty<object>());
-        var from = monthStart > firstBookable ? monthStart : firstBookable;
-
-        //a slot in another customer's cart is not offered; of the customer's own, the hour slots of the cart are
-        //left out as before, and a day range stays, so an item edited in the cart can keep or extend its dates
-        var customer = _contextAccessor.WorkContext.CurrentCustomer;
-        var inCart = customer.ShoppingCartItems.Where(x => !string.IsNullOrEmpty(x.ReservationId))
-            .Select(x => x.ReservationId).ToHashSet();
-        var reservations = (await productReservationService.GetProductReservationsByProductId(productId, true, from,
-                to, parameter: parameter, availableToCustomerId: customer.Id))
-            .Where(x => !inCart.Contains(x.Id));
-
-        //the calendar script reads only these two fields, and the day and the hour of the store's time as written
-        var toReturn = reservations.GroupBy(x => x.Date)
-            .Select(x => new { x.First().Id, Date = x.Key.ToStoreTime(storeTimeZone) }).ToList();
-
-        return Json(toReturn);
-    }
-
     /// <summary>
     ///     What the customer can book of a reservation product between two store dates (yyyy-MM-dd, both included): by
     ///     days, a year at most, each date a range starts on with the last end date it can take on one resource; by

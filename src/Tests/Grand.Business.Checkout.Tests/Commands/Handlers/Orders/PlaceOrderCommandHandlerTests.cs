@@ -376,8 +376,8 @@ public class PlaceOrderCommandHandlerTests
         _reservations.Verify(x => x.UpdateProductReservation(It.IsAny<ProductReservation>()), Times.Never);
         _reservations.Verify(x => x.GetProductReservation(It.IsAny<string>()), Times.Never);
         _reservations.Verify(x => x.GetProductReservationsByProductId(It.IsAny<string>(), It.IsAny<bool?>(),
-            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>(),
-            It.IsAny<string?>()), Times.Never);
+            It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()),
+            Times.Never);
         _reservations.Verify(x => x.TryHold(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(), It.IsAny<string>()),
             Times.Never);
     }

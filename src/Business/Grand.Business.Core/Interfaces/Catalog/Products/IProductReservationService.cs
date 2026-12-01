@@ -109,12 +109,10 @@ public interface IProductReservationService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <param name="parameter">Only the slots with this parameter; all when empty</param>
-    /// <param name="availableToCustomerId">Leave out the slots held now in the cart of any other customer</param>
     /// <returns>Product reservations</returns>
     Task<IPagedList<ProductReservation>> GetProductReservationsByProductId(string productId, bool? showVacant,
         DateTime? from, DateTime? to,
-        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null,
-        string? availableToCustomerId = null);
+        int pageIndex = 0, int pageSize = int.MaxValue, string? parameter = null);
 
     /// <summary>
     ///     Gets the slots of a product that match the criteria, the earliest first

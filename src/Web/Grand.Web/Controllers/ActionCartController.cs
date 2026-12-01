@@ -516,8 +516,8 @@ public class ActionCartController : BasePublicController
                         Url.RouteUrl("ShoppingCart")),
                     updatetopcartsectionhtml,
                     sidebarshoppingcartmodel = miniShoppingCartmodel,
-                    refreshreservation = product.ProductTypeId == ProductType.Reservation &&
-                                         product.IntervalUnitId != IntervalUnit.Day,
+                    //the cart now holds what was booked, so the reservation picker asks again what is free
+                    refreshreservation = product.ProductTypeId == ProductType.Reservation,
                     model = addtoCartModel
                 });
             }

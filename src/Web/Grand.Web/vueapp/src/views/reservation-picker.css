@@ -1,0 +1,172 @@
+/*
+ * The reservation picker's calendar (replaces pikaday.css). Text keeps the theme's
+ * colour and the highlights are translucent, so a dark theme needs no override.
+ */
+.reservation-calendar {
+    max-width: 22rem;
+    margin-block: .5rem;
+}
+
+.reservation-calendar__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-block-end: .25rem;
+}
+
+.reservation-calendar__title {
+    font-weight: 600;
+    text-transform: capitalize;
+}
+
+.reservation-calendar__nav {
+    color: inherit;
+}
+
+.reservation-calendar__nav:disabled {
+    border-color: transparent;
+}
+
+.reservation-calendar__grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+}
+
+.reservation-calendar__weekday {
+    padding-block: .25rem;
+    font-size: .75rem;
+    text-align: center;
+    opacity: .7;
+}
+
+/* a free day reads bold, a taken one faint: the difference is the point of the calendar */
+.reservation-calendar__day {
+    aspect-ratio: 1;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: .25rem;
+    background: transparent;
+    color: inherit;
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.reservation-calendar__day:not(:disabled):hover,
+.reservation-calendar__day.is-in-range {
+    background: rgba(var(--bs-primary-rgb), .15);
+}
+
+.reservation-calendar__day:focus-visible {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 1px;
+}
+
+.reservation-calendar__day:disabled {
+    font-weight: 400;
+    opacity: .3;
+    cursor: default;
+}
+
+.reservation-calendar__day.is-today {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* the text colour stays the theme's: a fixed white was unreadable on a light primary */
+.reservation-calendar__day.is-selected,
+.reservation-calendar__day.is-selected:hover,
+.reservation-calendar__day.is-preview {
+    border-color: currentColor;
+    background: rgba(var(--bs-primary-rgb), .3);
+    font-weight: 700;
+    opacity: 1;
+}
+
+.reservation-calendar__day.is-preview {
+    border-style: dashed;
+}
+
+.reservation-calendar__empty {
+    margin: .5rem 0 0;
+    font-size: .875rem;
+}
+
+.reservation-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem;
+    max-width: 22rem;
+}
+
+/* the field the next click fills is outlined */
+.reservation-dates__field {
+    display: flex;
+    flex-direction: column;
+    padding: .375rem .625rem;
+    border: 1px solid rgba(127, 127, 127, .35);
+    border-radius: .25rem;
+}
+
+.reservation-dates__field.is-active {
+    border-color: currentColor;
+}
+
+.reservation-dates__label {
+    font-size: .75rem;
+    opacity: .7;
+}
+
+.reservation-dates__value {
+    font-weight: 600;
+}
+
+/* the date under the pointer, not chosen yet */
+.reservation-dates__value.is-preview {
+    font-weight: 400;
+    opacity: .6;
+}
+
+.reservation-chips,
+.reservation-slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .375rem;
+}
+
+.reservation-chip {
+    border: 1px solid rgba(127, 127, 127, .5);
+    color: inherit;
+}
+
+.reservation-chip:hover {
+    border-color: currentColor;
+    color: inherit;
+}
+
+.reservation-chip.is-selected,
+.btn-check:checked + .reservation-chip {
+    border-color: currentColor;
+    background: rgba(var(--bs-primary-rgb), .3);
+    color: inherit;
+    font-weight: 700;
+}
+
+.btn-check:focus-visible + .reservation-chip {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 1px;
+}
+
+.reservation-slot {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 4.5rem;
+    line-height: 1.2;
+}
+
+.reservation-slot__parameter {
+    font-size: .7rem;
+    font-weight: 400;
+    opacity: .75;
+}

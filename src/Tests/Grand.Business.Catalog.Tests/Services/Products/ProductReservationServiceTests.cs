@@ -139,31 +139,6 @@ public class ProductReservationServiceTests
         }, result.ToArray());
     }
 
-    [TestMethod]
-    public async Task GetProductReservationsByProductId_AvailableToCustomer_LeavesOutOtherCustomersHolds()
-    {
-        await _repository.InsertAsync(new ProductReservation {
-            Id = "heldByOther", ProductId = "1", OrderId = "", HeldByCustomerId = "c2",
-            HeldUntilUtc = DateTime.UtcNow.AddMinutes(5)
-        });
-        await _repository.InsertAsync(new ProductReservation {
-            Id = "heldByMe", ProductId = "1", OrderId = "", HeldByCustomerId = "c1",
-            HeldUntilUtc = DateTime.UtcNow.AddMinutes(5)
-        });
-        await _repository.InsertAsync(new ProductReservation {
-            Id = "expired", ProductId = "1", OrderId = "", HeldByCustomerId = "c2",
-            HeldUntilUtc = DateTime.UtcNow.AddMinutes(-1)
-        });
-        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "1", OrderId = "" });
-
-        var all = await _service.GetProductReservationsByProductId("1", true, null, null);
-        var forMe = await _service.GetProductReservationsByProductId("1", true, null, null,
-            availableToCustomerId: "c1");
-
-        Assert.HasCount(4, all);
-        CollectionAssert.AreEquivalent(new[] { "heldByMe", "expired", "free" }, forMe.Select(x => x.Id).ToList());
-    }
-
     //tent A of the 10th–14th: the 11th held by another customer's item, the 13th by the customer's item "mine"
     private async Task<Customer> GivenDaySlotsWithHolds()
     {
@@ -896,6 +871,23 @@ public class ProductReservationServiceTests
         Assert.IsTrue(Math.Abs((stored - heldUntil).TotalSeconds) < 1);
         _mediatorMock.Verify(x => x.Publish(It.IsAny<EntityUpdated<ProductReservation>>(),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task TryHold_RangeShortenedWithinAFreshHold_ReleasesTheDroppedDays()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+        var a12 = await InsertSlot(Day(12), "A");
+        var item = DayRange(10, 13);
+        await Hold(item, DateTime.UtcNow.AddMinutes(9), a10, a11, a12);
+
+        item.RentalEndDateUtc = Day(12);
+        Assert.IsTrue(await _service.TryHold(DayProduct, item, "c1"));
+
+        Assert.IsNull((await _repository.GetByIdAsync(a12.Id))!.ShoppingCartItemId);
+        Assert.AreEqual(item.Id, (await _repository.GetByIdAsync(a10.Id))!.ShoppingCartItemId);
+        Assert.AreEqual(item.Id, (await _repository.GetByIdAsync(a11.Id))!.ShoppingCartItemId);
     }
 
     [TestMethod]

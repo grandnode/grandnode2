@@ -700,7 +700,7 @@ public partial class InstallationService
     }
 
     // Inserts one vacant reservation slot per day for the next 90 days, matching how the storefront's
-    // day-interval calendar (ActionCartController / GetDatesForMonth) reads free ProductReservation rows:
+    // day-interval calendar (ActionCartController / ReservationAvailability) reads free ProductReservation rows:
     // OrderId left empty marks a slot as vacant; Date carries the day.
     private async Task InsertDailyReservationSlots(string productId)
     {
