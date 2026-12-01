@@ -188,7 +188,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
                     reservation += "<br>" +
                                    string.Format(
                                        _translationService.GetResource("ShoppingCart.Reservation.HeldUntil"),
-                                       heldUntil.ToStoreTime(storeTimeZone).ToString("t"));
+                                       heldUntil.FormatHeldUntil(storeTimeZone, DateTime.UtcNow));
 
                 if (string.IsNullOrEmpty(cartItemModel.AttributeInfo))
                     cartItemModel.AttributeInfo = reservation;

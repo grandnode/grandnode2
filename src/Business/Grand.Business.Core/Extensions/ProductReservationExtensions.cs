@@ -140,6 +140,16 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
+    ///     Gets the end of a cart hold as the store shows it: in the store's time zone, the time only when the hold
+    ///     ends on the store's today, otherwise with its date
+    /// </summary>
+    public static string FormatHeldUntil(this DateTime heldUntilUtc, TimeZoneInfo storeTimeZone, DateTime utcNow)
+    {
+        var heldUntil = heldUntilUtc.ToStoreTime(storeTimeZone);
+        return heldUntil.ToString(heldUntil.Date == utcNow.ToStoreTime(storeTimeZone).Date ? "t" : "g");
+    }
+
+    /// <summary>
     ///     Gets the store dates that a rental period covers. A day slot is the store's midnight and the rental dates
     ///     of a cart item are store midnights too, all stored as UTC: a day is the store date of an instant, which
     ///     a clock change between two days does not shift.

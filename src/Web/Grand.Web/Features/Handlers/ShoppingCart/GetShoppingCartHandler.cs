@@ -526,7 +526,7 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                 await _productReservationService.GetHeldUntil(sci) is { } heldUntil)
                 cartItemModel.ReservationInfo += "<br>" + string.Format(
                     _translationService.GetResource("ShoppingCart.Reservation.HeldUntil"),
-                    heldUntil.ToStoreTime(storeTimeZone).ToString("t"));
+                    heldUntil.FormatHeldUntil(storeTimeZone, DateTime.UtcNow));
 
             model.Items.Add(cartItemModel);
         }
