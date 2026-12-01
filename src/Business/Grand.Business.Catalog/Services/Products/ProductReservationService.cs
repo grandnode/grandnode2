@@ -182,7 +182,7 @@ public class ProductReservationService : IProductReservationService
     }
 
     public virtual async Task<IList<ReservationAvailableDate>> GetAvailability(Product product, Customer customer,
-        DateTime firstDate, DateTime lastDate, string? parameter)
+        DateTime firstDate, DateTime lastDate, string? parameter, string? shoppingCartItemId)
     {
         ArgumentNullException.ThrowIfNull(product);
         ArgumentNullException.ThrowIfNull(customer);
@@ -191,20 +191,32 @@ public class ProductReservationService : IProductReservationService
         var storeTimeZone = await GetTimeZone(product);
         var from = firstDate.Date.StoreTimeToUtc(storeTimeZone);
         var to = lastDate.Date.AddDays(1).StoreTimeToUtc(storeTimeZone);
-        var firstBookable = product.FirstBookableSlot(DateTime.UtcNow, storeTimeZone);
+        var now = DateTime.UtcNow;
+        var firstBookable = product.FirstBookableSlot(now, storeTimeZone);
         if (from < firstBookable)
             from = firstBookable;
         if (to <= from)
             return [];
 
+        //free as the cart books them: a slot held by another cart item is not, the customer's other items included;
+        //only the item edited, when it is the customer's, keeps what it holds
+        var itemId = customer.ShoppingCartItems.Any(x => x.Id == shoppingCartItemId) ? shoppingCartItemId : null;
+        var query = string.IsNullOrEmpty(itemId)
+            ? NotHeld(VacantSlots(product.Id), now)
+            : VacantSlots(product.Id)
+                .Where(x => x.HeldUntilUtc == null || x.HeldUntilUtc <= now || x.ShoppingCartItemId == itemId);
+        query = query.Where(x => x.Date >= from && x.Date < to);
         //a range books one resource whatever the parameter of its slots, as the cart does
-        var free = await GetProductReservationsByProductId(product.Id, true, from, to,
-            parameter: byDays ? null : parameter, availableToCustomerId: customer.Id);
+        if (!byDays && !string.IsNullOrEmpty(parameter))
+            query = query.Where(x => x.Parameter == parameter);
+
+        var free = await _productReservationRepository.ToListAsync(query.OrderBy(x => x.Date));
         if (byDays)
             return free.AvailableDays(product, storeTimeZone);
 
-        //a slot of the cart is not offered for a second item
-        var inCart = customer.ShoppingCartItems.Where(x => !string.IsNullOrEmpty(x.ReservationId))
+        //a slot of another item of the cart is not offered again, its hold ended or not
+        var inCart = customer.ShoppingCartItems
+            .Where(x => !string.IsNullOrEmpty(x.ReservationId) && x.Id != itemId)
             .Select(x => x.ReservationId).ToHashSet();
         return free.Where(x => !inCart.Contains(x.Id)).AvailableSlots(storeTimeZone);
     }

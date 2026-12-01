@@ -152,17 +152,18 @@ public interface IProductReservationService
     /// <summary>
     ///     Gets what a customer can book of a product between two store dates, from now on: by days, the dates a range
     ///     starts on with the last end date it can take on one resource; by minutes or hours, the free slots of each
-    ///     date. A slot held in another customer's cart is not free; of the customer's own, a range stays free so an
-    ///     item edited in the cart can keep its dates, and a slot of the cart is left out.
+    ///     date. As the cart books them: a slot held by a cart item is not free, the customer's other items included,
+    ///     except for the cart item edited, which keeps its slots.
     /// </summary>
     /// <param name="product">Reservation product</param>
     /// <param name="customer">Customer to book</param>
     /// <param name="firstDate">First store date</param>
     /// <param name="lastDate">Last store date (inclusive); a range's last end date is found within the dates read</param>
     /// <param name="parameter">Only the slots with this parameter, all when empty; a range by days books any</param>
+    /// <param name="shoppingCartItemId">Item of the customer's cart being edited; none for a new item</param>
     /// <returns>One entry per date, the earliest first</returns>
     Task<IList<ReservationAvailableDate>> GetAvailability(Product product, Customer customer, DateTime firstDate,
-        DateTime lastDate, string? parameter);
+        DateTime lastDate, string? parameter, string? shoppingCartItemId);
 
     /// <summary>
     ///     Gets product reservation for specified Id

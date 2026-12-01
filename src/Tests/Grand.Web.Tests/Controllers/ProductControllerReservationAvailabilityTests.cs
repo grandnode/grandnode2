@@ -56,7 +56,7 @@ public class ProductControllerReservationAvailabilityTests
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(true);
         _reservationServiceMock
             .Setup(x => x.GetAvailability(It.IsAny<Product>(), It.IsAny<Customer>(), It.IsAny<DateTime>(),
-                It.IsAny<DateTime>(), It.IsAny<string?>()))
+                It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync([]);
 
         _controller = new ProductController(
@@ -78,14 +78,14 @@ public class ProductControllerReservationAvailabilityTests
     private void GivenAvailability(params ReservationAvailableDate[] dates)
     {
         _reservationServiceMock
-            .Setup(x => x.GetAvailability(_product, _customer, From, To, "Room A"))
+            .Setup(x => x.GetAvailability(_product, _customer, From, To, "Room A", "item"))
             .ReturnsAsync(dates);
     }
 
     private async Task<JsonElement> GetAvailability(string productId = "p1", DateTime? from = null,
         DateTime? to = null)
     {
-        var result = await _controller.ReservationAvailability(productId, from ?? From, to ?? To, "Room A",
+        var result = await _controller.ReservationAvailability(productId, from ?? From, to ?? To, "Room A", "item",
             _reservationServiceMock.Object);
         var json = JsonSerializer.Serialize(((JsonResult)result).Value);
         return JsonDocument.Parse(json).RootElement;
@@ -94,7 +94,7 @@ public class ProductControllerReservationAvailabilityTests
     private void AssertNotAsked()
     {
         _reservationServiceMock.Verify(x => x.GetAvailability(It.IsAny<Product>(), It.IsAny<Customer>(),
-            It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>()), Times.Never);
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
     }
 
     [TestMethod]
@@ -166,6 +166,23 @@ public class ProductControllerReservationAvailabilityTests
 
         Assert.AreEqual(0, dates.GetArrayLength());
         AssertNotAsked();
+    }
+
+    [TestMethod]
+    public async Task HourProduct_AMonthAtMost()
+    {
+        _product.IntervalUnitId = IntervalUnit.Hour;
+
+        var month = await GetAvailability(from: From, to: From.AddDays(30));
+        var more = await GetAvailability(from: From, to: From.AddDays(31));
+
+        Assert.AreEqual(0, more.GetArrayLength());
+        Assert.AreEqual(0, month.GetArrayLength());
+        //31 dates are read, 32 are not
+        _reservationServiceMock.Verify(x => x.GetAvailability(_product, _customer, From, From.AddDays(30), "Room A",
+            "item"), Times.Once);
+        _reservationServiceMock.Verify(x => x.GetAvailability(It.IsAny<Product>(), It.IsAny<Customer>(),
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Once);
     }
 
     [TestMethod]

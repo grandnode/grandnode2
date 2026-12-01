@@ -164,32 +164,65 @@ public class ProductReservationServiceTests
         CollectionAssert.AreEquivalent(new[] { "heldByMe", "expired", "free" }, forMe.Select(x => x.Id).ToList());
     }
 
-    [TestMethod]
-    public async Task GetAvailability_DayProduct_FreeRangesOfTheDates_ForTheCustomer()
+    //tent A of the 10th–14th: the 11th held by another customer's item, the 13th by the customer's item "mine"
+    private async Task<Customer> GivenDaySlotsWithHolds()
     {
-        var product = new Product {
-            Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day
-        };
         var held = DateTime.UtcNow.AddMinutes(5);
-        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = Day(10), Resource = "A" });
-        await _repository.InsertAsync(new ProductReservation
-            { ProductId = "1", Date = Day(11), Resource = "A", HeldByCustomerId = "c2", HeldUntilUtc = held });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "p1", Date = Day(10), Resource = "A" });
+        await _repository.InsertAsync(new ProductReservation {
+            ProductId = "p1", Date = Day(11), Resource = "A", ShoppingCartItemId = "other", HeldByCustomerId = "c2",
+            HeldUntilUtc = held
+        });
         //a range books a resource whatever the parameter of its slots
         await _repository.InsertAsync(new ProductReservation
-            { ProductId = "1", Date = Day(12), Resource = "A", Parameter = "Other" });
-        await _repository.InsertAsync(new ProductReservation
-            { ProductId = "1", Date = Day(13), Resource = "A", HeldByCustomerId = "c1", HeldUntilUtc = held });
+            { ProductId = "p1", Date = Day(12), Resource = "A", Parameter = "Other" });
+        await _repository.InsertAsync(new ProductReservation {
+            ProductId = "p1", Date = Day(13), Resource = "A", ShoppingCartItemId = "mine", HeldByCustomerId = "c1",
+            HeldUntilUtc = held
+        });
         //after the last date: a range is followed only within the dates read
-        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = Day(14), Resource = "A" });
+        await _repository.InsertAsync(new ProductReservation { ProductId = "p1", Date = Day(14), Resource = "A" });
         await _repository.InsertAsync(new ProductReservation
-            { ProductId = "1", Date = Day(10), Resource = "B", OrderId = "o1" });
+            { ProductId = "p1", Date = Day(10), Resource = "B", OrderId = "o1" });
         await _repository.InsertAsync(new ProductReservation { ProductId = "2", Date = Day(11), Resource = "A" });
 
-        var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, Day(10), Day(13),
-            "Room A");
+        var customer = new Customer { Id = "c1" };
+        customer.ShoppingCartItems.Add(new ShoppingCartItem { Id = "mine", ProductId = "p1" });
+        return customer;
+    }
 
-        CollectionAssert.AreEqual(new[] { "01-10>01-11", "01-12>01-14", "01-13>01-14" },
-            dates.Select(x => $"{x.Date:MM-dd}>{x.LastEndDate:MM-dd}").ToArray());
+    private static string[] LastEndDates(IEnumerable<ReservationAvailableDate> dates) =>
+        dates.Select(x => $"{x.Date:MM-dd}>{x.LastEndDate:MM-dd}").ToArray();
+
+    [TestMethod]
+    public async Task GetAvailability_DayProduct_ItemEdited_KeepsItsHold()
+    {
+        var customer = await GivenDaySlotsWithHolds();
+
+        var dates = await _service.GetAvailability(DayProduct, customer, Day(10), Day(13), "Room A", "mine");
+
+        CollectionAssert.AreEqual(new[] { "01-10>01-11", "01-12>01-14", "01-13>01-14" }, LastEndDates(dates));
+    }
+
+    [TestMethod]
+    public async Task GetAvailability_DayProduct_NewItem_TheCustomersOtherItemHoldsItsSlots()
+    {
+        var customer = await GivenDaySlotsWithHolds();
+
+        var dates = await _service.GetAvailability(DayProduct, customer, Day(10), Day(13), null, null);
+
+        //the cart would not give a new item the 13th: it is held by "mine"
+        CollectionAssert.AreEqual(new[] { "01-10>01-11", "01-12>01-13" }, LastEndDates(dates));
+    }
+
+    [TestMethod]
+    public async Task GetAvailability_DayProduct_ItemOfAnotherCustomer_KeepsNothing()
+    {
+        var customer = await GivenDaySlotsWithHolds();
+
+        var dates = await _service.GetAvailability(DayProduct, customer, Day(10), Day(13), null, "other");
+
+        CollectionAssert.AreEqual(new[] { "01-10>01-11", "01-12>01-13" }, LastEndDates(dates));
     }
 
     [TestMethod]
@@ -210,13 +243,16 @@ public class ProductReservationServiceTests
         await _repository.InsertAsync(new ProductReservation
             { Id = "b1", ProductId = "1", Date = day.AddHours(10), Parameter = "Room B" });
         var customer = new Customer { Id = "c1" };
-        customer.ShoppingCartItems.Add(new ShoppingCartItem { ReservationId = "inCart" });
+        customer.ShoppingCartItems.Add(new ShoppingCartItem { Id = "item", ReservationId = "inCart" });
 
-        var dates = await _service.GetAvailability(product, customer, day, day, "Room A");
+        var dates = await _service.GetAvailability(product, customer, day, day, "Room A", null);
+        //the item edited may keep its slot
+        var edited = await _service.GetAvailability(product, customer, day, day, "Room A", "item");
 
         Assert.HasCount(1, dates);
         Assert.AreEqual(day, dates[0].Date);
         Assert.AreEqual(new ReservationAvailableSlot("a1", day.AddHours(10), "Room A", "1 h"), dates[0].Slots.Single());
+        CollectionAssert.AreEqual(new[] { "a1", "inCart" }, edited.Single().Slots.Select(x => x.Id).ToArray());
     }
 
     [TestMethod]
@@ -230,7 +266,7 @@ public class ProductReservationServiceTests
         await _repository.InsertAsync(new ProductReservation { Id = "next", ProductId = "1", Date = now.AddDays(1) });
 
         var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, now.AddDays(-1),
-            now.AddDays(1), null);
+            now.AddDays(1), null, null);
 
         CollectionAssert.AreEqual(new[] { "next" }, dates.SelectMany(x => x.Slots).Select(x => x.Id).ToArray());
     }
@@ -245,7 +281,7 @@ public class ProductReservationServiceTests
         await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = yesterday });
 
         var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, yesterday.AddDays(-7),
-            yesterday, null);
+            yesterday, null, null);
 
         Assert.IsEmpty(dates);
     }
