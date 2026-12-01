@@ -95,6 +95,8 @@ const ReservationPicker = {
         return {
             uid: 'reservation-picker-' + ++pickerSeq,
             ...initialState(this.product),
+            // the date under the pointer, to preview the range it would end
+            hover: null,
             loading: 0,
             // a refresh drops what a read started before it answers
             generation: 0
@@ -111,8 +113,23 @@ const ReservationPicker = {
         parameters() {
             return this.byDays ? [] : this.product.Parameters || []
         },
+        // a few values read best as a switch, a long list as a dropdown
+        parameterChips() {
+            return this.parameters.length <= 6
+        },
         dateFormat() {
             return new Intl.DateTimeFormat(this.options.culture, { dateStyle: 'long', timeZone: 'UTC' })
+        },
+        // the chosen dates with their weekday: a rental starts and ends on a day of the week
+        shortDateFormat() {
+            return new Intl.DateTimeFormat(this.options.culture,
+                { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+        },
+        today() {
+            return localToday()
+        },
+        hoverEnd() {
+            return this.hover && this.isEnd(this.hover) ? this.hover : null
         },
         monthTitle() {
             return new Intl.DateTimeFormat(this.options.culture, { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -130,6 +147,8 @@ const ReservationPicker = {
             const cells = []
             const offset = (toDate(this.month).getUTCDay() + 6) % 7
             const last = monthEnd(this.month)
+            // the range chosen, or the one the pointer would choose
+            const rangeEnd = this.end || this.hoverEnd
             for (let iso = this.month, n = 1; iso <= last; iso = addDays(iso, 1), n++) {
                 cells.push({
                     iso,
@@ -137,7 +156,9 @@ const ReservationPicker = {
                     column: n === 1 ? offset + 1 : null,
                     enabled: this.selectable(iso),
                     selected: iso === this.start || iso === this.end || iso === this.date,
-                    inRange: !!(this.start && this.end && iso > this.start && iso < this.end),
+                    preview: !this.end && iso === this.hoverEnd,
+                    inRange: !!(this.start && rangeEnd && iso > this.start && iso < rangeEnd),
+                    today: iso === this.today,
                     label: this.dateFormat.format(toDate(iso))
                 })
             }
@@ -180,7 +201,12 @@ const ReservationPicker = {
             return this.byDays ? this.isStart(iso) || this.isEnd(iso) : !!this.slots[iso]?.length
         },
         formatDate(iso) {
-            return iso ? this.dateFormat.format(toDate(iso)) : '-'
+            return iso ? this.shortDateFormat.format(toDate(iso)) : '-'
+        },
+        setParameter(value) {
+            if (value === this.parameter) return
+            this.parameter = value
+            this.refresh()
         },
         pick(iso) {
             if (!this.byDays) {
@@ -272,6 +298,10 @@ const ReservationPicker = {
                     return
                 }
                 dates.forEach(({ Date: date, Slots: slots }) => { this.slots[date] = slots })
+                // the slots are shown at once: the first date of the month with any, unless one is chosen
+                const chosen = this.date && this.slots[this.date]?.length
+                if (!chosen && month === this.month && (!this.date || this.date.startsWith(month.slice(0, 8))))
+                    this.date = dates.find(x => x.Slots.length)?.Date || this.date
             })
         },
         // the price of a range depends on its dates
@@ -297,10 +327,20 @@ const ReservationPicker = {
     template: `
 <div class="reservation-info">
     <div v-if="parameters.length" class="reservation-parameter mb-2">
-        <label :for="uid + '-parameter'" class="col-form-label">{{ res.parameter }}:</label>
-        <select :id="uid + '-parameter'" v-model="parameter" class="form-select" @change="refresh">
-            <option v-for="item in parameters" :key="item.Value" :value="item.Value">{{ item.Text }}</option>
-        </select>
+        <template v-if="parameterChips">
+            <span :id="uid + '-parameter'" class="col-form-label">{{ res.parameter }}:</span>
+            <div class="reservation-chips" role="group" :aria-labelledby="uid + '-parameter'">
+                <button v-for="item in parameters" :key="item.Value" type="button" class="btn btn-sm reservation-chip"
+                        :class="{ 'is-selected': parameter === item.Value }" :aria-pressed="parameter === item.Value"
+                        @click="setParameter(item.Value)">{{ item.Value ? item.Text : res.all }}</button>
+            </div>
+        </template>
+        <template v-else>
+            <label :for="uid + '-parameter'" class="col-form-label">{{ res.parameter }}:</label>
+            <select :id="uid + '-parameter'" v-model="parameter" class="form-select" @change="refresh">
+                <option v-for="item in parameters" :key="item.Value" :value="item.Value">{{ item.Value ? item.Text : res.all }}</option>
+            </select>
+        </template>
     </div>
     <h5 v-if="!byDays">{{ res.date }}:</h5>
     <div class="reservation-calendar" :aria-busy="loading > 0">
@@ -314,25 +354,26 @@ const ReservationPicker = {
                 <i class="bi bi-chevron-right" aria-hidden="true"></i>
             </button>
         </div>
-        <div class="reservation-calendar__grid">
+        <div class="reservation-calendar__grid" @mouseleave="hover = null">
             <span v-for="weekday in weekdays" :key="weekday" class="reservation-calendar__weekday" aria-hidden="true">{{ weekday }}</span>
             <button v-for="cell in cells" :key="cell.iso" type="button" class="reservation-calendar__day"
-                    :class="{ 'is-selected': cell.selected, 'is-in-range': cell.inRange }"
+                    :class="{ 'is-selected': cell.selected, 'is-preview': cell.preview, 'is-in-range': cell.inRange, 'is-today': cell.today }"
                     :style="cell.column ? { gridColumnStart: cell.column } : null"
                     :disabled="!cell.enabled" :aria-pressed="cell.selected" :aria-label="cell.label"
+                    @mouseenter="hover = cell.iso" @focus="hover = cell.iso"
                     @click="pick(cell.iso)">{{ cell.number }}</button>
         </div>
         <p v-if="monthIsEmpty" class="reservation-calendar__empty">{{ res.noAvailableReservations }}</p>
     </div>
     <template v-if="byDays">
-        <div class="reservation-dates">
-            <div>
-                <h5>{{ res.dateFrom }}:</h5>
+        <div class="reservation-dates" aria-live="polite">
+            <div class="reservation-dates__field" :class="{ 'is-active': !start || end }">
+                <span class="reservation-dates__label">{{ res.startDate }}</span>
                 <span class="reservation-dates__value">{{ formatDate(start) }}</span>
             </div>
-            <div>
-                <h5>{{ res.dateTo }}:</h5>
-                <span class="reservation-dates__value">{{ formatDate(end) }}</span>
+            <div class="reservation-dates__field" :class="{ 'is-active': start && !end }">
+                <span class="reservation-dates__label">{{ res.endDate }}</span>
+                <span class="reservation-dates__value" :class="{ 'is-preview': !end && hoverEnd }">{{ formatDate(end || hoverEnd) }}</span>
             </div>
         </div>
         <input type="hidden" name="reservationDatepickerFrom" :value="start || ''"/>
@@ -341,11 +382,14 @@ const ReservationPicker = {
     <template v-else-if="date">
         <h5 class="mt-2">{{ res.hour }}:</h5>
         <div class="reservation-slots">
-            <div v-for="slot in dateSlots" :key="slot.Id" class="form-check">
-                <input :id="uid + '-' + slot.Id" v-model="reservationId" class="form-check-input" type="radio"
+            <template v-for="slot in dateSlots" :key="slot.Id">
+                <input :id="uid + '-' + slot.Id" v-model="reservationId" class="btn-check" type="radio"
                        name="Reservation" :value="slot.Id"/>
-                <label class="form-check-label" :for="uid + '-' + slot.Id">{{ slot.Time }}<template v-if="slot.Parameter && !parameter"> ({{ slot.Parameter }})</template></label>
-            </div>
+                <label class="btn btn-sm reservation-chip reservation-slot" :for="uid + '-' + slot.Id">
+                    <span class="reservation-slot__time">{{ slot.Time }}</span>
+                    <span v-if="slot.Parameter && !parameter" class="reservation-slot__parameter">{{ slot.Parameter }}</span>
+                </label>
+            </template>
             <span v-if="!dateSlots.length && loading === 0">{{ res.noAvailableReservations }}</span>
         </div>
     </template>
