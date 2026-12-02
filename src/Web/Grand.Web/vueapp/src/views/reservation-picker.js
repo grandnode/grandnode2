@@ -70,8 +70,9 @@ function initialState(product) {
         month: monthStart(first),
         firstMonth: monthStart(first < today ? first : today),
         parameter: '',
-        // by days: start date -> the last end date a range starting on it can take,
-        // and the last date of the read that answered it
+        // by days: start date -> the first and the last end date a range starting on it
+        // can take, and the last date of the read that answered it
+        firstEndDates: {},
         lastEndDates: {},
         readTo: {},
         readRanges: [],
@@ -140,9 +141,6 @@ const ReservationPicker = {
             // 2024-01-01 was a Monday, the first day of the week as before
             return [...Array(7).keys()].map(i => format.format(toDate(addDays('2024-01-01', i))))
         },
-        minEnd() {
-            return this.start && (this.product.IncBothDate ? this.start : addDays(this.start, 1))
-        },
         cells() {
             const cells = []
             const offset = (toDate(this.month).getUTCDay() + 6) % 7
@@ -195,7 +193,7 @@ const ReservationPicker = {
             return iso in this.lastEndDates
         },
         isEnd(iso) {
-            return !!this.start && !this.end && iso >= this.minEnd && iso <= this.lastEndDates[this.start]
+            return !!this.start && !this.end && iso >= this.firstEndDates[this.start] && iso <= this.lastEndDates[this.start]
         },
         selectable(iso) {
             return this.byDays ? this.isStart(iso) || this.isEnd(iso) : !!this.slots[iso]?.length
@@ -230,7 +228,7 @@ const ReservationPicker = {
         refresh() {
             this.generation++
             Object.assign(this, {
-                lastEndDates: {}, readTo: {}, readRanges: [], slots: {}, readMonths: {},
+                firstEndDates: {}, lastEndDates: {}, readTo: {}, readRanges: [], slots: {}, readMonths: {},
                 start: null, end: null, reservationId: null
             })
             this.read()
@@ -276,7 +274,9 @@ const ReservationPicker = {
                     return
                 }
                 // a run is followed only within the dates read, so the latest last end date is the true one
-                dates.forEach(({ Date: date, LastEndDate: lastEndDate }) => {
+                // the first end date is the product's minimum length, the same in every read
+                dates.forEach(({ Date: date, FirstEndDate: firstEndDate, LastEndDate: lastEndDate }) => {
+                    this.firstEndDates[date] = firstEndDate
                     if (!(date in this.lastEndDates) || lastEndDate > this.lastEndDates[date]) {
                         this.lastEndDates[date] = lastEndDate
                         this.readTo[date] = range.to

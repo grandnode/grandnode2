@@ -287,6 +287,26 @@ public class Product : BaseEntity, ITranslationEntity, ISlugEntity, IGroupLinkEn
     public IntervalUnit IntervalUnitId { get; set; }
 
     /// <summary>
+    ///     Gets or sets the fewest days a reservation by days lasts; 0 for no minimum
+    /// </summary>
+    public int ReservationMinimumDays { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the most days a reservation by days lasts; 0 for no maximum
+    /// </summary>
+    public int ReservationMaximumDays { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the hours from now a reservation starts no sooner than; 0 for none
+    /// </summary>
+    public int ReservationLeadTimeHours { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the days from the store's today a reservation starts no later than; 0 for no limit
+    /// </summary>
+    public int ReservationHorizonDays { get; set; }
+
+    /// <summary>
     ///     Gets or sets a value indicating whether the entity is ship enabled
     /// </summary>
     public bool IsShipEnabled { get; set; }

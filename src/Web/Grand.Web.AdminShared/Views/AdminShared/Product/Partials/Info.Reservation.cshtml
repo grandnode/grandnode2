@@ -1,7 +1,7 @@
 @model ProductModel
 @* shown or hidden as a whole by the product type script in CreateOrUpdate.Info (group-reservation).
    Saved with the product; the Calendar tab generates slots by the saved interval. A day calendar
-   books whole days, one at a time, and only it counts both end dates *@
+   books whole days, one at a time, and only it counts both end dates and has a length *@
 <admin-card id="group-reservation" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Calendarconfiguration"]">
     <div class="grand-fields grand-fields--2col">
         <admin-field asp-for="Interval">
@@ -15,6 +15,10 @@
             </div>
         </admin-field>
         <admin-field asp-for="IncBothDate" id="pnlIncBothDate"/>
+        <admin-field asp-for="ReservationMinimumDays" id="pnlReservationMinimumDays"/>
+        <admin-field asp-for="ReservationMaximumDays" id="pnlReservationMaximumDays"/>
+        <admin-field asp-for="ReservationLeadTimeHours"/>
+        <admin-field asp-for="ReservationHorizonDays"/>
     </div>
 </admin-card>
 
@@ -23,7 +27,7 @@
         function toggleIntervalUnit() {
             var byDays = $("#@Html.IdFor(model => model.IntervalUnitId)").val() == @(((int)IntervalUnit.Day).ToString());
             $("#pnlInterval").toggle(!byDays);
-            $("#pnlIncBothDate").toggle(byDays);
+            $("#pnlIncBothDate, #pnlReservationMinimumDays, #pnlReservationMaximumDays").toggle(byDays);
             if (byDays) {
                 var element = document.getElementById("@Html.IdFor(model => model.Interval)");
                 if (element.grandNumeric) element.grandNumeric.value(1);

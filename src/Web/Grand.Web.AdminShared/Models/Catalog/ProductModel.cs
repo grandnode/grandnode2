@@ -187,6 +187,18 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.IncBothDate")]
     public bool IncBothDate { get; set; }
 
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays")]
+    public int ReservationMinimumDays { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays")]
+    public int ReservationMaximumDays { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours")]
+    public int ReservationLeadTimeHours { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays")]
+    public int ReservationHorizonDays { get; set; }
+
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.IsShipEnabled")]
     public bool IsShipEnabled { get; set; }
 

@@ -2967,4 +2967,46 @@
 	<Resource Name="Account.Reservations.Upcoming" Area="Front">
 		<Value>Upcoming</Value>
 	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.BookingRule.OutOfRange" Area="Admin">
+		<Value>Enter a value from 0 to {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays" Area="Admin">
+		<Value>Booking horizon (days)</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays.Hint" Area="Admin">
+		<Value>How many days after the store's today a reservation may start at the latest. 0 for no limit.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours" Area="Admin">
+		<Value>Lead time (hours)</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours.Hint" Area="Admin">
+		<Value>How many hours from now a reservation may start at the earliest. A reservation by days starts at midnight of its first day. 0 for none.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays" Area="Admin">
+		<Value>Maximum days</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.BelowMinimum" Area="Admin">
+		<Value>The maximum days cannot be fewer than the minimum days.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.Hint" Area="Admin">
+		<Value>The most days a reservation by days may last. 0 for no maximum.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays" Area="Admin">
+		<Value>Minimum days</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays.Hint" Area="Admin">
+		<Value>The fewest days a reservation by days may last. 0 for no minimum.</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.Horizon" Area="Front">
+		<Value>A reservation can start at most {0} days from today</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.LeadTime" Area="Front">
+		<Value>A reservation must start at least {0} hours from now</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.MaximumDays" Area="Front">
+		<Value>A reservation can last at most {0} days</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.MinimumDays" Area="Front">
+		<Value>A reservation must last at least {0} days</Value>
+	</Resource>
 </Language>

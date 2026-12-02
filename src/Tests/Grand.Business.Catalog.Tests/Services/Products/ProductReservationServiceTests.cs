@@ -247,6 +247,62 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public async Task GetAvailability_DayProductWithRules_StartsWithinTheHorizonRunsPastIt()
+    {
+        var product = new Product {
+            Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day,
+            ReservationMinimumDays = 2, ReservationHorizonDays = 2
+        };
+        var today = DateTime.UtcNow.Date;
+        for (var day = 1; day <= 6; day++)
+            await _repository.InsertAsync(new ProductReservation
+                { ProductId = "1", Date = today.AddDays(day), Resource = "A" });
+
+        var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, today.AddDays(1),
+            today.AddDays(3), null, null);
+
+        //the 3rd day is past the horizon, but a range starting before it runs on, read past the last date asked
+        //by the minimum: the slots up to the 5th, a range ending on the 6th
+        CollectionAssert.AreEqual(
+            new[] { (today.AddDays(1), today.AddDays(3), today.AddDays(6)), (today.AddDays(2), today.AddDays(4), today.AddDays(6)) },
+            dates.Select(x => (x.Date, x.FirstEndDate!.Value, x.LastEndDate!.Value)).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetAvailability_DatesPastTheHorizon_ReturnsEmpty()
+    {
+        var product = new Product {
+            Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day,
+            ReservationMinimumDays = 2, ReservationHorizonDays = 2
+        };
+        var today = DateTime.UtcNow.Date;
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = today.AddDays(3) });
+
+        var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, today.AddDays(3),
+            today.AddDays(5), null, null);
+
+        Assert.IsEmpty(dates);
+    }
+
+    [TestMethod]
+    public async Task GetAvailability_HourProductWithRules_SlotsAfterTheLeadTimeWithinTheHorizon()
+    {
+        var product = new Product {
+            Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour,
+            ReservationLeadTimeHours = 3, ReservationHorizonDays = 2
+        };
+        var now = DateTime.UtcNow;
+        await _repository.InsertAsync(new ProductReservation { Id = "soon", ProductId = "1", Date = now.AddHours(1) });
+        await _repository.InsertAsync(new ProductReservation { Id = "next", ProductId = "1", Date = now.AddDays(1) });
+        await _repository.InsertAsync(new ProductReservation { Id = "late", ProductId = "1", Date = now.AddDays(5) });
+
+        var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, now.Date,
+            now.Date.AddDays(6), null, null);
+
+        CollectionAssert.AreEqual(new[] { "next" }, dates.SelectMany(x => x.Slots).Select(x => x.Id).ToArray());
+    }
+
+    [TestMethod]
     public async Task GetAvailability_DatesInThePast_ReturnsEmpty()
     {
         var product = new Product {

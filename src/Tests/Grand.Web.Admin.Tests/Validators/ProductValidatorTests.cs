@@ -74,6 +74,56 @@ public class ProductValidatorTests
         await AssertInvalid(model, nameof(ProductModel.IntervalUnitId));
     }
 
+    [TestMethod]
+    public async Task Reservation_BookingRules_ZeroAndEqualLengths_AreValid()
+    {
+        var model = Reservation(IntervalUnit.Day, 1);
+        model.ReservationMinimumDays = 3;
+        model.ReservationMaximumDays = 3;
+
+        Assert.IsTrue((await _validator.ValidateAsync(model)).IsValid);
+        Assert.IsTrue((await _validator.ValidateAsync(Reservation(IntervalUnit.Day, 1))).IsValid);
+    }
+
+    [TestMethod]
+    [DataRow(nameof(ProductModel.ReservationMinimumDays), -1)]
+    [DataRow(nameof(ProductModel.ReservationMaximumDays), -1)]
+    [DataRow(nameof(ProductModel.ReservationLeadTimeHours), -1)]
+    [DataRow(nameof(ProductModel.ReservationHorizonDays), -1)]
+    [DataRow(nameof(ProductModel.ReservationLeadTimeHours), 24 * 365 + 1)]
+    [DataRow(nameof(ProductModel.ReservationHorizonDays), 3651)]
+    public async Task Reservation_BookingRuleOutOfRange_IsInvalid(string propertyName, int value)
+    {
+        var model = Reservation(IntervalUnit.Day, 1);
+        typeof(ProductModel).GetProperty(propertyName)!.SetValue(model, value);
+
+        await AssertInvalid(model, propertyName);
+    }
+
+    [TestMethod]
+    public async Task Reservation_DaysAboveAYear_AreInvalid()
+    {
+        var model = Reservation(IntervalUnit.Day, 1);
+        model.ReservationMinimumDays = 366;
+        model.ReservationMaximumDays = 366;
+
+        var result = await _validator.ValidateAsync(model);
+
+        CollectionAssert.AreEquivalent(
+            new[] { nameof(ProductModel.ReservationMinimumDays), nameof(ProductModel.ReservationMaximumDays) },
+            result.Errors.Select(x => x.PropertyName).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Reservation_MaximumDaysBelowTheMinimum_IsInvalid()
+    {
+        var model = Reservation(IntervalUnit.Day, 1);
+        model.ReservationMinimumDays = 3;
+        model.ReservationMaximumDays = 2;
+
+        await AssertInvalid(model, nameof(ProductModel.ReservationMaximumDays));
+    }
+
     //a product of another type keeps whatever interval it has: none is used
     [TestMethod]
     public async Task NotAReservation_IgnoresTheInterval()

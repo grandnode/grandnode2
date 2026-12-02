@@ -1,9 +1,11 @@
 ﻿using FluentValidation;
+using Grand.Business.Core.Extensions;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Infrastructure.Validators;
 using Grand.Web.AdminShared.Models.Catalog;
 using Grand.Web.Common.Localization;
+using System.Linq.Expressions;
 
 namespace Grand.Web.AdminShared.Validators.Catalog;
 
@@ -34,6 +36,20 @@ public class ProductValidator : BaseGrandValidator<ProductModel>
                 .Must((x, interval) => x.IntervalUnitId == (int)IntervalUnit.Hour ? interval < 24 : interval < 24 * 60)
                 .When(x => x.IntervalUnitId != (int)IntervalUnit.Day)
                 .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay"));
+            //0 is no rule
+            var bookingRules = new (Expression<Func<ProductModel, int>> Field, int Max)[] {
+                (x => x.ReservationMinimumDays, ProductReservationExtensions.MaxReservationDays),
+                (x => x.ReservationMaximumDays, ProductReservationExtensions.MaxReservationDays),
+                (x => x.ReservationLeadTimeHours, ProductReservationExtensions.MaxReservationLeadTimeHours),
+                (x => x.ReservationHorizonDays, ProductReservationExtensions.MaxReservationHorizonDays)
+            };
+            foreach (var (field, max) in bookingRules)
+                RuleFor(field).InclusiveBetween(0, max).WithMessage(string.Format(
+                    translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.BookingRule.OutOfRange"), max));
+            RuleFor(x => x.ReservationMaximumDays).GreaterThanOrEqualTo(x => x.ReservationMinimumDays)
+                .When(x => x.ReservationMaximumDays > 0)
+                .WithMessage(translationService.GetResource(
+                    "Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.BelowMinimum"));
         });
     }
 }
