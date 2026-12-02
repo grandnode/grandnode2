@@ -2919,6 +2919,36 @@
 	<Resource Name="Admin.Catalog.Products.Calendar.State.Held" Area="Admin">
 		<Value>In a cart</Value>
 	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockSelected" Area="Admin">
+		<Value>Block selected</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Blocked" Area="Admin">
+		<Value>Slots blocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedKept" Area="Admin">
+		<Value>Blocked slots kept: {0}. Unblock them to delete them.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote" Area="Admin">
+		<Value>Note</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote.Required" Area="Admin">
+		<Value>Enter a note why the slots are blocked.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Admin">
+		<Value>The note may have at most {0} characters.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.CantBlockBooked" Area="Admin">
+		<Value>A booked slot cannot be blocked: it belongs to its order.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Blocked" Area="Admin">
+		<Value>Blocked</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Unblocked" Area="Admin">
+		<Value>Slots unblocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.UnblockSelected" Area="Admin">
+		<Value>Unblock selected</Value>
+	</Resource>
 	<Resource Name="Vendor.Catalog.Products.Calendar.Deleted" Area="Vendor">
 		<Value>Slots deleted: {0}.</Value>
 	</Resource>
@@ -2936,6 +2966,36 @@
 	</Resource>
 	<Resource Name="Vendor.Catalog.Products.Calendar.State.Held" Area="Vendor">
 		<Value>In a cart</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockSelected" Area="Vendor">
+		<Value>Block selected</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Blocked" Area="Vendor">
+		<Value>Slots blocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedKept" Area="Vendor">
+		<Value>Blocked slots kept: {0}. Unblock them to delete them.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote" Area="Vendor">
+		<Value>Note</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote.Required" Area="Vendor">
+		<Value>Enter a note why the slots are blocked.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Vendor">
+		<Value>The note may have at most {0} characters.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.CantBlockBooked" Area="Vendor">
+		<Value>A booked slot cannot be blocked: it belongs to its order.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Blocked" Area="Vendor">
+		<Value>Blocked</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Unblocked" Area="Vendor">
+		<Value>Slots unblocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.UnblockSelected" Area="Vendor">
+		<Value>Unblock selected</Value>
 	</Resource>
 	<Resource Name="ShoppingCart.Reservation.HeldUntil" Area="Front">
 		<Value>Held for you until {0}</Value>
