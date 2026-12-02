@@ -11,39 +11,63 @@ namespace Grand.Web.Admin.Tests.Validators;
 [TestClass]
 public class SalesSettingsValidatorTests
 {
-    private readonly SalesSettingsValidator _validator =
-        new(new List<IValidatorConsumer<SalesSettingsModel>>(), Translations());
+    private readonly SalesSettingsValidator _validator;
 
-    private static IRequestTranslationService Translations()
+    public SalesSettingsValidatorTests()
     {
-        var mock = new Mock<IRequestTranslationService>();
-        mock.Setup(t => t.GetResource(It.IsAny<string>())).Returns("message");
-        return mock.Object;
+        var translations = new Mock<IRequestTranslationService>();
+        translations.Setup(t => t.GetResource(It.IsAny<string>())).Returns("message");
+        _validator = new SalesSettingsValidator(new List<IValidatorConsumer<SalesSettingsModel>>(),
+            new OrderSettingsValidator(new List<IValidatorConsumer<SalesSettingsModel.OrderSettingsModel>>(),
+                translations.Object),
+            new ShoppingCartSettingsValidator(
+                new List<IValidatorConsumer<SalesSettingsModel.ShoppingCartSettingsModel>>(), translations.Object),
+            new LoyaltyPointsSettingsValidator(
+                new List<IValidatorConsumer<SalesSettingsModel.LoyaltyPointsSettingsModel>>(), translations.Object));
     }
 
-    private static SalesSettingsModel Model(int reservationReminderHoursBefore) => new() {
-        ShoppingCartSettings = { ReservationReminderHoursBefore = reservationReminderHoursBefore }
+    private static SalesSettingsModel Model() => new() {
+        OrderSettings = { GiftVouchers_Activated_OrderStatusId = (int)OrderStatusSystem.Complete },
+        LoyaltyPointsSettings = { PointsForPurchases_Awarded = (int)OrderStatusSystem.Complete }
     };
 
     [TestMethod]
-    [DataRow(0)]
-    [DataRow(24)]
-    [DataRow(ShoppingCartSettings.MaxReservationReminderHoursBefore)]
-    public async Task ReservationReminderHoursBefore_InRange_IsValid(int hours)
+    public async Task Validate_EveryPartValid_IsValid()
     {
-        Assert.IsTrue((await _validator.ValidateAsync(Model(hours))).IsValid);
+        Assert.IsTrue((await _validator.ValidateAsync(Model())).IsValid);
+    }
+
+    //each part's error under the name of the posted field, so the form shows it next to the field
+    [TestMethod]
+    public async Task Validate_OrderSettingsInvalid_ErrorOfThePostedField()
+    {
+        var model = Model();
+        model.OrderSettings.PaymentReminderDaysBefore = OrderSettings.MaxPaymentReminderDaysBefore + 1;
+
+        var result = await _validator.ValidateAsync(model);
+
+        Assert.AreEqual("OrderSettings.PaymentReminderDaysBefore", result.Errors.Single().PropertyName);
     }
 
     [TestMethod]
-    [DataRow(-1)]
-    [DataRow(ShoppingCartSettings.MaxReservationReminderHoursBefore + 1)]
-    [DataRow(int.MaxValue)]
-    public async Task ReservationReminderHoursBefore_OutOfRange_IsInvalid(int hours)
+    public async Task Validate_ShoppingCartSettingsInvalid_ErrorOfThePostedField()
     {
-        var result = await _validator.ValidateAsync(Model(hours));
+        var model = Model();
+        model.ShoppingCartSettings.ReservationReminderHoursBefore = ShoppingCartSettings.MaxReservationReminderHoursBefore + 1;
 
-        Assert.IsFalse(result.IsValid);
-        //the name of the posted field, so the form shows the error next to it
+        var result = await _validator.ValidateAsync(model);
+
         Assert.AreEqual("ShoppingCartSettings.ReservationReminderHoursBefore", result.Errors.Single().PropertyName);
+    }
+
+    [TestMethod]
+    public async Task Validate_LoyaltyPointsSettingsInvalid_ErrorOfThePostedField()
+    {
+        var model = Model();
+        model.LoyaltyPointsSettings.PointsForPurchases_Awarded = (int)OrderStatusSystem.Pending;
+
+        var result = await _validator.ValidateAsync(model);
+
+        Assert.AreEqual("LoyaltyPointsSettings.PointsForPurchases_Awarded", result.Errors.Single().PropertyName);
     }
 }
