@@ -45,6 +45,7 @@ public class GetNavigationHandler : IRequestHandler<GetNavigation, CustomerNavig
             HideLoyaltyPoints = !_loyaltyPointsSettings.Enabled,
             HideDeleteAccount = !_customerSettings.AllowUsersToDeleteAccount,
             HideMerchandiseReturns = !_orderSettings.MerchandiseReturnsEnabled,
+            HideReservations = _customerSettings.HideReservationsTab,
             HideDownloadableProducts = _customerSettings.HideDownloadableProductsTab,
             HideOutOfStockSubscriptions = _customerSettings.HideOutOfStockSubscriptionsTab,
             HideAuctions = _customerSettings.HideAuctionsTab,

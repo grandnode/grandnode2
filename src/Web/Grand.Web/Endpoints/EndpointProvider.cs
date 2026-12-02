@@ -172,6 +172,10 @@ public class EndpointProvider : IEndpointProvider
             pattern + "orderapproval/decide",
             new { controller = "OrderApproval", action = "Decide" });
 
+        endpointRouteBuilder.MapControllerRoute("CustomerReservations",
+            pattern + "account/reservations",
+            new { controller = "Reservation", action = "List" });
+
         endpointRouteBuilder.MapControllerRoute("CustomerRecurringPayments",
             pattern + "account/recurringpayments",
             new { controller = "RecurringPayment", action = "List" });
