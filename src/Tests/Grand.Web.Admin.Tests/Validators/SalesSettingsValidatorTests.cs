@@ -9,10 +9,10 @@ using Moq;
 namespace Grand.Web.Admin.Tests.Validators;
 
 [TestClass]
-public class ShoppingCartSettingsValidatorTests
+public class SalesSettingsValidatorTests
 {
-    private readonly ShoppingCartSettingsValidator _validator =
-        new(new List<IValidatorConsumer<SalesSettingsModel.ShoppingCartSettingsModel>>(), Translations());
+    private readonly SalesSettingsValidator _validator =
+        new(new List<IValidatorConsumer<SalesSettingsModel>>(), Translations());
 
     private static IRequestTranslationService Translations()
     {
@@ -21,15 +21,17 @@ public class ShoppingCartSettingsValidatorTests
         return mock.Object;
     }
 
+    private static SalesSettingsModel Model(int reservationReminderHoursBefore) => new() {
+        ShoppingCartSettings = { ReservationReminderHoursBefore = reservationReminderHoursBefore }
+    };
+
     [TestMethod]
     [DataRow(0)]
     [DataRow(24)]
     [DataRow(ShoppingCartSettings.MaxReservationReminderHoursBefore)]
     public async Task ReservationReminderHoursBefore_InRange_IsValid(int hours)
     {
-        var model = new SalesSettingsModel.ShoppingCartSettingsModel { ReservationReminderHoursBefore = hours };
-
-        Assert.IsTrue((await _validator.ValidateAsync(model)).IsValid);
+        Assert.IsTrue((await _validator.ValidateAsync(Model(hours))).IsValid);
     }
 
     [TestMethod]
@@ -38,12 +40,10 @@ public class ShoppingCartSettingsValidatorTests
     [DataRow(int.MaxValue)]
     public async Task ReservationReminderHoursBefore_OutOfRange_IsInvalid(int hours)
     {
-        var model = new SalesSettingsModel.ShoppingCartSettingsModel { ReservationReminderHoursBefore = hours };
-
-        var result = await _validator.ValidateAsync(model);
+        var result = await _validator.ValidateAsync(Model(hours));
 
         Assert.IsFalse(result.IsValid);
-        Assert.AreEqual(nameof(SalesSettingsModel.ShoppingCartSettingsModel.ReservationReminderHoursBefore),
-            result.Errors.Single().PropertyName);
+        //the name of the posted field, so the form shows the error next to it
+        Assert.AreEqual("ShoppingCartSettings.ReservationReminderHoursBefore", result.Errors.Single().PropertyName);
     }
 }

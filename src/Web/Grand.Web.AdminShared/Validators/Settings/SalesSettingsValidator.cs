@@ -6,14 +6,17 @@ using Grand.Web.Common.Localization;
 
 namespace Grand.Web.AdminShared.Validators.Settings;
 
-public class ShoppingCartSettingsValidator : BaseGrandValidator<SalesSettingsModel.ShoppingCartSettingsModel>
+/// <summary>
+///     Validates the sales settings as posted: the validation filter validates the action's model, not its parts
+/// </summary>
+public class SalesSettingsValidator : BaseGrandValidator<SalesSettingsModel>
 {
-    public ShoppingCartSettingsValidator(
-        IEnumerable<IValidatorConsumer<SalesSettingsModel.ShoppingCartSettingsModel>> validators,
+    public SalesSettingsValidator(
+        IEnumerable<IValidatorConsumer<SalesSettingsModel>> validators,
         IRequestTranslationService translationService)
         : base(validators)
     {
-        RuleFor(x => x.ReservationReminderHoursBefore)
+        RuleFor(x => x.ShoppingCartSettings.ReservationReminderHoursBefore)
             .InclusiveBetween(0, ShoppingCartSettings.MaxReservationReminderHoursBefore)
             .WithMessage(translationService.GetResource(
                 "Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Invalid"));
