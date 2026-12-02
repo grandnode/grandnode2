@@ -13,6 +13,7 @@
   HideDocumentsTab: false,
   HideSubAccountsTab: false,
   HideRecurringPaymentsTab: false,
+  HideReservationsTab: false,
   DownloadableProductsValidateUser: false,
   NewsletterEnabled: false,
   NewsletterTickedByDefault: false,
