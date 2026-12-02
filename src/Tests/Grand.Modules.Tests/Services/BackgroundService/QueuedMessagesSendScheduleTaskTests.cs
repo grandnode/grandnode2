@@ -105,7 +105,7 @@ public class QueuedMessagesSendScheduleTaskTests
     [TestMethod]
     public async Task Execute_CancelledMidSend_DoesNotCountTheInterruptedTry()
     {
-        var queuedEmail = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example", SentTries = 2 };
+        var queuedEmail = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example", SentTries = 6 };
         SetupQueue(queuedEmail);
         using var cts = new CancellationTokenSource();
         _emailSenderMock.Setup(c => c.SendEmail(It.IsAny<EmailAccount>(), It.IsAny<string>(), It.IsAny<string>(),
@@ -120,10 +120,75 @@ public class QueuedMessagesSendScheduleTaskTests
 
         await Assert.ThrowsAsync<OperationCanceledException>(() => _task.Execute(cts.Token));
 
-        //the third try would have been the last one - an interrupted send must not use it up
-        Assert.AreEqual(2, queuedEmail.SentTries);
+        //the seventh try would have been the last one - an interrupted send must not use it up
+        Assert.AreEqual(6, queuedEmail.SentTries);
         Assert.IsNull(queuedEmail.SentOnUtc);
+        Assert.IsNull(queuedEmail.DontSendBeforeDateUtc);
         _queuedEmailServiceMock.Verify(c => c.UpdateQueuedEmail(It.IsAny<QueuedEmail>()), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow(0, 1)]
+    [DataRow(1, 5)]
+    [DataRow(2, 15)]
+    [DataRow(3, 30)]
+    [DataRow(4, 60)]
+    [DataRow(5, 120)]
+    public async Task Execute_SendFails_PostponesTheNextTryByAGrowingDelay(int sentTries, int expectedDelayMinutes)
+    {
+        var queuedEmail = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example", SentTries = sentTries };
+        SetupQueue(queuedEmail);
+        SetupSendFailure();
+
+        var before = DateTime.UtcNow;
+        await _task.Execute(CancellationToken.None);
+        var after = DateTime.UtcNow;
+
+        Assert.AreEqual(sentTries + 1, queuedEmail.SentTries);
+        Assert.IsNull(queuedEmail.SentOnUtc);
+        Assert.IsNotNull(queuedEmail.DontSendBeforeDateUtc);
+        Assert.IsTrue(queuedEmail.DontSendBeforeDateUtc >= before.AddMinutes(expectedDelayMinutes));
+        Assert.IsTrue(queuedEmail.DontSendBeforeDateUtc <= after.AddMinutes(expectedDelayMinutes));
+        _queuedEmailServiceMock.Verify(c => c.UpdateQueuedEmail(queuedEmail), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Execute_LastTryFails_DoesNotPostponeTheMail()
+    {
+        var queuedEmail = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example", SentTries = 6 };
+        SetupQueue(queuedEmail);
+        SetupSendFailure();
+
+        await _task.Execute(CancellationToken.None);
+
+        //no try is left, so there is nothing to wait for
+        Assert.AreEqual(7, queuedEmail.SentTries);
+        Assert.IsNull(queuedEmail.DontSendBeforeDateUtc);
+    }
+
+    [TestMethod]
+    public async Task Execute_SendSucceeds_LeavesTheSendDateAlone()
+    {
+        var dontSendBefore = DateTime.UtcNow.AddMinutes(-10);
+        var queuedEmail = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example", SentTries = 2, DontSendBeforeDateUtc = dontSendBefore };
+        SetupQueue(queuedEmail);
+
+        await _task.Execute(CancellationToken.None);
+
+        Assert.IsNotNull(queuedEmail.SentOnUtc);
+        Assert.AreEqual(3, queuedEmail.SentTries);
+        Assert.AreEqual(dontSendBefore, queuedEmail.DontSendBeforeDateUtc);
+    }
+
+    [TestMethod]
+    public async Task Execute_LoadsOnlyMailsWithTriesLeftThatAreDue()
+    {
+        SetupQueue();
+
+        await _task.Execute(CancellationToken.None);
+
+        _queuedEmailServiceMock.Verify(c => c.SearchEmails(null, null, null, null, null, true, true, 7, false,
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
     }
 
     [TestMethod]
@@ -163,6 +228,16 @@ public class QueuedMessagesSendScheduleTaskTests
         await _task.Execute(CancellationToken.None);
 
         return attachments;
+    }
+
+    private void SetupSendFailure()
+    {
+        _emailSenderMock.Setup(c => c.SendEmail(It.IsAny<EmailAccount>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Exception("Connection refused"));
     }
 
     private void SetupQueue(params QueuedEmail[] queuedEmails)

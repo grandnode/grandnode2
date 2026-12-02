@@ -10,6 +10,14 @@ namespace Grand.Module.ScheduledTasks.BackgroundServices;
 /// </summary>
 public class QueuedMessagesSendScheduleTask : IScheduleTask
 {
+    //the pause after each failed try, so the tries cover a few hours of an SMTP outage, not a few minutes
+    private static readonly TimeSpan[] RetryDelays = [
+        TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15),
+        TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(60), TimeSpan.FromMinutes(120)
+    ];
+
+    private static readonly int MaxTries = RetryDelays.Length + 1;
+
     private readonly IEmailAccountService _emailAccountService;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<QueuedMessagesSendScheduleTask> _logger;
@@ -31,8 +39,7 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
     /// </summary>
     public async Task Execute(CancellationToken cancellationToken)
     {
-        const int maxTries = 3;
-        var queuedEmails = await _queuedEmailService.SearchEmails(null, null, null, null, null, true, true, maxTries,
+        var queuedEmails = await _queuedEmailService.SearchEmails(null, null, null, null, null, true, true, MaxTries,
             false, -1, null, 0, 500);
         foreach (var queuedEmail in queuedEmails)
         {
@@ -80,6 +87,8 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
             catch (Exception exc)
             {
                 _logger.LogError(exc, "Error sending e-mail. {ExcMessage}", exc.Message);
+                if (queuedEmail.SentTries + 1 < MaxTries)
+                    queuedEmail.DontSendBeforeDateUtc = DateTime.UtcNow.Add(RetryDelays[queuedEmail.SentTries]);
             }
 
             queuedEmail.SentTries = queuedEmail.SentTries + 1;
