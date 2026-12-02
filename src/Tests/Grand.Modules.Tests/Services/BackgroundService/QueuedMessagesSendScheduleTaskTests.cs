@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Core.Interfaces.Messages;
 using Grand.Domain;
 using Grand.Domain.Messages;
+using Grand.Infrastructure.Configuration;
 using Grand.Module.ScheduledTasks.BackgroundServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -23,8 +24,7 @@ public class QueuedMessagesSendScheduleTaskTests
         _emailSenderMock = new Mock<IEmailSender>();
         _emailAccountServiceMock = new Mock<IEmailAccountService>();
         _loggerMock = new Mock<ILogger<QueuedMessagesSendScheduleTask>>();
-        _task = new QueuedMessagesSendScheduleTask(_queuedEmailServiceMock.Object, _emailSenderMock.Object,
-            _loggerMock.Object, _emailAccountServiceMock.Object);
+        _task = CreateTask(new QueuedEmailConfig());
     }
 
     [TestMethod]
@@ -192,6 +192,52 @@ public class QueuedMessagesSendScheduleTaskTests
     }
 
     [TestMethod]
+    public async Task Execute_RetryDelaysFromConfig_UsesThemAndTheirTryLimit()
+    {
+        _task = CreateTask(new QueuedEmailConfig { RetryDelayMinutes = [10, 20] });
+        var queuedEmail = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example", SentTries = 1 };
+        SetupQueue(queuedEmail);
+        SetupSendFailure();
+
+        var before = DateTime.UtcNow;
+        await _task.Execute(CancellationToken.None);
+
+        Assert.IsTrue(queuedEmail.DontSendBeforeDateUtc >= before.AddMinutes(20));
+        Assert.IsTrue(queuedEmail.DontSendBeforeDateUtc <= DateTime.UtcNow.AddMinutes(20));
+        _queuedEmailServiceMock.Verify(c => c.SearchEmails(null, null, null, null, null, true, true, 3, false,
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Execute_EmptyRetryDelaysInConfig_UsesTheDefaults()
+    {
+        _task = CreateTask(new QueuedEmailConfig { RetryDelayMinutes = [] });
+        SetupQueue();
+
+        await _task.Execute(CancellationToken.None);
+
+        _queuedEmailServiceMock.Verify(c => c.SearchEmails(null, null, null, null, null, true, true, 7, false,
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Execute_SendFailsWithNegativeTries_CountsTheTryWithoutAPause()
+    {
+        var queuedEmail = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example", SentTries = -1 };
+        var next = new QueuedEmail { Id = "2", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example" };
+        SetupQueue(queuedEmail, next);
+        SetupSendFailure();
+
+        await _task.Execute(CancellationToken.None);
+
+        //a bad try count must not stop the run for the e-mails after it
+        Assert.AreEqual(0, queuedEmail.SentTries);
+        Assert.IsNull(queuedEmail.DontSendBeforeDateUtc);
+        Assert.AreEqual(1, next.SentTries);
+        _queuedEmailServiceMock.Verify(c => c.UpdateQueuedEmail(next), Times.Once);
+    }
+
+    [TestMethod]
     public async Task Execute_EmailWithInvoice_SendsItWithTheOtherAttachments()
     {
         var attachments = await SentAttachments(new QueuedEmail {
@@ -228,6 +274,12 @@ public class QueuedMessagesSendScheduleTaskTests
         await _task.Execute(CancellationToken.None);
 
         return attachments;
+    }
+
+    private QueuedMessagesSendScheduleTask CreateTask(QueuedEmailConfig queuedEmailConfig)
+    {
+        return new QueuedMessagesSendScheduleTask(_queuedEmailServiceMock.Object, _emailSenderMock.Object,
+            _loggerMock.Object, _emailAccountServiceMock.Object, queuedEmailConfig);
     }
 
     private void SetupSendFailure()
