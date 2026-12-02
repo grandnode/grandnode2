@@ -100,7 +100,7 @@ public class ProductReservationService : IProductReservationService
             ReservationState.Held => BookableSlots(productId).Where(x => x.HeldUntilUtc > now),
             ReservationState.Booked => _productReservationRepository.Table
                 .Where(x => x.ProductId == productId && x.OrderId != "" && x.OrderId != null),
-            ReservationState.Blocked => VacantSlots(productId).Where(x => x.IsBlocked),
+            ReservationState.Blocked => BlockedSlots(productId),
             _ => _productReservationRepository.Table.Where(x => x.ProductId == productId)
         };
 
@@ -144,6 +144,19 @@ public class ProductReservationService : IProductReservationService
             x.ProductId == productId && vacantIds.Contains(x.Id) && (x.OrderId == "" || x.OrderId == null));
 
         return vacant.Count;
+    }
+
+    public virtual async Task<ReservationCalendarCleared> ClearCalendar(string productId)
+    {
+        var query = BookableSlots(productId);
+        var deleted = await _productReservationRepository.CountAsync(query);
+        //one filtered delete: a slot booked or blocked meanwhile is checked as it is deleted, and stays
+        await _productReservationRepository.DeleteManyAsync(x =>
+            x.ProductId == productId && (x.OrderId == "" || x.OrderId == null) && x.IsBlocked != true);
+
+        var blockedQuery = BlockedSlots(productId);
+        var blockedKept = await _productReservationRepository.CountAsync(blockedQuery);
+        return new ReservationCalendarCleared(deleted, blockedKept);
     }
 
     public virtual async Task<int> BlockReservations(string productId, IList<string> ids, string note)
@@ -201,8 +214,7 @@ public class ProductReservationService : IProductReservationService
         if (ids.Count == 0)
             return 0;
 
-        var query = _productReservationRepository.Table.Where(x =>
-            x.ProductId == productId && ids.Contains(x.Id) && x.IsBlocked);
+        var query = BlockedSlots(productId).Where(x => ids.Contains(x.Id));
         var unblocked = await _productReservationRepository.ToListAsync(query);
         if (unblocked.Count == 0)
             return 0;
@@ -781,6 +793,12 @@ public class ProductReservationService : IProductReservationService
     {
         //!= true: a slot stored before the field has none, and only a test that is not "true" matches a missing field
         return VacantSlots(productId).Where(x => x.IsBlocked != true);
+    }
+
+    //taken out of sale by staff; a booked slot cannot be blocked
+    private IQueryable<ProductReservation> BlockedSlots(string productId)
+    {
+        return VacantSlots(productId).Where(x => x.IsBlocked);
     }
 
     private static string LockKey(string productId)

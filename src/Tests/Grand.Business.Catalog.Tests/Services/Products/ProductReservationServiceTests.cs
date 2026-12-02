@@ -1702,6 +1702,40 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public async Task ClearCalendar_DeletesFreeAndHeld_KeepsBookedBlockedAndOtherProducts()
+    {
+        var free = await InsertSlot(Day(10));
+        var held = await InsertSlot(Day(11));
+        await Hold(new ShoppingCartItem { Id = "sci1" }, held);
+        var booked = await InsertSlot(Day(12), orderId: "o1");
+        var blocked = await InsertBlockedSlot(Day(13));
+        var foreign = await InsertSlot(Day(10), productId: "p2");
+
+        var cleared = await _service.ClearCalendar("p1");
+
+        Assert.AreEqual(new ReservationCalendarCleared(2, 1), cleared);
+        CollectionAssert.AreEquivalent(new[] { booked.Id, blocked.Id, foreign.Id },
+            _repository.Table.Select(x => x.Id).ToList());
+        Assert.IsNull(await _repository.GetByIdAsync(free.Id));
+    }
+
+    [TestMethod]
+    public async Task ClearCalendar_LiteDb()
+    {
+        _repository = new LiteDBRepositoryMock<ProductReservation>();
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
+            _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
+        //LiteDB stores the empty OrderId as null
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "p1", Date = Day(10), OrderId = "" });
+        await _repository.InsertAsync(new ProductReservation { Id = "booked", ProductId = "p1", Date = Day(11), OrderId = "o1" });
+        await _repository.InsertAsync(new ProductReservation
+            { Id = "blocked", ProductId = "p1", Date = Day(12), OrderId = "", IsBlocked = true, BlockedNote = "Repair" });
+
+        Assert.AreEqual(new ReservationCalendarCleared(1, 1), await _service.ClearCalendar("p1"));
+        CollectionAssert.AreEquivalent(new[] { "booked", "blocked" }, _repository.Table.Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
     public async Task SlotStoredBeforeIsBlocked_IsFree()
     {
         await InsertSlot(Day(10));

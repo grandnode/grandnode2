@@ -172,17 +172,13 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
-        var vacant = await productReservationService.GetProductReservationsByProductId(productId, true, null, null);
-        //a slot staff blocked stays until they unblock it: clearing the calendar would lose their note unnoticed
-        var toDelete = vacant.Where(x => !x.IsBlocked).ToList();
-        foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
+        var cleared = await productReservationService.ClearCalendar(product.Id);
 
-        var kept = vacant.Count - toDelete.Count;
-        var message = DeletedMessage(toDelete.Count);
-        if (kept > 0)
+        var message = DeletedMessage(cleared.Deleted);
+        if (cleared.BlockedKept > 0)
             message += "\n" + string.Format(
                 translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedKept"),
-                kept);
+                cleared.BlockedKept);
 
         return Json(new { success = true, message });
     }

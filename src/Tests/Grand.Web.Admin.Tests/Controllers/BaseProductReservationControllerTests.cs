@@ -382,27 +382,23 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         var result = await _controller.ClearCalendar("p1");
 
         Assert.AreEqual("denied", JsonProperty(result, "errors"));
-        _productReservationServiceMock.Verify(
-            s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
+        _productReservationServiceMock.Verify(s => s.ClearCalendar(It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]
-    public async Task ClearCalendar_ScopeGrantsAccess_DeletesAllReservations()
+    public async Task ClearCalendar_ScopeGrantsAccess_ClearsTheCheckedProduct()
     {
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
-        var reservation = NewReservation("r1", "p1");
-        _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", true, null, null))
-            .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { reservation }, 0, int.MaxValue));
+        _productReservationServiceMock.Setup(s => s.ClearCalendar("p1")).ReturnsAsync(new ReservationCalendarCleared(1, 0));
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
 
         var result = await _controller.ClearCalendar("p1");
 
         Assert.AreEqual(true, JsonProperty(result, "success"));
         Assert.AreEqual("1 deleted", JsonProperty(result, "message"));
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(reservation), Times.Once);
+        _productReservationServiceMock.Verify(s => s.ClearCalendar("p1"), Times.Once);
     }
 
     // --- ClearOld ---------------------------------------------------------------------------------------
@@ -645,24 +641,16 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
     }
 
     [TestMethod]
-    public async Task ClearCalendar_KeepsBlockedSlots_SaysHowMany()
+    public async Task ClearCalendar_BlockedSlotsKept_SaysHowMany()
     {
         AccessibleProduct();
-        var free = NewReservation("free", "p1");
-        var blocked = NewReservation("blocked", "p1");
-        blocked.IsBlocked = true;
-        blocked.BlockedNote = "Repair";
-        _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", true, null, null, 0, int.MaxValue, null))
-            .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { free, blocked }, 0, int.MaxValue));
+        _productReservationServiceMock.Setup(s => s.ClearCalendar("p1")).ReturnsAsync(new ReservationCalendarCleared(1, 2));
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.BlockedKept")).Returns("{0} kept");
 
         var result = await _controller.ClearCalendar("p1");
 
-        Assert.AreEqual("1 deleted\n1 kept", JsonProperty(result, "message"));
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(free), Times.Once);
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(blocked), Times.Never);
+        Assert.AreEqual("1 deleted\n2 kept", JsonProperty(result, "message"));
     }
 
     [TestMethod]
