@@ -146,6 +146,62 @@ public class ProductReservationService : IProductReservationService
         return vacant.Count;
     }
 
+    public virtual async Task<int> BlockReservations(string productId, IList<string> ids, string note)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(note);
+        if (ids.Count == 0)
+            return 0;
+
+        List<ProductReservation> blocked;
+        //under the product lock: a checkout books a slot or the block takes it, never both
+        await using (await _resourceLock.Acquire([LockKey(productId)]))
+        {
+            var query = VacantSlots(productId).Where(x => ids.Contains(x.Id));
+            blocked = (await _productReservationRepository.ToListAsync(query)).ToList();
+            if (blocked.Count == 0)
+                return 0;
+
+            var blockedIds = blocked.Select(x => x.Id).ToList();
+            //a cart holding one of them finds it taken on its next check
+            await _productReservationRepository.UpdateManyAsync(x => blockedIds.Contains(x.Id),
+                ClearHold().Set(x => x.BlockedNote, note));
+        }
+
+        foreach (var slot in blocked)
+        {
+            slot.BlockedNote = note;
+            await PublishHold(slot, null, null, null);
+        }
+
+        return blocked.Count;
+    }
+
+    public virtual async Task<int> UnblockReservations(string productId, IList<string> ids)
+    {
+        if (ids.Count == 0)
+            return 0;
+
+        var query = _productReservationRepository.Table.Where(x =>
+            x.ProductId == productId && ids.Contains(x.Id) && x.BlockedNote != null && x.BlockedNote != "");
+        var unblocked = await _productReservationRepository.ToListAsync(query);
+        if (unblocked.Count == 0)
+            return 0;
+
+        var unblockedIds = unblocked.Select(x => x.Id).ToList();
+        await _productReservationRepository.UpdateManyAsync(x => unblockedIds.Contains(x.Id),
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.BlockedNote, null));
+
+        foreach (var slot in unblocked)
+        {
+            slot.BlockedNote = null;
+
+            //event
+            await _mediator.EntityUpdated(slot);
+        }
+
+        return unblocked.Count;
+    }
+
     /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot

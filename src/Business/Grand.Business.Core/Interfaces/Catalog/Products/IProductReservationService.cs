@@ -146,6 +146,25 @@ public interface IProductReservationService
     Task<int> DeleteVacantReservations(string productId, IList<string> ids);
 
     /// <summary>
+    ///     Takes out of sale the slots of a product among the given ones that no order booked: no cart can hold them
+    ///     and no order can book them until they are unblocked. A cart's hold on them ends; a blocked slot gets the
+    ///     new note. A slot booked meanwhile, or one of another product, stays as it is.
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="ids">Identifiers of the slots to block</param>
+    /// <param name="note">Why the slots are blocked</param>
+    /// <returns>Number of the slots blocked</returns>
+    Task<int> BlockReservations(string productId, IList<string> ids, string note);
+
+    /// <summary>
+    ///     Puts back on sale the blocked slots of a product among the given ones
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="ids">Identifiers of the slots to unblock</param>
+    /// <returns>Number of the slots unblocked</returns>
+    Task<int> UnblockReservations(string productId, IList<string> ids);
+
+    /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot
     /// </summary>

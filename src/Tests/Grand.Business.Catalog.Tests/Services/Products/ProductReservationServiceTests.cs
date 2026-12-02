@@ -1551,6 +1551,111 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public async Task BlockReservations_FreeAndHeld_BlocksAndEndsTheHold()
+    {
+        var free = await InsertSlot(Day(10));
+        var held = await InsertSlot(Day(11));
+        await Hold(new ShoppingCartItem { Id = "sci1" }, held);
+
+        var blocked = await _service.BlockReservations("p1", [free.Id, held.Id], "Repair");
+
+        Assert.AreEqual(2, blocked);
+        foreach (var slot in _repository.Table.ToList())
+        {
+            Assert.AreEqual("Repair", slot.BlockedNote);
+            Assert.IsNull(slot.ShoppingCartItemId);
+            Assert.IsNull(slot.HeldByCustomerId);
+            Assert.IsNull(slot.HeldUntilUtc);
+        }
+    }
+
+    [TestMethod]
+    public async Task BlockReservations_BookedMeanwhile_StaysBooked()
+    {
+        var booked = await InsertSlot(Day(10), orderId: "o1");
+
+        Assert.AreEqual(0, await _service.BlockReservations("p1", [booked.Id], "Repair"));
+        var stored = (await _repository.GetByIdAsync(booked.Id))!;
+        Assert.IsNull(stored.BlockedNote);
+        Assert.AreEqual("o1", stored.OrderId);
+    }
+
+    [TestMethod]
+    public async Task BlockReservations_SlotOfAnotherProduct_Untouched()
+    {
+        var foreign = await InsertSlot(Day(10), productId: "p2");
+
+        Assert.AreEqual(0, await _service.BlockReservations("p1", [foreign.Id], "Repair"));
+        Assert.IsNull((await _repository.GetByIdAsync(foreign.Id))!.BlockedNote);
+    }
+
+    [TestMethod]
+    public async Task BlockReservations_AlreadyBlocked_ReplacesTheNote()
+    {
+        var slot = await InsertBlockedSlot(Day(10));
+
+        Assert.AreEqual(1, await _service.BlockReservations("p1", [slot.Id], "Phone booking"));
+        Assert.AreEqual("Phone booking", (await _repository.GetByIdAsync(slot.Id))!.BlockedNote);
+    }
+
+    [TestMethod]
+    public async Task BlockReservations_PublishesAnEventPerSlot()
+    {
+        var a = await InsertSlot(Day(10));
+        var b = await InsertSlot(Day(11));
+
+        await _service.BlockReservations("p1", [a.Id, b.Id], "Repair");
+
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e =>
+            e.Entity.BlockedNote == "Repair"), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task UnblockReservations_ClearsTheNoteOfTheProductsSlotsOnly()
+    {
+        var blocked = await InsertBlockedSlot(Day(10));
+        var free = await InsertSlot(Day(11));
+        var foreign = new ProductReservation
+            { Id = "foreign", ProductId = "p2", Date = Day(10), OrderId = "", BlockedNote = "Repair" };
+        await _repository.InsertAsync(foreign);
+
+        var unblocked = await _service.UnblockReservations("p1", [blocked.Id, free.Id, foreign.Id]);
+
+        Assert.AreEqual(1, unblocked);
+        Assert.IsNull((await _repository.GetByIdAsync(blocked.Id))!.BlockedNote);
+        Assert.AreEqual("Repair", (await _repository.GetByIdAsync(foreign.Id))!.BlockedNote);
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e =>
+            e.Entity.Id == blocked.Id && e.Entity.BlockedNote == null), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task BlockAndUnblock_LiteDb()
+    {
+        _repository = new LiteDBRepositoryMock<ProductReservation>();
+        _service = new ProductReservationService(_repository, _mediatorMock.Object, new MongoResourceLockTest(),
+            _shoppingCartSettings, _dateTimeServiceMock.Object, _settingServiceMock.Object);
+        //LiteDB stores the empty OrderId as null
+        await _repository.InsertAsync(new ProductReservation { Id = "free", ProductId = "p1", Date = Day(10), OrderId = "" });
+        await _repository.InsertAsync(new ProductReservation { Id = "booked", ProductId = "p1", Date = Day(11), OrderId = "o1" });
+
+        Assert.AreEqual(1, await _service.BlockReservations("p1", ["free", "booked"], "Repair"));
+        Assert.AreEqual("Repair", (await _repository.GetByIdAsync("free"))!.BlockedNote);
+        Assert.IsNull((await _repository.GetByIdAsync("booked"))!.BlockedNote);
+
+        Assert.AreEqual(1, await _service.UnblockReservations("p1", ["free", "booked"]));
+        Assert.IsNull((await _repository.GetByIdAsync("free"))!.BlockedNote);
+    }
+
+    [TestMethod]
+    public async Task DeleteVacantReservations_DeletesBlockedSlots()
+    {
+        var slot = await InsertBlockedSlot(Day(10));
+
+        Assert.AreEqual(1, await _service.DeleteVacantReservations("p1", [slot.Id]));
+        Assert.AreEqual(0, _repository.Table.Count());
+    }
+
+    [TestMethod]
     [DataRow("")]
     [DataRow("Gone/Zone")]
     public async Task GetTimeZone_NoZoneOrUnknownZone_UsesTheServerZone(string zoneId)
