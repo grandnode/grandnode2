@@ -1454,6 +1454,102 @@ public class ProductReservationServiceTests
         Assert.AreEqual(Warsaw.BaseUtcOffset, (await _service.GetTimeZone(new Product())).BaseUtcOffset);
     }
 
+    // --- Blocked by staff ------------------------------------------------------------------------------
+
+    private async Task<ProductReservation> InsertBlockedSlot(DateTime date, string? resource = null,
+        string? parameter = null, string id = "blocked")
+    {
+        var slot = new ProductReservation {
+            Id = id, ProductId = "p1", Date = date, Resource = resource, Parameter = parameter, OrderId = "",
+            BlockedNote = "Repair"
+        };
+        await _repository.InsertAsync(slot);
+        return slot;
+    }
+
+    [TestMethod]
+    public async Task GetAvailability_HourProduct_SkipsBlockedSlots()
+    {
+        var day = Day(10);
+        await _repository.InsertAsync(new ProductReservation
+            { Id = "free", ProductId = "p1", Date = day.AddHours(10), OrderId = "" });
+        await InsertBlockedSlot(day.AddHours(11));
+
+        var dates = await _service.GetAvailability(HourProduct, new Customer { Id = "c1" }, day, day, null, null);
+
+        CollectionAssert.AreEqual(new[] { "free" }, dates.SelectMany(x => x.Slots).Select(x => x.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetAvailability_DayProduct_BlockedDayBreaksTheRun()
+    {
+        await InsertSlot(Day(10), "A");
+        await InsertBlockedSlot(Day(11), "A");
+        await InsertSlot(Day(12), "A");
+
+        var dates = await _service.GetAvailability(DayProduct, new Customer { Id = "c1" }, Day(10), Day(12), null,
+            null);
+
+        CollectionAssert.AreEqual(new[] { "01-10>01-11", "01-12>01-13" }, LastEndDates(dates));
+    }
+
+    [TestMethod]
+    public async Task GetFirstVacantDates_SkipsBlockedSlots()
+    {
+        await InsertBlockedSlot(Day(10));
+        await InsertSlot(Day(11));
+
+        var result = await _service.GetFirstVacantDates("p1", Day(1));
+
+        CollectionAssert.AreEqual(new[] { new FirstVacantDate("", Day(11)) }, result.ToArray());
+    }
+
+    [TestMethod]
+    public async Task TryHold_BlockedHourSlot_Refuses()
+    {
+        var slot = await InsertBlockedSlot(Day(10).AddHours(9));
+
+        Assert.IsFalse(await _service.TryHold(HourProduct,
+            new ShoppingCartItem { Id = "sci1", ProductId = "p1", ReservationId = slot.Id }, "c1"));
+        Assert.IsNull((await _repository.GetByIdAsync(slot.Id))!.ShoppingCartItemId);
+    }
+
+    [TestMethod]
+    public async Task TryBook_BlockedHourSlot_ReturnsNull()
+    {
+        var slot = await InsertBlockedSlot(Day(10).AddHours(9));
+
+        Assert.IsNull(await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1",
+            "oi1"));
+        Assert.AreEqual("", (await _repository.GetByIdAsync(slot.Id))!.OrderId);
+    }
+
+    [TestMethod]
+    public async Task TryBook_DayRangeWithABlockedDay_BooksAnotherResource()
+    {
+        await InsertSlot(Day(10), "A");
+        await InsertBlockedSlot(Day(11), "A");
+        var b10 = await InsertSlot(Day(10), "B");
+        var b11 = await InsertSlot(Day(11), "B");
+
+        var booked = await _service.TryBook(DayProduct, DayRange(10, 12), "o1", "oi1");
+
+        Assert.IsNotNull(booked);
+        CollectionAssert.AreEquivalent(new[] { b10.Id, b11.Id }, booked.Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
+    public async Task SearchProductReservations_ByState_Blocked()
+    {
+        await InsertSlotsInEveryState();
+        await _repository.InsertAsync(new ProductReservation
+            { Id = "blocked", ProductId = "1", Date = Day(14), BlockedNote = "Repair" });
+
+        CollectionAssert.AreEqual(new[] { "free", "expired" }, await SearchIds(ReservationState.Free));
+        CollectionAssert.AreEqual(new[] { "blocked" }, await SearchIds(ReservationState.Blocked));
+        CollectionAssert.AreEqual(new[] { "booked" }, await SearchIds(ReservationState.Booked));
+    }
+
     [TestMethod]
     [DataRow("")]
     [DataRow("Gone/Zone")]

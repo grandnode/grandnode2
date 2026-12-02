@@ -18,5 +18,10 @@ public enum ReservationState
     /// <summary>
     ///     An order booked it
     /// </summary>
-    Booked = 2
+    Booked = 2,
+
+    /// <summary>
+    ///     Staff took it out of sale with a note
+    /// </summary>
+    Blocked = 3
 }
