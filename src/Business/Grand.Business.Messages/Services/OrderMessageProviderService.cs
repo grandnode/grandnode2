@@ -3,6 +3,7 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Queries.Messages;
 using Grand.Business.Messages.DotLiquidDrops;
+using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Localization;
@@ -252,6 +253,28 @@ public class OrderMessageProviderService : IOrderMessageProviderService
     }
 
     /// <summary>
+    ///     Reminds a customer of a reservation that begins soon
+    /// </summary>
+    /// <param name="order">Order</param>
+    /// <param name="orderItem">Order item of the reservation</param>
+    /// <param name="product">Product booked</param>
+    /// <param name="reservation">First slot the order item books</param>
+    /// <param name="customer">Customer</param>
+    /// <param name="languageId">Message language identifier</param>
+    /// <returns>Queued email identifier</returns>
+    public virtual async Task<int> SendReservationReminderCustomerMessage(Order order, OrderItem orderItem,
+        Product product, ProductReservation reservation, Customer? customer, string? languageId)
+    {
+        ArgumentNullException.ThrowIfNull(orderItem);
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(reservation);
+
+        return await SendOrderCustomerMessage(MessageTemplateNames.SendReservationReminderCustomerMessage, order,
+            customer, languageId, addTokens: (builder, store, host, language) =>
+                builder.AddReservationTokens(orderItem, product, reservation, store, host, language));
+    }
+
+    /// <summary>
     ///     Sends an order notification with an invoice to a customer
     /// </summary>
     private async Task<int> SendOrderInvoiceMessage(string message, Order order, Customer? customer, string? languageId,
@@ -298,7 +321,8 @@ public class OrderMessageProviderService : IOrderMessageProviderService
     ///     Host of the storefront request; links use it when it is one of the store's domains, else the primary domain
     /// </param>
     private async Task<int> SendOrderCustomerMessage(string message, Order order, Customer? customer, string? languageId,
-        string? invoiceDownloadId = null, double refundedAmount = 0, DomainHost? host = null)
+        string? invoiceDownloadId = null, double refundedAmount = 0, DomainHost? host = null,
+        Action<LiquidObjectBuilder, Store, DomainHost, Language>? addTokens = null)
     {
         ArgumentNullException.ThrowIfNull(order);
 
@@ -317,6 +341,7 @@ public class OrderMessageProviderService : IOrderMessageProviderService
         builder.AddStoreTokens(store, language, emailAccount)
             .AddOrderTokens(order, customer, store, host);
         builder.AddCustomerTokensIfNotNull(customer, store, host, language);
+        addTokens?.Invoke(builder, store, host, language);
 
         var liquidObject = await builder.BuildAsync();
         //event notification

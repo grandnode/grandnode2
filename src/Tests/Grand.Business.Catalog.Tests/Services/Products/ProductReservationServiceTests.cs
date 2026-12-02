@@ -378,6 +378,18 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public async Task TryBook_SlotRemindedForACancelledOrder_RemindedAgain()
+    {
+        var slot = await InsertSlot(Day(10).AddHours(9));
+        await _repository.UpdateField(slot.Id, x => x.ReminderSentOnUtc, Day(9));
+
+        var booked = await _service.TryBook(HourProduct, new ShoppingCartItem { ReservationId = slot.Id }, "o1", "oi1");
+
+        Assert.IsNull(booked!.Single().ReminderSentOnUtc);
+        Assert.IsNull((await _repository.GetByIdAsync(slot.Id))!.ReminderSentOnUtc);
+    }
+
+    [TestMethod]
     public async Task TryBook_SlotTaken_ReturnsNull()
     {
         var slot = await InsertSlot(Day(10).AddHours(9), orderId: "other");

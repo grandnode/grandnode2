@@ -138,6 +138,9 @@ public class SalesSettingsModel : BaseModel
         [GrandResourceDisplayName("Admin.Settings.ShoppingCart.ReservationHoldMinutes")]
         public int ReservationHoldMinutes { get; set; }
 
+        [GrandResourceDisplayName("Admin.Settings.ShoppingCart.ReservationReminderHoursBefore")]
+        public int ReservationReminderHoursBefore { get; set; }
+
         [GrandResourceDisplayName("Admin.Settings.ShoppingCart.AllowOutOfStockItemsToBeAddedToWishlist")]
         public bool AllowOutOfStockItemsToBeAddedToWishlist { get; set; }
 

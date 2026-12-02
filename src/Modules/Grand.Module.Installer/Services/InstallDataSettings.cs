@@ -368,6 +368,7 @@ public partial class InstallationService
             MaximumShoppingCartItems = 1000,
             MaximumWishlistItems = 1000,
             ReservationHoldMinutes = 10,
+            ReservationReminderHoursBefore = 24,
             AllowOutOfStockItemsToBeAddedToWishlist = false,
             MoveItemsFromWishlistToCart = true,
             ShowProductImagesOnShoppingCart = true,

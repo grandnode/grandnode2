@@ -75,6 +75,12 @@ public partial class InstallationService
                 Enabled = true,
                 StopOnError = false,
                 TimeInterval = 1440
+            },
+            new ScheduleTask {
+                ScheduleTaskName = "Reservation reminders",
+                Enabled = true,
+                StopOnError = false,
+                TimeInterval = 60
             }
         };
         tasks.ForEach(x => _scheduleTaskRepository.Insert(x));

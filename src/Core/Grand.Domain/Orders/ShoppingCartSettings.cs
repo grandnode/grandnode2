@@ -129,4 +129,9 @@ public class ShoppingCartSettings : ISettings
     ///     Gets or sets how many minutes a reservation slot added to a cart is held for the customer; 0 = not held
     /// </summary>
     public int ReservationHoldMinutes { get; set; } = 10;
+
+    /// <summary>
+    ///     Gets or sets how many hours before its start the customer is reminded of a reservation; 0 = no reminder
+    /// </summary>
+    public int ReservationReminderHoursBefore { get; set; } = 24;
 }

@@ -48,6 +48,12 @@ public class ProductReservation : BaseEntity
     public DateTime? HeldUntilUtc { get; set; }
 
     /// <summary>
+    ///     Gets or sets when the reminder of the booking was handled: sent, or found not due (the reservation booked
+    ///     too late or already begun)
+    /// </summary>
+    public DateTime? ReminderSentOnUtc { get; set; }
+
+    /// <summary>
     ///     Gets or sets resource name
     /// </summary>
     public string? Resource { get; set; }

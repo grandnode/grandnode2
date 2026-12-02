@@ -94,6 +94,21 @@ public class LiquidObjectBuilder
         return this;
     }
 
+    public LiquidObjectBuilder AddReservationTokens(OrderItem orderItem, Product product,
+        ProductReservation reservation, Store store, DomainHost host, Language language)
+    {
+        _chain.Add(async liquidObject =>
+        {
+            var liquidReservation = await _mediator.Send(new GetReservationTokensCommand {
+                OrderItem = orderItem, Product = product, Reservation = reservation, Store = store, Host = host,
+                Language = language
+            });
+            liquidObject.Reservation = liquidReservation;
+            await _mediator.EntityTokensAdded(reservation, liquidReservation, liquidObject);
+        });
+        return this;
+    }
+
     public LiquidObjectBuilder AddRecurringPaymentTokens(RecurringPayment recurringPayment, Language language)
     {
         _chain.Add(async liquidObject =>
