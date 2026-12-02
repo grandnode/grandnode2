@@ -2892,6 +2892,15 @@
 	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes.Hint" Area="Admin">
 		<Value>How long a reservation slot added to the cart is kept for the customer; meanwhile no other customer can add it. Afterwards the slot is free for others again, and the cart holds it once more while nobody took it. 0 - the cart does not hold the slot.</Value>
 	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore" Area="Admin">
+		<Value>Reservation reminder (hours before)</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Hint" Area="Admin">
+		<Value>How many hours before a reservation begins its customer gets a reminder e-mail; one reminder per reserved item. Reservations ordered later than that, or already begun, get none. 0 - no reminders.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Invalid" Area="Admin">
+		<Value>Enter from 0 to 720 hours.</Value>
+	</Resource>
 	<Resource Name="Admin.Catalog.Products.Calendar.Deleted" Area="Admin">
 		<Value>Slots deleted: {0}.</Value>
 	</Resource>

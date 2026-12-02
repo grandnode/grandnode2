@@ -1,4 +1,5 @@
-﻿using Grand.Domain.Customers;
+﻿using Grand.Domain.Catalog;
+using Grand.Domain.Customers;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Domain.Stores;
@@ -173,6 +174,19 @@ public interface IOrderMessageProviderService
     /// <param name="languageId">Message language identifier</param>
     /// <returns>Queued email identifier</returns>
     Task<int> SendPaymentOverdueCustomerMessage(Order order, Customer? customer, string? languageId);
+
+    /// <summary>
+    ///     Reminds a customer of a reservation that begins soon
+    /// </summary>
+    /// <param name="order">Order</param>
+    /// <param name="orderItem">Order item of the reservation</param>
+    /// <param name="product">Product booked</param>
+    /// <param name="reservation">First slot the order item books</param>
+    /// <param name="customer">Customer</param>
+    /// <param name="languageId">Message language identifier</param>
+    /// <returns>Queued email identifier</returns>
+    Task<int> SendReservationReminderCustomerMessage(Order order, OrderItem orderItem, Product product,
+        ProductReservation reservation, Customer? customer, string? languageId);
 
     /// <summary>
     ///     Sends a new order note added notification to a customer

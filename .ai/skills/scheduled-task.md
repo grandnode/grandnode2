@@ -136,6 +136,7 @@ public class ScheduleTask : BaseEntity
 | `EndAuctionsTask` | `"End of the auctions"` | 60 min | false |
 | `CancelOrderScheduledTask` | `"Cancel unpaid and pending orders"` | 1440 min | false |
 | `PaymentDueReminderScheduleTask` | `"Payment due reminders"` | 1440 min | true (added disabled by the upgrade) |
+| `ReservationReminderScheduleTask` | `"Reservation reminders"` | 60 min | true (the upgrade too: only reservations still to begin are reminded) |
 | `DeleteOidcSessionsScheduleTask` | `"Delete OpenID Connect sessions"` | 1440 min | true |
 
 ## Expected Output

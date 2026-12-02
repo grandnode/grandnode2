@@ -5,6 +5,11 @@ namespace Grand.Domain.Orders;
 public class ShoppingCartSettings : ISettings
 {
     /// <summary>
+    ///     The most hours before its start a customer can be reminded of a reservation
+    /// </summary>
+    public const int MaxReservationReminderHoursBefore = 720;
+
+    /// <summary>
     ///     Gets or sets a value indicating whether a custoemr should be redirected to the shopping cart page after adding a
     ///     product to the cart/wishlist
     /// </summary>
@@ -129,4 +134,9 @@ public class ShoppingCartSettings : ISettings
     ///     Gets or sets how many minutes a reservation slot added to a cart is held for the customer; 0 = not held
     /// </summary>
     public int ReservationHoldMinutes { get; set; } = 10;
+
+    /// <summary>
+    ///     Gets or sets how many hours before its start the customer is reminded of a reservation; 0 = no reminder
+    /// </summary>
+    public int ReservationReminderHoursBefore { get; set; } = 24;
 }

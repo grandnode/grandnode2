@@ -4,6 +4,7 @@
   MaximumShoppingCartItems: 1000,
   MaximumWishlistItems: 1000,
   ReservationHoldMinutes: 10,
+  ReservationReminderHoursBefore: 24,
   AllowOutOfStockItemsToBeAddedToWishlist: true,
   MoveItemsFromWishlistToCart: true,
   ShowProductImagesOnShoppingCart: true,

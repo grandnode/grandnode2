@@ -228,15 +228,18 @@ public class ProductReservationService : IProductReservationService
                 return null;
 
             var ids = slots.Select(x => x.Id).ToList();
-            //a booked slot is no longer held: the cart item goes with the order
+            //a booked slot is no longer held: the cart item goes with the order. A slot freed by a cancelled order
+            //still carries the reminder of that booking; the new booking gets its own
             await _productReservationRepository.UpdateManyAsync(x => ids.Contains(x.Id),
-                ClearHold().Set(x => x.OrderId, orderId).Set(x => x.OrderItemId, orderItemId));
+                ClearHold().Set(x => x.OrderId, orderId).Set(x => x.OrderItemId, orderItemId)
+                    .Set(x => x.ReminderSentOnUtc, null));
         }
 
         foreach (var slot in slots)
         {
             slot.OrderId = orderId;
             slot.OrderItemId = orderItemId;
+            slot.ReminderSentOnUtc = null;
             slot.ShoppingCartItemId = null;
             slot.HeldByCustomerId = null;
             slot.HeldUntilUtc = null;

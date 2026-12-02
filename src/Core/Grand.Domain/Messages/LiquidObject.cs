@@ -36,6 +36,8 @@ public class LiquidObject
 
     public Drop? RecurringPayment { get; set; }
 
+    public Drop? Reservation { get; set; }
+
     public Drop? MerchandiseReturn { get; set; }
 
     public Drop? Shipment { get; set; }
