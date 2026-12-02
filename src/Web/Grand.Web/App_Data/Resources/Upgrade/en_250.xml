@@ -2937,8 +2937,8 @@
 	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Admin">
 		<Value>The note may have at most {0} characters.</Value>
 	</Resource>
-	<Resource Name="Admin.Catalog.Products.Calendar.CantBlockBooked" Area="Admin">
-		<Value>A booked slot cannot be blocked: it belongs to its order.</Value>
+	<Resource Name="Admin.Catalog.Products.Calendar.CantBlockSome" Area="Admin">
+		<Value>Selected slots not blocked: {0}. They are booked, or no longer in this calendar.</Value>
 	</Resource>
 	<Resource Name="Admin.Catalog.Products.Calendar.State.Blocked" Area="Admin">
 		<Value>Blocked</Value>
@@ -2985,8 +2985,8 @@
 	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Vendor">
 		<Value>The note may have at most {0} characters.</Value>
 	</Resource>
-	<Resource Name="Vendor.Catalog.Products.Calendar.CantBlockBooked" Area="Vendor">
-		<Value>A booked slot cannot be blocked: it belongs to its order.</Value>
+	<Resource Name="Vendor.Catalog.Products.Calendar.CantBlockSome" Area="Vendor">
+		<Value>Selected slots not blocked: {0}. They are booked, or no longer in this calendar.</Value>
 	</Resource>
 	<Resource Name="Vendor.Catalog.Products.Calendar.State.Blocked" Area="Vendor">
 		<Value>Blocked</Value>

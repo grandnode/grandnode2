@@ -147,12 +147,16 @@ public interface IProductReservationService
 
     /// <summary>
     ///     Takes out of sale the slots of a product among the given ones that no order booked: no cart can hold them
-    ///     and no order can book them until they are unblocked. A cart's hold on them ends; a blocked slot gets the
-    ///     new note. A slot booked meanwhile, or one of another product, stays as it is.
+    ///     and no order can book them until they are unblocked. The hold of a cart item on any of them ends, on its
+    ///     other slots too; a blocked slot gets the new note. A slot booked meanwhile, or one of another product,
+    ///     stays as it is.
     /// </summary>
     /// <param name="productId">Product Id</param>
     /// <param name="ids">Identifiers of the slots to block</param>
-    /// <param name="note">Why the slots are blocked</param>
+    /// <param name="note">
+    ///     Why the slots are blocked, stored trimmed; at most
+    ///     <see cref="Extensions.ProductReservationExtensions.MaxBlockedNoteLength" /> characters
+    /// </param>
     /// <returns>Number of the slots blocked</returns>
     Task<int> BlockReservations(string productId, IList<string> ids, string note);
 

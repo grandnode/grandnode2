@@ -260,13 +260,16 @@ public abstract class BaseProductReservationController(
         var ids = selectedIds?.Distinct().ToList() ?? [];
         var blocked = await productReservationService.BlockReservations(product.Id, ids, note);
 
+        //the grid keeps its selection across pages, so a slot left out may be booked or deleted meanwhile
         return Json(new {
             success = true,
             message = string.Format(
                 translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Blocked"),
                 blocked),
             errors = blocked < ids.Count
-                ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CantBlockBooked")
+                ? string.Format(
+                    translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CantBlockSome"),
+                    ids.Count - blocked)
                 : null
         });
     }

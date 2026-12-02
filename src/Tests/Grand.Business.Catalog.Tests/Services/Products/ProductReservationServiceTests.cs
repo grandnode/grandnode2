@@ -1611,6 +1611,52 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
+    public async Task BlockReservations_OneDayOfAHeldRange_EndsTheHoldOnTheOtherDays()
+    {
+        var a10 = await InsertSlot(Day(10), "A");
+        var a11 = await InsertSlot(Day(11), "A");
+        var a12 = await InsertSlot(Day(12), "A");
+        var b10 = await InsertSlot(Day(10), "B");
+        var item = DayRange(10, 13);
+        await Hold(item, a10, a11, a12);
+        await Hold(new ShoppingCartItem { Id = "other" }, b10);
+
+        Assert.AreEqual(1, await _service.BlockReservations("p1", [a11.Id], "Repair"));
+
+        foreach (var id in new[] { a10.Id, a12.Id })
+        {
+            var stored = (await _repository.GetByIdAsync(id))!;
+            Assert.IsNull(stored.ShoppingCartItemId);
+            Assert.IsNull(stored.HeldUntilUtc);
+            Assert.IsNull(stored.BlockedNote);
+        }
+        Assert.AreEqual("other", (await _repository.GetByIdAsync(b10.Id))!.ShoppingCartItemId);
+        Assert.IsNull(await _service.GetHeldUntil(item));
+        _mediatorMock.Verify(x => x.Publish(It.Is<EntityUpdated<ProductReservation>>(e =>
+            e.Entity.Id == a10.Id && e.Entity.ShoppingCartItemId == null), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task BlockReservations_StoresTheNoteTrimmed()
+    {
+        var slot = await InsertSlot(Day(10));
+
+        await _service.BlockReservations("p1", [slot.Id], "  Repair ");
+
+        Assert.AreEqual("Repair", (await _repository.GetByIdAsync(slot.Id))!.BlockedNote);
+    }
+
+    [TestMethod]
+    public async Task BlockReservations_NoteTooLong_ThrowsAndBlocksNothing()
+    {
+        var slot = await InsertSlot(Day(10));
+
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => _service.BlockReservations("p1", [slot.Id],
+            new string('x', ProductReservationExtensions.MaxBlockedNoteLength + 1)));
+        Assert.IsNull((await _repository.GetByIdAsync(slot.Id))!.BlockedNote);
+    }
+
+    [TestMethod]
     public async Task UnblockReservations_ClearsTheNoteOfTheProductsSlotsOnly()
     {
         var blocked = await InsertBlockedSlot(Day(10));

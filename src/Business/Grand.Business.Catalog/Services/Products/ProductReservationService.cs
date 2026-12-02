@@ -149,10 +149,14 @@ public class ProductReservationService : IProductReservationService
     public virtual async Task<int> BlockReservations(string productId, IList<string> ids, string note)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(note);
+        note = note.Trim();
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(note.Length, ProductReservationExtensions.MaxBlockedNoteLength,
+            nameof(note));
         if (ids.Count == 0)
             return 0;
 
         List<ProductReservation> blocked;
+        List<ProductReservation> released;
         //under the product lock: a checkout books a slot or the block takes it, never both
         await using (await _resourceLock.Acquire([LockKey(productId)]))
         {
@@ -162,11 +166,26 @@ public class ProductReservationService : IProductReservationService
                 return 0;
 
             var blockedIds = blocked.Select(x => x.Id).ToList();
-            //a cart holding one of them finds it taken on its next check
+            //a cart item holding one of them can no longer book its choice, and its next check finds no slots to
+            //hold, so the rest of its hold ends here: the other days of a range would stay out of sale until then
+            var holders = blocked.Select(x => x.ShoppingCartItemId).Where(x => !string.IsNullOrEmpty(x)).Distinct()
+                .ToList();
+            released = holders.Count > 0
+                ? (await _productReservationRepository.ToListAsync(VacantSlots(productId)
+                    .Where(x => holders.Contains(x.ShoppingCartItemId) && !blockedIds.Contains(x.Id)))).ToList()
+                : [];
+            if (released.Count > 0)
+            {
+                var releasedIds = released.Select(x => x.Id).ToList();
+                await _productReservationRepository.UpdateManyAsync(x => releasedIds.Contains(x.Id), ClearHold());
+            }
+
             await _productReservationRepository.UpdateManyAsync(x => blockedIds.Contains(x.Id),
                 ClearHold().Set(x => x.BlockedNote, note));
         }
 
+        foreach (var slot in released)
+            await PublishHold(slot, null, null, null);
         foreach (var slot in blocked)
         {
             slot.BlockedNote = note;

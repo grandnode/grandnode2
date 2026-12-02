@@ -599,19 +599,19 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
     }
 
     [TestMethod]
-    public async Task BlockSelectedReservations_SomeNotBlocked_SaysTheBookedStay()
+    public async Task BlockSelectedReservations_SomeNotBlocked_SaysHowMany()
     {
         AccessibleProduct();
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Blocked")).Returns("{0} blocked");
-        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.CantBlockBooked"))
-            .Returns("booked");
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.CantBlockSome"))
+            .Returns("{0} not blocked");
         BlockingReturns(1);
 
-        var result = await _controller.BlockSelectedReservations("p1", ["free", "booked"], "Repair");
+        var result = await _controller.BlockSelectedReservations("p1", ["free", "booked", "deleted"], "Repair");
 
         Assert.AreEqual(true, JsonProperty(result, "success"));
         Assert.AreEqual("1 blocked", JsonProperty(result, "message"));
-        Assert.AreEqual("booked", JsonProperty(result, "errors"));
+        Assert.AreEqual("2 not blocked", JsonProperty(result, "errors"));
     }
 
     [TestMethod]
