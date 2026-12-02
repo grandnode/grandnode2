@@ -26,12 +26,13 @@ public class ProductReservationExtensionsTests
     {
         var now = DateTime.UtcNow;
 
-        Assert.AreEqual(ReservationState.Blocked, new ProductReservation { BlockedNote = "Repair" }.State(now));
+        Assert.AreEqual(ReservationState.Blocked, new ProductReservation { IsBlocked = true }.State(now));
         Assert.AreEqual(ReservationState.Blocked,
-            new ProductReservation { BlockedNote = "Repair", HeldUntilUtc = now.AddMinutes(5) }.State(now));
+            new ProductReservation { IsBlocked = true, HeldUntilUtc = now.AddMinutes(5) }.State(now));
         Assert.AreEqual(ReservationState.Booked,
-            new ProductReservation { BlockedNote = "Repair", OrderId = "o1" }.State(now));
-        Assert.AreEqual(ReservationState.Free, new ProductReservation { BlockedNote = "" }.State(now));
+            new ProductReservation { IsBlocked = true, OrderId = "o1" }.State(now));
+        //the note only says why: it does not block
+        Assert.AreEqual(ReservationState.Free, new ProductReservation { BlockedNote = "Repair" }.State(now));
     }
 
     [TestMethod]

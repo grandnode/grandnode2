@@ -174,7 +174,7 @@ public abstract class BaseProductReservationController(
 
         var vacant = await productReservationService.GetProductReservationsByProductId(productId, true, null, null);
         //a slot staff blocked stays until they unblock it: clearing the calendar would lose their note unnoticed
-        var toDelete = vacant.Where(x => !x.IsBlocked()).ToList();
+        var toDelete = vacant.Where(x => !x.IsBlocked).ToList();
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
         var kept = vacant.Count - toDelete.Count;

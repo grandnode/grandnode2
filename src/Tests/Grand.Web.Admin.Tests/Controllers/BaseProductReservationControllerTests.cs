@@ -650,6 +650,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         AccessibleProduct();
         var free = NewReservation("free", "p1");
         var blocked = NewReservation("blocked", "p1");
+        blocked.IsBlocked = true;
         blocked.BlockedNote = "Repair";
         _productReservationServiceMock
             .Setup(s => s.GetProductReservationsByProductId("p1", true, null, null, 0, int.MaxValue, null))
@@ -669,6 +670,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
     {
         AccessibleProduct();
         var blocked = NewReservation("blocked", "p1");
+        blocked.IsBlocked = true;
         blocked.BlockedNote = "Repair";
         _productReservationServiceMock
             .Setup(s => s.GetProductReservationsByProductId("p1", true, null, It.IsAny<DateTime?>(), 0, int.MaxValue,
@@ -685,6 +687,7 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
     {
         ViewableProduct();
         var blocked = NewReservation("blocked", "p1");
+        blocked.IsBlocked = true;
         blocked.BlockedNote = "Repair";
         SearchReturns(blocked);
 

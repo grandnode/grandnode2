@@ -100,7 +100,7 @@ public class ProductReservationService : IProductReservationService
             ReservationState.Held => BookableSlots(productId).Where(x => x.HeldUntilUtc > now),
             ReservationState.Booked => _productReservationRepository.Table
                 .Where(x => x.ProductId == productId && x.OrderId != "" && x.OrderId != null),
-            ReservationState.Blocked => VacantSlots(productId).Where(x => x.BlockedNote != null && x.BlockedNote != ""),
+            ReservationState.Blocked => VacantSlots(productId).Where(x => x.IsBlocked),
             _ => _productReservationRepository.Table.Where(x => x.ProductId == productId)
         };
 
@@ -181,13 +181,14 @@ public class ProductReservationService : IProductReservationService
             }
 
             await _productReservationRepository.UpdateManyAsync(x => blockedIds.Contains(x.Id),
-                ClearHold().Set(x => x.BlockedNote, note));
+                ClearHold().Set(x => x.IsBlocked, true).Set(x => x.BlockedNote, note));
         }
 
         foreach (var slot in released)
             await PublishHold(slot, null, null, null);
         foreach (var slot in blocked)
         {
+            slot.IsBlocked = true;
             slot.BlockedNote = note;
             await PublishHold(slot, null, null, null);
         }
@@ -201,17 +202,18 @@ public class ProductReservationService : IProductReservationService
             return 0;
 
         var query = _productReservationRepository.Table.Where(x =>
-            x.ProductId == productId && ids.Contains(x.Id) && x.BlockedNote != null && x.BlockedNote != "");
+            x.ProductId == productId && ids.Contains(x.Id) && x.IsBlocked);
         var unblocked = await _productReservationRepository.ToListAsync(query);
         if (unblocked.Count == 0)
             return 0;
 
         var unblockedIds = unblocked.Select(x => x.Id).ToList();
         await _productReservationRepository.UpdateManyAsync(x => unblockedIds.Contains(x.Id),
-            UpdateBuilder<ProductReservation>.Create().Set(x => x.BlockedNote, null));
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.IsBlocked, false).Set(x => x.BlockedNote, null));
 
         foreach (var slot in unblocked)
         {
+            slot.IsBlocked = false;
             slot.BlockedNote = null;
 
             //event
@@ -722,7 +724,7 @@ public class ProductReservationService : IProductReservationService
         {
             var slot = await _productReservationRepository.GetByIdAsync(shoppingCartItem.ReservationId);
             return slot != null && slot.ProductId == product.Id && string.IsNullOrEmpty(slot.OrderId) &&
-                   !slot.IsBlocked() && IsFreeFor(slot, shoppingCartItem.Id, now)
+                   !slot.IsBlocked && IsFreeFor(slot, shoppingCartItem.Id, now)
                 ? [slot]
                 : [];
         }
@@ -777,7 +779,8 @@ public class ProductReservationService : IProductReservationService
     //vacant and not blocked by staff: what a cart may hold and an order book
     private IQueryable<ProductReservation> BookableSlots(string productId)
     {
-        return VacantSlots(productId).Where(x => x.BlockedNote == null || x.BlockedNote == "");
+        //!= true: a slot stored before the field has none, and only a test that is not "true" matches a missing field
+        return VacantSlots(productId).Where(x => x.IsBlocked != true);
     }
 
     private static string LockKey(string productId)

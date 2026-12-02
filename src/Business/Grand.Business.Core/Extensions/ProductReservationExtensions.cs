@@ -208,14 +208,6 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
-    ///     Gets whether staff took a slot out of sale
-    /// </summary>
-    public static bool IsBlocked(this ProductReservation slot)
-    {
-        return !string.IsNullOrEmpty(slot.BlockedNote);
-    }
-
-    /// <summary>
     ///     Gets the state of a slot at a moment: booked by an order, blocked by staff, held by a cart until its hold
     ///     ends, or free
     /// </summary>
@@ -224,7 +216,7 @@ public static class ProductReservationExtensions
         if (!string.IsNullOrEmpty(slot.OrderId))
             return ReservationState.Booked;
 
-        if (slot.IsBlocked())
+        if (slot.IsBlocked)
             return ReservationState.Blocked;
 
         //a stored date is read back in UTC (MongoDB) or local time (LiteDB)
