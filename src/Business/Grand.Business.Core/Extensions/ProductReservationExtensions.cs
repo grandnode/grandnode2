@@ -7,6 +7,21 @@ namespace Grand.Business.Core.Extensions;
 public static class ProductReservationExtensions
 {
     /// <summary>
+    ///     The most days a product's minimum or maximum length of a range by days counts
+    /// </summary>
+    public const int MaxReservationDays = 365;
+
+    /// <summary>
+    ///     The most hours a product's lead time counts
+    /// </summary>
+    public const int MaxReservationLeadTimeHours = 24 * 365;
+
+    /// <summary>
+    ///     The most days a product's horizon counts
+    /// </summary>
+    public const int MaxReservationHorizonDays = 3650;
+
+    /// <summary>
     ///     Gets the resource of the warning for a cart item whose slots are no longer free: an hour or minute item books
     ///     its slot, a day item a free resource for its period
     /// </summary>
@@ -116,8 +131,8 @@ public static class ProductReservationExtensions
     /// </summary>
     public static DateTime FirstBookableSlot(this Product product, DateTime utcNow, TimeZoneInfo storeTimeZone)
     {
-        if (product.ReservationLeadTimeHours > 0)
-            return utcNow.AddHours(product.ReservationLeadTimeHours);
+        if (LeadTimeHours(product) > 0)
+            return utcNow.AddHours(LeadTimeHours(product));
 
         return product.IntervalUnitId == IntervalUnit.Day
             ? utcNow.ToStoreTime(storeTimeZone).Date.StoreTimeToUtc(storeTimeZone)
@@ -129,8 +144,8 @@ public static class ProductReservationExtensions
     /// </summary>
     public static DateTime? LastBookableDate(this Product product, DateTime utcNow, TimeZoneInfo storeTimeZone)
     {
-        return product.ReservationHorizonDays > 0
-            ? utcNow.ToStoreTime(storeTimeZone).Date.AddDays(product.ReservationHorizonDays)
+        return HorizonDays(product) > 0
+            ? utcNow.ToStoreTime(storeTimeZone).Date.AddDays(HorizonDays(product))
             : null;
     }
 
@@ -140,7 +155,7 @@ public static class ProductReservationExtensions
     /// </summary>
     public static DateTime FirstEndDate(this Product product, DateTime startDate)
     {
-        return startDate.AddDays(EndDateOffset(product, Math.Max(product.ReservationMinimumDays, 1)));
+        return startDate.AddDays(EndDateOffset(product, Math.Max(product.MinimumDays(), 1)));
     }
 
     /// <summary>
@@ -149,8 +164,9 @@ public static class ProductReservationExtensions
     /// </summary>
     public static DateTime? LastEndDate(this Product product, DateTime startDate)
     {
-        return product.ReservationMaximumDays > 0
-            ? startDate.AddDays(EndDateOffset(product, product.ReservationMaximumDays))
+        var maximumDays = Math.Clamp(product.ReservationMaximumDays, 0, MaxReservationDays);
+        return maximumDays > 0
+            ? startDate.AddDays(EndDateOffset(product, maximumDays))
             : null;
     }
 
@@ -167,7 +183,7 @@ public static class ProductReservationExtensions
     public static BrokenBookingRule? FindBrokenBookingRule(this Product product, DateTime startUtc, DateTime? endUtc,
         DateTime utcNow, TimeZoneInfo storeTimeZone)
     {
-        if (product.ReservationLeadTimeHours > 0 && startUtc < product.FirstBookableSlot(utcNow, storeTimeZone))
+        if (LeadTimeHours(product) > 0 && startUtc < product.FirstBookableSlot(utcNow, storeTimeZone))
             return new BrokenBookingRule("ShoppingCart.Reservation.LeadTime", product.ReservationLeadTimeHours);
 
         var startDate = startUtc.ToStoreTime(storeTimeZone).Date;
@@ -178,7 +194,7 @@ public static class ProductReservationExtensions
             return null;
 
         var endDate = endUtc.Value.ToStoreTime(storeTimeZone).Date;
-        if (product.ReservationMinimumDays > 0 && endDate < product.FirstEndDate(startDate))
+        if (product.MinimumDays() > 0 && endDate < product.FirstEndDate(startDate))
             return new BrokenBookingRule("ShoppingCart.Reservation.MinimumDays", product.ReservationMinimumDays);
         if (endDate > product.LastEndDate(startDate))
             return new BrokenBookingRule("ShoppingCart.Reservation.MaximumDays", product.ReservationMaximumDays);
@@ -225,6 +241,25 @@ public static class ProductReservationExtensions
     ///     of a cart item are store midnights too, all stored as UTC: a day is the store date of an instant, which
     ///     a clock change between two days does not shift.
     /// </summary>
+    /// <summary>
+    ///     Gets the product's minimum length of a range by days, from 0 to the most it counts
+    /// </summary>
+    public static int MinimumDays(this Product product)
+    {
+        return Math.Clamp(product.ReservationMinimumDays, 0, MaxReservationDays);
+    }
+
+    //a value out of range, set by an import or the API, counts as its nearest bound, so no date overflows
+    private static int LeadTimeHours(Product product)
+    {
+        return Math.Clamp(product.ReservationLeadTimeHours, 0, MaxReservationLeadTimeHours);
+    }
+
+    private static int HorizonDays(Product product)
+    {
+        return Math.Clamp(product.ReservationHorizonDays, 0, MaxReservationHorizonDays);
+    }
+
     //the days from the start date to the end date of a range of so many days: the last day itself when both dates
     //are booked, the day after it otherwise
     private static int EndDateOffset(Product product, int days)

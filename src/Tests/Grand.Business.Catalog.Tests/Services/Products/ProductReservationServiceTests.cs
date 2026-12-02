@@ -247,7 +247,7 @@ public class ProductReservationServiceTests
     }
 
     [TestMethod]
-    public async Task GetAvailability_DayProductWithRules_StartsWithinTheHorizonAndReadsOnByTheMinimum()
+    public async Task GetAvailability_DayProductWithRules_StartsWithinTheHorizonRunsPastIt()
     {
         var product = new Product {
             Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day,
@@ -261,10 +261,27 @@ public class ProductReservationServiceTests
         var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, today.AddDays(1),
             today.AddDays(3), null, null);
 
-        //the 3rd day is past the horizon; the 2nd still takes its two days, read past the last date asked
+        //the 3rd day is past the horizon, but a range starting before it runs on, read past the last date asked
+        //by the minimum: the slots up to the 5th, a range ending on the 6th
         CollectionAssert.AreEqual(
-            new[] { (today.AddDays(1), today.AddDays(3), today.AddDays(5)), (today.AddDays(2), today.AddDays(4), today.AddDays(5)) },
+            new[] { (today.AddDays(1), today.AddDays(3), today.AddDays(6)), (today.AddDays(2), today.AddDays(4), today.AddDays(6)) },
             dates.Select(x => (x.Date, x.FirstEndDate!.Value, x.LastEndDate!.Value)).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetAvailability_DatesPastTheHorizon_ReturnsEmpty()
+    {
+        var product = new Product {
+            Id = "1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day,
+            ReservationMinimumDays = 2, ReservationHorizonDays = 2
+        };
+        var today = DateTime.UtcNow.Date;
+        await _repository.InsertAsync(new ProductReservation { ProductId = "1", Date = today.AddDays(3) });
+
+        var dates = await _service.GetAvailability(product, new Customer { Id = "c1" }, today.AddDays(3),
+            today.AddDays(5), null, null);
+
+        Assert.IsEmpty(dates);
     }
 
     [TestMethod]

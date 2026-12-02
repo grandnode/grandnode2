@@ -184,11 +184,14 @@ public class ProductReservationService : IProductReservationService
         var firstBookable = product.FirstBookableSlot(now, storeTimeZone);
         if (from < firstBookable)
             from = firstBookable;
+        //the horizon limits the dates a reservation starts on, not how far a range runs
         var lastStartDate = product.LastBookableDate(now, storeTimeZone) is { } horizon && horizon < lastDate.Date
             ? horizon
             : lastDate.Date;
+        if (lastStartDate < firstDate.Date)
+            return [];
         //a range starting on the last date is read on by its minimum length, so a run is not cut shorter than that
-        var to = lastStartDate.AddDays(1 + (byDays ? product.ReservationMinimumDays : 0))
+        var to = (byDays ? lastDate.Date.AddDays(1 + product.MinimumDays()) : lastStartDate.AddDays(1))
             .StoreTimeToUtc(storeTimeZone);
         if (to <= from)
             return [];

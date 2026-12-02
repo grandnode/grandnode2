@@ -253,6 +253,26 @@ public class ProductReservationExtensionsTests
     }
 
     [TestMethod]
+    public void FindBrokenBookingRule_ValuesOutOfRange_CountAsTheirNearestBound()
+    {
+        //an import or the API may store what the panel refuses
+        var negative = new Product {
+            ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day, ReservationMinimumDays = -5,
+            ReservationMaximumDays = -1, ReservationLeadTimeHours = -1, ReservationHorizonDays = -1
+        };
+        var huge = new Product {
+            ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day,
+            ReservationLeadTimeHours = int.MaxValue, ReservationHorizonDays = int.MaxValue
+        };
+
+        Assert.IsNull(negative.FindBrokenBookingRule(StoreDay(1, 9), StoreDay(1, 10), Now, Warsaw));
+        Assert.AreEqual(Now.AddHours(ProductReservationExtensions.MaxReservationLeadTimeHours),
+            huge.FirstBookableSlot(Now, Warsaw));
+        Assert.AreEqual(new DateTime(2030, 1, 8).AddDays(ProductReservationExtensions.MaxReservationHorizonDays),
+            huge.LastBookableDate(Now, Warsaw));
+    }
+
+    [TestMethod]
     public void FirstBookableSlot_LeadTime_IsItsHoursFromNow()
     {
         var product = DayProductWith();

@@ -254,7 +254,8 @@ public class ProductController : BasePublicController
 
         //the slots of a month by minutes or hours are already many to read at once
         var maxDates = product.IntervalUnitId == IntervalUnit.Day ? 366 : 31;
-        if (to.Year > 9998 || to < from || (to - from).TotalDays >= maxDates)
+        //a range by days is read on by up to a year past the last date
+        if (to.Year > 9997 || to < from || (to - from).TotalDays >= maxDates)
             return Json(Array.Empty<object>());
 
         var dates = await productReservationService.GetAvailability(product,

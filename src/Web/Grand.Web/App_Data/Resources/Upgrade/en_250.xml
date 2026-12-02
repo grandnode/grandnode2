@@ -2967,8 +2967,8 @@
 	<Resource Name="Account.Reservations.Upcoming" Area="Front">
 		<Value>Upcoming</Value>
 	</Resource>
-	<Resource Name="Admin.Catalog.Products.Fields.Calendar.BookingRule.Negative" Area="Admin">
-		<Value>The value cannot be negative.</Value>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.BookingRule.OutOfRange" Area="Admin">
+		<Value>Enter a value from 0 to {0}.</Value>
 	</Resource>
 	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays" Area="Admin">
 		<Value>Booking horizon (days)</Value>
