@@ -44,6 +44,7 @@ public class MessageTokenProvider : IMessageTokenProvider
             typeof(LiquidRecurringPayment),
             typeof(LiquidMerchandiseReturn),
             typeof(LiquidGuestOrderLink),
+            typeof(LiquidReservation),
             typeof(LiquidShipment),
             typeof(LiquidShipmentItem),
             typeof(LiquidShoppingCart),

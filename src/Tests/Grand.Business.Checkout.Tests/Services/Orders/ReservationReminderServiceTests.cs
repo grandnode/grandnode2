@@ -52,9 +52,13 @@ public class ReservationReminderServiceTests
             It.IsAny<OrderItem>(), It.IsAny<Product>(), It.IsAny<ProductReservation>(), It.IsAny<Customer>(),
             It.IsAny<string>())).ReturnsAsync(1);
 
+        var reservationServiceMock = new Mock<IProductReservationService>();
+        reservationServiceMock.Setup(x => x.GetTimeZone(It.IsAny<Product>())).ReturnsAsync(TimeZoneInfo.Utc);
+
         _service = new ReservationReminderService(_reservationRepository, _orderRepository,
             storeServiceMock.Object, settingServiceMock.Object, productServiceMock.Object,
-            customerServiceMock.Object, _orderServiceMock.Object, _messageServiceMock.Object,
+            reservationServiceMock.Object, customerServiceMock.Object, _orderServiceMock.Object,
+            _messageServiceMock.Object,
             NullLogger<ReservationReminderService>.Instance);
     }
 
@@ -273,5 +277,95 @@ public class ReservationReminderServiceTests
             It.Is<OrderItem>(i => i.Id == "o1-i1"), It.IsAny<Product>(), It.IsAny<ProductReservation>(),
             It.IsAny<Customer>(), It.IsAny<string>()), Times.Once);
         Assert.AreEqual(Now, await ReminderOf(slot));
+    }
+
+    [TestMethod]
+    public async Task SendReservationReminders_TwoItemsOfAProductBookedBeforeTheyKeptTheOrderItem_EachItsOwn()
+    {
+        //an hour slot, and a day range of two nights from the next midnight
+        var hour = Now.AddHours(10);
+        var night = Now.Date.AddDays(1);
+        var order = new Order {
+            Id = "o1", StoreId = "store1", CustomerId = "c1", CustomerLanguageId = "lang1",
+            OrderStatusId = (int)OrderStatusSystem.Pending,
+            OrderItems = {
+                new OrderItem { Id = "o1-i1", ProductId = "p1", RentalStartDateUtc = hour },
+                new OrderItem {
+                    Id = "o1-i2", ProductId = "p1", RentalStartDateUtc = night, RentalEndDateUtc = night.AddDays(2)
+                }
+            }
+        };
+        await _orderRepository.InsertAsync(order);
+        await _orderRepository.UpdateField(order.Id, x => x.CreatedOnUtc, Now.AddDays(-3));
+        var hourSlot = new ProductReservation { ProductId = "p1", Date = hour, OrderId = "o1" };
+        var firstNight = new ProductReservation { ProductId = "p1", Date = night, OrderId = "o1" };
+        var secondNight = new ProductReservation { ProductId = "p1", Date = night.AddDays(1), OrderId = "o1" };
+        await _reservationRepository.InsertAsync(hourSlot);
+        await _reservationRepository.InsertAsync(firstNight);
+        await _reservationRepository.InsertAsync(secondNight);
+
+        await _service.SendReservationReminders(Now);
+
+        _messageServiceMock.Verify(x => x.SendReservationReminderCustomerMessage(It.IsAny<Order>(),
+            It.Is<OrderItem>(i => i.Id == "o1-i1"), It.IsAny<Product>(),
+            It.Is<ProductReservation>(r => r.Id == hourSlot.Id), It.IsAny<Customer>(), It.IsAny<string>()), Times.Once);
+        _messageServiceMock.Verify(x => x.SendReservationReminderCustomerMessage(It.IsAny<Order>(),
+            It.Is<OrderItem>(i => i.Id == "o1-i2"), It.IsAny<Product>(),
+            It.Is<ProductReservation>(r => r.Id == firstNight.Id), It.IsAny<Customer>(), It.IsAny<string>()),
+            Times.Once);
+        //the second night is not within the window yet; begun when it is
+        Assert.IsNull(await ReminderOf(secondNight));
+        await _service.SendReservationReminders(night.AddHours(1));
+        VerifyReminders("o1", Times.Exactly(2));
+        Assert.AreEqual(night.AddHours(1), await ReminderOf(secondNight));
+    }
+
+    [TestMethod]
+    public async Task SendReservationReminders_OrderNotSavedYet_TriedAgainNextRun()
+    {
+        //a checkout books the slots before it saves the order
+        var slot = await AddSlot("o1", Now.AddHours(10));
+
+        await _service.SendReservationReminders(Now);
+        Assert.IsNull(await ReminderOf(slot));
+
+        await AddOrder("o1", Now.AddHours(10));
+        await _service.SendReservationReminders(Now.AddHours(1));
+
+        VerifyReminders("o1", Times.Once());
+        Assert.AreEqual(Now.AddHours(1), await ReminderOf(slot));
+    }
+
+    [TestMethod]
+    public async Task SendReservationReminders_AwaitingApproval_RemindedOnceApproved()
+    {
+        await AddOrder("o1", Now.AddHours(10), status: OrderStatusSystem.AwaitingApproval);
+        var slot = await AddSlot("o1", Now.AddHours(10));
+
+        await _service.SendReservationReminders(Now);
+        VerifyReminders("o1", Times.Never());
+        Assert.IsNull(await ReminderOf(slot));
+
+        await _orderRepository.UpdateField("o1", x => x.OrderStatusId, (int)OrderStatusSystem.Pending);
+        await _service.SendReservationReminders(Now.AddHours(1));
+
+        VerifyReminders("o1", Times.Once());
+    }
+
+    [TestMethod]
+    public async Task SendReservationReminders_HoursBeyondTheMost_TheMostApplies()
+    {
+        _hoursBefore["store1"] = int.MaxValue;
+        var start = Now.AddHours(ShoppingCartSettings.MaxReservationReminderHoursBefore - 1);
+        await AddOrder("o1", start, createdOnUtc: Now.AddDays(-60));
+        await AddSlot("o1", start);
+        await AddOrder("o2", Now.AddHours(ShoppingCartSettings.MaxReservationReminderHoursBefore + 1));
+        var notYet = await AddSlot("o2", Now.AddHours(ShoppingCartSettings.MaxReservationReminderHoursBefore + 1));
+
+        await _service.SendReservationReminders(Now);
+
+        VerifyReminders("o1", Times.Once());
+        VerifyReminders("o2", Times.Never());
+        Assert.IsNull(await ReminderOf(notYet));
     }
 }

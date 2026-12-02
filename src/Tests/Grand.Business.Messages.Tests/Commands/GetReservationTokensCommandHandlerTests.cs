@@ -1,8 +1,10 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Configuration;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Messages.Commands.Handlers.Messages;
 using Grand.Business.Messages.Commands.Tokens;
 using Grand.Domain.Catalog;
+using Grand.Domain.Customers;
 using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Stores;
@@ -18,8 +20,10 @@ public class GetReservationTokensCommandHandlerTests
     private static readonly TimeZoneInfo StoreTimeZone =
         TimeZoneInfo.CreateCustomTimeZone("store", TimeSpan.FromHours(1), "store", "store");
 
+    private readonly CustomerSettings _customerSettings = new();
     private readonly ShoppingCartSettings _shoppingCartSettings = new();
     private readonly GetReservationTokensCommandHandler _handler;
+    private bool _registered = true;
 
     public GetReservationTokensCommandHandlerTests()
     {
@@ -28,20 +32,65 @@ public class GetReservationTokensCommandHandlerTests
         var settingServiceMock = new Mock<ISettingService>();
         settingServiceMock.Setup(x => x.LoadSetting<ShoppingCartSettings>("store1"))
             .ReturnsAsync(() => _shoppingCartSettings);
-        _handler = new GetReservationTokensCommandHandler(reservationServiceMock.Object, settingServiceMock.Object);
+        settingServiceMock.Setup(x => x.LoadSetting<CustomerSettings>("store1"))
+            .ReturnsAsync(() => _customerSettings);
+        var groupServiceMock = new Mock<IGroupService>();
+        groupServiceMock.Setup(x => x.IsRegistered(It.IsAny<Customer>())).ReturnsAsync(() => _registered);
+        _handler = new GetReservationTokensCommandHandler(reservationServiceMock.Object, settingServiceMock.Object,
+            groupServiceMock.Object);
     }
 
     private static GetReservationTokensCommand Command(OrderItem orderItem, ProductReservation reservation,
-        DomainHost? host = null)
+        DomainHost? host = null, string? languageCulture = "en-US")
     {
         return new GetReservationTokensCommand {
             OrderItem = orderItem,
             Product = new Product { Id = "p1", Name = "Tent & tarp" },
             Reservation = reservation,
+            Customer = new Customer { Id = "c1" },
             Store = new Store { Id = "store1", Url = "https://store.example/" },
             Host = host,
-            Language = new Language { Id = "lang1" }
+            Language = new Language { Id = "lang1", LanguageCulture = languageCulture }
         };
+    }
+
+    private static (OrderItem, ProductReservation) HourSlot()
+    {
+        var orderItem = new OrderItem { RentalStartDateUtc = new DateTime(2026, 12, 15, 9, 0, 0, DateTimeKind.Utc) };
+        return (orderItem, new ProductReservation { Date = orderItem.RentalStartDateUtc.Value });
+    }
+
+    [TestMethod]
+    public async Task Tokens_Guest_NoLinkToTheReservationsPage()
+    {
+        _registered = false;
+        var (orderItem, reservation) = HourSlot();
+
+        var tokens = await _handler.Handle(Command(orderItem, reservation), default);
+
+        Assert.AreEqual(string.Empty, tokens.Url);
+    }
+
+    [TestMethod]
+    public async Task Tokens_ReservationsPageHidden_NoLink()
+    {
+        _customerSettings.HideReservationsTab = true;
+        var (orderItem, reservation) = HourSlot();
+
+        var tokens = await _handler.Handle(Command(orderItem, reservation), default);
+
+        Assert.AreEqual(string.Empty, tokens.Url);
+    }
+
+    [TestMethod]
+    public async Task Tokens_DateInTheCultureOfTheLanguage()
+    {
+        _shoppingCartSettings.ReservationDateFormat = "d MMMM yyyy";
+        var (orderItem, reservation) = HourSlot();
+
+        var tokens = await _handler.Handle(Command(orderItem, reservation, languageCulture: "pl-PL"), default);
+
+        Assert.AreEqual("15 grudnia 2026", tokens.Date);
     }
 
     [TestMethod]

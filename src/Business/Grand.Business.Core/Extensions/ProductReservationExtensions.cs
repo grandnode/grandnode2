@@ -132,11 +132,13 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
-    ///     Gets a reservation date as the store shows it: in the store's time zone, in the reservation date format
+    ///     Gets a reservation date as the store shows it: in the store's time zone, in the reservation date format, in
+    ///     the culture given (the current one when none)
     /// </summary>
-    public static string FormatReservationDate(this DateTime date, TimeZoneInfo storeTimeZone, string? format)
+    public static string FormatReservationDate(this DateTime date, TimeZoneInfo storeTimeZone, string? format,
+        IFormatProvider? culture = null)
     {
-        return date.ToStoreTime(storeTimeZone).ToString(format);
+        return date.ToStoreTime(storeTimeZone).ToString(format, culture);
     }
 
     /// <summary>

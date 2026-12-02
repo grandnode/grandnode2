@@ -99,7 +99,8 @@ public class MigrationReservationReminders : IMigration
                 @"<p>Hello {{Order.CustomerFullName}},</p>
                 <p>This is a friendly reminder of your reservation of <strong>{{Reservation.ProductName}}</strong> on <strong>{{Reservation.Date}}</strong>.</p>"
                 + ReservationRows
-                + Button("{{Reservation.Url}}", "View your reservations")
+                + "{% if Reservation.Url != '' %}" + Button("{{Reservation.Url}}", "View your reservations") +
+                "{% endif %}"
                 + @"<p>If you have any questions, just reply to this email.</p>"),
             IsActive = true,
             EmailAccountId = emailAccountId

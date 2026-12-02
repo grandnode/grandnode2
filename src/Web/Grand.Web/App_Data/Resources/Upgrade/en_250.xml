@@ -2898,6 +2898,9 @@
 	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Hint" Area="Admin">
 		<Value>How many hours before a reservation begins its customer gets a reminder e-mail; one reminder per reserved item. Reservations ordered later than that, or already begun, get none. 0 - no reminders.</Value>
 	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Invalid" Area="Admin">
+		<Value>Enter from 0 to 720 hours.</Value>
+	</Resource>
 	<Resource Name="Admin.Catalog.Products.Calendar.Deleted" Area="Admin">
 		<Value>Slots deleted: {0}.</Value>
 	</Resource>

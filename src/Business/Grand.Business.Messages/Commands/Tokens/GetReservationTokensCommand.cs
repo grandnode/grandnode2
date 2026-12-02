@@ -1,5 +1,6 @@
 using Grand.Business.Messages.DotLiquidDrops;
 using Grand.Domain.Catalog;
+using Grand.Domain.Customers;
 using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Stores;
@@ -17,6 +18,7 @@ public class GetReservationTokensCommand : IRequest<LiquidReservation>
     /// </summary>
     public required ProductReservation Reservation { get; set; }
 
+    public Customer? Customer { get; set; }
     public required Store Store { get; set; }
     public DomainHost? Host { get; set; }
     public required Language Language { get; set; }

@@ -95,13 +95,13 @@ public class LiquidObjectBuilder
     }
 
     public LiquidObjectBuilder AddReservationTokens(OrderItem orderItem, Product product,
-        ProductReservation reservation, Store store, DomainHost host, Language language)
+        ProductReservation reservation, Customer? customer, Store store, DomainHost host, Language language)
     {
         _chain.Add(async liquidObject =>
         {
             var liquidReservation = await _mediator.Send(new GetReservationTokensCommand {
-                OrderItem = orderItem, Product = product, Reservation = reservation, Store = store, Host = host,
-                Language = language
+                OrderItem = orderItem, Product = product, Reservation = reservation, Customer = customer,
+                Store = store, Host = host, Language = language
             });
             liquidObject.Reservation = liquidReservation;
             await _mediator.EntityTokensAdded(reservation, liquidReservation, liquidObject);

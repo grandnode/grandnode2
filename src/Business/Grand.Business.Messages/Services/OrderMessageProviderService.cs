@@ -271,7 +271,7 @@ public class OrderMessageProviderService : IOrderMessageProviderService
 
         return await SendOrderCustomerMessage(MessageTemplateNames.SendReservationReminderCustomerMessage, order,
             customer, languageId, addTokens: (builder, store, host, language) =>
-                builder.AddReservationTokens(orderItem, product, reservation, store, host, language));
+                builder.AddReservationTokens(orderItem, product, reservation, customer, store, host, language));
     }
 
     /// <summary>
