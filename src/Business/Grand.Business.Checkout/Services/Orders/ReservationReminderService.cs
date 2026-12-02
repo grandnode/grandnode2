@@ -41,9 +41,9 @@ public class ReservationReminderService(
         //the booked slots beginning within the longest window of all stores, not handled yet; a slot carries no store,
         //so each store's own window is applied to the order. Only the slots of the next hours are read
         var until = utcNow.AddHours(longest);
-        var slots = await productReservationRepository.ToListAsync(productReservationRepository.Table
-            .Where(x => x.OrderId != null && x.OrderId != "" && x.ReminderSentOnUtc == null &&
-                        x.Date >= utcNow && x.Date <= until), cancellationToken);
+        var query = productReservationRepository.Table.Where(x =>
+            x.OrderId != null && x.OrderId != "" && x.ReminderSentOnUtc == null && x.Date >= utcNow && x.Date <= until);
+        var slots = await productReservationRepository.ToListAsync(query, cancellationToken);
 
         //one reminder per order item: a day range books a slot per day
         foreach (var booking in slots.GroupBy(x => (x.OrderId, x.OrderItemId, x.ProductId)))

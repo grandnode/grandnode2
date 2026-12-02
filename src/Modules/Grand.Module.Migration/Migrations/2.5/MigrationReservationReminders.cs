@@ -50,7 +50,8 @@ public class MigrationReservationReminders : IMigration
     private static async Task AddTask(IServiceProvider serviceProvider)
     {
         var repository = serviceProvider.GetRequiredService<IRepository<ScheduleTask>>();
-        if (!await repository.AnyAsync(repository.Table.Where(x => x.ScheduleTaskName == TaskName)))
+        var query = repository.Table.Where(x => x.ScheduleTaskName == TaskName);
+        if (!await repository.AnyAsync(query))
             await repository.InsertAsync(new ScheduleTask {
                 ScheduleTaskName = TaskName, Enabled = true, StopOnError = false, TimeInterval = 60
             });
@@ -61,7 +62,8 @@ public class MigrationReservationReminders : IMigration
         var repository = serviceProvider.GetRequiredService<IRepository<MessageTemplate>>();
         var template = Template(await GetEmailAccountId(serviceProvider));
         var name = template.Name;
-        if (await repository.FirstOrDefaultAsync(repository.Table.Where(x => x.Name == name)) == null)
+        var query = repository.Table.Where(x => x.Name == name);
+        if (!await repository.AnyAsync(query))
             await repository.InsertAsync(template);
 
         //a lookup made before the upgrade may have cached "no such template"
