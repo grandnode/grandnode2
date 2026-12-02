@@ -77,7 +77,8 @@ public abstract class BaseProductReservationController(
                     Resource = x.Resource,
                     Duration = x.Duration,
                     State = (int)state,
-                    HeldUntil = state == ReservationState.Held ? x.HeldUntilUtc!.Value.ToStoreTime(storeTimeZone) : null
+                    HeldUntil = state == ReservationState.Held ? x.HeldUntilUtc!.Value.ToStoreTime(storeTimeZone) : null,
+                    BlockedNote = x.BlockedNote
                 };
             }).ToList();
 
@@ -171,10 +172,19 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
-        var toDelete = await productReservationService.GetProductReservationsByProductId(productId, true, null, null);
+        var vacant = await productReservationService.GetProductReservationsByProductId(productId, true, null, null);
+        //a slot staff blocked stays until they unblock it: clearing the calendar would lose their note unnoticed
+        var toDelete = vacant.Where(x => !x.IsBlocked()).ToList();
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
-        return Json(new { success = true, message = DeletedMessage(toDelete.Count) });
+        var kept = vacant.Count - toDelete.Count;
+        var message = DeletedMessage(toDelete.Count);
+        if (kept > 0)
+            message += "\n" + string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedKept"),
+                kept);
+
+        return Json(new { success = true, message });
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
@@ -217,6 +227,69 @@ public abstract class BaseProductReservationController(
             errors = deleted < ids.Count
                 ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.ProductReservations.CantDeleteWithOrder")
                 : null
+        });
+    }
+
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> BlockSelectedReservations(string productId, ICollection<string>? selectedIds,
+        string? note)
+    {
+        var product = await productService.GetProductById(productId);
+        if (product == null)
+            throw new ArgumentException("No product found with the specified id");
+
+        if (!await scope.HasAccess(product))
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
+
+        note = note?.Trim();
+        if (string.IsNullOrEmpty(note))
+            return Json(new {
+                errors = translationService.GetResource(
+                    $"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedNote.Required")
+            });
+        if (note.Length > ProductReservationExtensions.MaxBlockedNoteLength)
+            return Json(new {
+                errors = string.Format(
+                    translationService.GetResource(
+                        $"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedNote.TooLong"),
+                    ProductReservationExtensions.MaxBlockedNoteLength)
+            });
+
+        //as DeleteSelectedReservations: only this product's slots; a booked one belongs to its order and stays
+        var ids = selectedIds?.Distinct().ToList() ?? [];
+        var blocked = await productReservationService.BlockReservations(product.Id, ids, note);
+
+        return Json(new {
+            success = true,
+            message = string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Blocked"),
+                blocked),
+            errors = blocked < ids.Count
+                ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CantBlockBooked")
+                : null
+        });
+    }
+
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> UnblockSelectedReservations(string productId, ICollection<string>? selectedIds)
+    {
+        var product = await productService.GetProductById(productId);
+        if (product == null)
+            throw new ArgumentException("No product found with the specified id");
+
+        if (!await scope.HasAccess(product))
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
+
+        var ids = selectedIds?.Distinct().ToList() ?? [];
+        var unblocked = await productReservationService.UnblockReservations(product.Id, ids);
+
+        return Json(new {
+            success = true,
+            message = string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Unblocked"),
+                unblocked)
         });
     }
 

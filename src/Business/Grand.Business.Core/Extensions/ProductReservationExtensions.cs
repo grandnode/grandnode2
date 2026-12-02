@@ -22,6 +22,11 @@ public static class ProductReservationExtensions
     public const int MaxReservationHorizonDays = 3650;
 
     /// <summary>
+    ///     The most characters of the note staff block a slot with
+    /// </summary>
+    public const int MaxBlockedNoteLength = 400;
+
+    /// <summary>
     ///     Gets the resource of the warning for a cart item whose slots are no longer free: an hour or minute item books
     ///     its slot, a day item a free resource for its period
     /// </summary>
