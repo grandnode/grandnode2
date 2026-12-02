@@ -40,6 +40,11 @@ public class ProductProfile : Profile, IAutoMapperProfile
             .ForMember(x => x.IncBothDate, opt => opt.Condition(z => z.IncBothDate.HasValue))
             .ForMember(x => x.Interval, opt => opt.Condition(z => z.Interval.HasValue))
             .ForMember(x => x.IntervalUnitId, opt => opt.Condition(z => z.IntervalUnitId.HasValue))
+            .ForMember(x => x.ReservationMinimumDays, opt => opt.Condition(z => z.ReservationMinimumDays.HasValue))
+            .ForMember(x => x.ReservationMaximumDays, opt => opt.Condition(z => z.ReservationMaximumDays.HasValue))
+            .ForMember(x => x.ReservationLeadTimeHours,
+                opt => opt.Condition(z => z.ReservationLeadTimeHours.HasValue))
+            .ForMember(x => x.ReservationHorizonDays, opt => opt.Condition(z => z.ReservationHorizonDays.HasValue))
             .ForMember(x => x.IsFreeShipping, opt => opt.Condition(z => z.IsFreeShipping.HasValue))
             .ForMember(x => x.ShipSeparately, opt => opt.Condition(z => z.ShipSeparately.HasValue))
             .ForMember(x => x.AdditionalShippingCharge, opt => opt.Condition(z => z.AdditionalShippingCharge.HasValue))

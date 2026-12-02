@@ -179,12 +179,17 @@ public class ProductReservationService : IProductReservationService
 
         var byDays = product.IntervalUnitId == IntervalUnit.Day;
         var storeTimeZone = await GetTimeZone(product);
-        var from = firstDate.Date.StoreTimeToUtc(storeTimeZone);
-        var to = lastDate.Date.AddDays(1).StoreTimeToUtc(storeTimeZone);
         var now = DateTime.UtcNow;
+        var from = firstDate.Date.StoreTimeToUtc(storeTimeZone);
         var firstBookable = product.FirstBookableSlot(now, storeTimeZone);
         if (from < firstBookable)
             from = firstBookable;
+        var lastStartDate = product.LastBookableDate(now, storeTimeZone) is { } horizon && horizon < lastDate.Date
+            ? horizon
+            : lastDate.Date;
+        //a range starting on the last date is read on by its minimum length, so a run is not cut shorter than that
+        var to = lastStartDate.AddDays(1 + (byDays ? product.ReservationMinimumDays : 0))
+            .StoreTimeToUtc(storeTimeZone);
         if (to <= from)
             return [];
 
@@ -202,7 +207,7 @@ public class ProductReservationService : IProductReservationService
 
         var free = await _productReservationRepository.ToListAsync(query.OrderBy(x => x.Date));
         if (byDays)
-            return free.AvailableDays(product, storeTimeZone);
+            return free.AvailableDays(product, storeTimeZone).Where(x => x.Date <= lastStartDate).ToList();
 
         //a slot of another item of the cart is not offered again, its hold ended or not
         var inCart = customer.ShoppingCartItems

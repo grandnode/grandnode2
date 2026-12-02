@@ -564,6 +564,62 @@ public class ShoppingCartValidatorsTests
         Assert.IsTrue(result.IsValid);
     }
 
+    private void Resource(string key, string value)
+    {
+        _translationServiceMock.Setup(x => x.GetResource(key, It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<bool>())).Returns(value);
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_DayRangeShorterThanTheMinimum_FailWithTheMinimum()
+    {
+        var validator = ReservationValidator();
+        Resource("ShoppingCart.Reservation.MinimumDays", "At least {0} days");
+        var product = ReservationProduct(IntervalUnit.Day);
+        product.ReservationMinimumDays = 3;
+
+        var result = await validator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, DayItem(1, 3), Language));
+
+        Assert.IsFalse(result.IsValid);
+        Assert.AreEqual("At least 3 days", result.Errors.Single().ErrorMessage);
+        _productReservationServiceMock.Verify(x => x.CanBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_HourSlotWithinTheLeadTime_Fail()
+    {
+        var validator = ReservationValidator();
+        Resource("ShoppingCart.Reservation.LeadTime", "At least {0} hours ahead");
+        SlotOfProduct(date: DateTime.UtcNow.AddHours(2));
+        var product = ReservationProduct(IntervalUnit.Hour);
+        product.ReservationLeadTimeHours = 12;
+
+        var result = await validator.ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, HourItem(), Language));
+
+        Assert.IsFalse(result.IsValid);
+        Assert.AreEqual("At least 12 hours ahead", result.Errors.Single().ErrorMessage);
+    }
+
+    [TestMethod]
+    public async Task ShoppingCartReservationProductValidator_DayRangeWithinTheRules_Success()
+    {
+        var product = ReservationProduct(IntervalUnit.Day);
+        product.ReservationMinimumDays = 2;
+        product.ReservationMaximumDays = 2;
+        product.ReservationLeadTimeHours = 1;
+        product.ReservationHorizonDays = 2;
+        var item = DayItem(2, 4);
+        _productReservationServiceMock.Setup(x => x.CanBook(product, item)).ReturnsAsync(true);
+
+        var result = await ReservationValidator().ValidateAsync(
+            new ShoppingCartReservationProductValidatorRecord(new Customer(), product, item, Language));
+
+        Assert.IsTrue(result.IsValid);
+    }
+
     [TestMethod]
     public async Task ShoppingCartReservationProductValidator_ItemInTheCart_RenewsItsHold()
     {

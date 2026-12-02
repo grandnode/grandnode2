@@ -60,6 +60,10 @@ public class ProductDto : BaseApiEntityModel
     public bool IncBothDate { get; set; }
     public int Interval { get; set; }
     public IntervalUnit IntervalUnitId { get; set; }
+    public int ReservationMinimumDays { get; set; }
+    public int ReservationMaximumDays { get; set; }
+    public int ReservationLeadTimeHours { get; set; }
+    public int ReservationHorizonDays { get; set; }
     public bool IsShipEnabled { get; set; }
     public bool IsFreeShipping { get; set; }
     public bool ShipSeparately { get; set; }

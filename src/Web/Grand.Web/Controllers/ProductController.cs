@@ -240,7 +240,7 @@ public class ProductController : BasePublicController
 
     /// <summary>
     ///     What the customer can book of a reservation product between two store dates (yyyy-MM-dd, both included): by
-    ///     days, a year at most, each date a range starts on with the last end date it can take on one resource; by
+    ///     days, a year at most, each date a range starts on with the first and last end date it can take; by
     ///     minutes or hours, a month at most, each date with its free slots. A cart item edited keeps its own slots.
     /// </summary>
     [HttpGet]
@@ -264,6 +264,7 @@ public class ProductController : BasePublicController
         if (product.IntervalUnitId == IntervalUnit.Day)
             return Json(dates.Select(x => new {
                 Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                FirstEndDate = x.FirstEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 LastEndDate = x.LastEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             }));
 

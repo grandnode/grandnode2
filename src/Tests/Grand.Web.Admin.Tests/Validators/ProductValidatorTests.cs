@@ -74,6 +74,40 @@ public class ProductValidatorTests
         await AssertInvalid(model, nameof(ProductModel.IntervalUnitId));
     }
 
+    [TestMethod]
+    public async Task Reservation_BookingRules_ZeroAndEqualLengths_AreValid()
+    {
+        var model = Reservation(IntervalUnit.Day, 1);
+        model.ReservationMinimumDays = 3;
+        model.ReservationMaximumDays = 3;
+
+        Assert.IsTrue((await _validator.ValidateAsync(model)).IsValid);
+        Assert.IsTrue((await _validator.ValidateAsync(Reservation(IntervalUnit.Day, 1))).IsValid);
+    }
+
+    [TestMethod]
+    [DataRow(nameof(ProductModel.ReservationMinimumDays))]
+    [DataRow(nameof(ProductModel.ReservationMaximumDays))]
+    [DataRow(nameof(ProductModel.ReservationLeadTimeHours))]
+    [DataRow(nameof(ProductModel.ReservationHorizonDays))]
+    public async Task Reservation_NegativeBookingRule_IsInvalid(string propertyName)
+    {
+        var model = Reservation(IntervalUnit.Day, 1);
+        typeof(ProductModel).GetProperty(propertyName)!.SetValue(model, -1);
+
+        await AssertInvalid(model, propertyName);
+    }
+
+    [TestMethod]
+    public async Task Reservation_MaximumDaysBelowTheMinimum_IsInvalid()
+    {
+        var model = Reservation(IntervalUnit.Day, 1);
+        model.ReservationMinimumDays = 3;
+        model.ReservationMaximumDays = 2;
+
+        await AssertInvalid(model, nameof(ProductModel.ReservationMaximumDays));
+    }
+
     //a product of another type keeps whatever interval it has: none is used
     [TestMethod]
     public async Task NotAReservation_IgnoresTheInterval()

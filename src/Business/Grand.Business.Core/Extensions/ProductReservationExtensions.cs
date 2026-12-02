@@ -74,8 +74,11 @@ public static class ProductReservationExtensions
             }
         }
 
+        //a range keeps the product's length: a date whose run is shorter than the minimum starts none
         return lastEndDates.OrderBy(x => x.Key)
-            .Select(x => new ReservationAvailableDate(x.Key, x.Value, []))
+            .Select(x => new ReservationAvailableDate(x.Key, product.FirstEndDate(x.Key),
+                product.LastEndDate(x.Key) is { } longest && longest < x.Value ? longest : x.Value, []))
+            .Where(x => x.FirstEndDate <= x.LastEndDate)
             .ToList();
     }
 
@@ -90,7 +93,7 @@ public static class ProductReservationExtensions
             .Select(x => (Slot: x, Time: x.Date.ToStoreTime(storeTimeZone)))
             .GroupBy(x => x.Time.Date)
             .OrderBy(x => x.Key)
-            .Select(g => new ReservationAvailableDate(g.Key, null, g.OrderBy(x => x.Time)
+            .Select(g => new ReservationAvailableDate(g.Key, null, null, g.OrderBy(x => x.Time)
                 .Select(x => new ReservationAvailableSlot(x.Slot.Id, x.Time, x.Slot.Parameter, x.Slot.Duration))
                 .ToList()))
             .ToList();
@@ -108,13 +111,79 @@ public static class ProductReservationExtensions
 
     /// <summary>
     ///     Gets the earliest slot a customer may book now: a day product's from the store's today, which began at
-    ///     the store's midnight, an hour or minute product's from now
+    ///     the store's midnight, an hour or minute product's from now; with a lead time, no sooner than its hours
+    ///     from now, which a day starts at its midnight
     /// </summary>
     public static DateTime FirstBookableSlot(this Product product, DateTime utcNow, TimeZoneInfo storeTimeZone)
     {
+        if (product.ReservationLeadTimeHours > 0)
+            return utcNow.AddHours(product.ReservationLeadTimeHours);
+
         return product.IntervalUnitId == IntervalUnit.Day
             ? utcNow.ToStoreTime(storeTimeZone).Date.StoreTimeToUtc(storeTimeZone)
             : utcNow;
+    }
+
+    /// <summary>
+    ///     Gets the last store date a reservation may start on now by the product's horizon, or null when it has none
+    /// </summary>
+    public static DateTime? LastBookableDate(this Product product, DateTime utcNow, TimeZoneInfo storeTimeZone)
+    {
+        return product.ReservationHorizonDays > 0
+            ? utcNow.ToStoreTime(storeTimeZone).Date.AddDays(product.ReservationHorizonDays)
+            : null;
+    }
+
+    /// <summary>
+    ///     Gets the first end date of a range by days starting on a store date: a day later, the same date when both
+    ///     dates are booked, and the product's minimum length of days
+    /// </summary>
+    public static DateTime FirstEndDate(this Product product, DateTime startDate)
+    {
+        return startDate.AddDays(EndDateOffset(product, Math.Max(product.ReservationMinimumDays, 1)));
+    }
+
+    /// <summary>
+    ///     Gets the last end date of a range by days starting on a store date by the product's maximum length of days,
+    ///     or null when it has none
+    /// </summary>
+    public static DateTime? LastEndDate(this Product product, DateTime startDate)
+    {
+        return product.ReservationMaximumDays > 0
+            ? startDate.AddDays(EndDateOffset(product, product.ReservationMaximumDays))
+            : null;
+    }
+
+    /// <summary>
+    ///     Finds the first booking rule of the product a reservation breaks: it starts sooner than the lead time or
+    ///     later than the horizon, or a range by days is shorter or longer than the product allows
+    /// </summary>
+    /// <param name="product">Reservation product</param>
+    /// <param name="startUtc">Instant the reservation starts at, a day at the store's midnight</param>
+    /// <param name="endUtc">Instant of the end date of a range by days; null for a slot</param>
+    /// <param name="utcNow">Current instant</param>
+    /// <param name="storeTimeZone">Store's time zone</param>
+    /// <returns>The rule broken, or null when the reservation keeps them all</returns>
+    public static BrokenBookingRule? FindBrokenBookingRule(this Product product, DateTime startUtc, DateTime? endUtc,
+        DateTime utcNow, TimeZoneInfo storeTimeZone)
+    {
+        if (product.ReservationLeadTimeHours > 0 && startUtc < product.FirstBookableSlot(utcNow, storeTimeZone))
+            return new BrokenBookingRule("ShoppingCart.Reservation.LeadTime", product.ReservationLeadTimeHours);
+
+        var startDate = startUtc.ToStoreTime(storeTimeZone).Date;
+        if (startDate > product.LastBookableDate(utcNow, storeTimeZone))
+            return new BrokenBookingRule("ShoppingCart.Reservation.Horizon", product.ReservationHorizonDays);
+
+        if (!endUtc.HasValue)
+            return null;
+
+        var endDate = endUtc.Value.ToStoreTime(storeTimeZone).Date;
+        if (product.ReservationMinimumDays > 0 && endDate < product.FirstEndDate(startDate))
+            return new BrokenBookingRule("ShoppingCart.Reservation.MinimumDays", product.ReservationMinimumDays);
+        if (endDate > product.LastEndDate(startDate))
+            return new BrokenBookingRule("ShoppingCart.Reservation.MaximumDays", product.ReservationMaximumDays);
+
+        return null;
     }
 
     /// <summary>
@@ -156,6 +225,13 @@ public static class ProductReservationExtensions
     ///     of a cart item are store midnights too, all stored as UTC: a day is the store date of an instant, which
     ///     a clock change between two days does not shift.
     /// </summary>
+    //the days from the start date to the end date of a range of so many days: the last day itself when both dates
+    //are booked, the day after it otherwise
+    private static int EndDateOffset(Product product, int days)
+    {
+        return product.IncBothDate ? days - 1 : days;
+    }
+
     private static IEnumerable<DateTime> BookedDays(Product product, DateTime rentalStartDate, DateTime rentalEndDate,
         TimeZoneInfo storeTimeZone)
     {

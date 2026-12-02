@@ -130,6 +130,137 @@ public class ProductReservationExtensionsTests
             LastEndDates(slots, DayProduct));
     }
 
+    private static string[] EndDates(IEnumerable<ProductReservation> slots, Product product)
+    {
+        return slots.AvailableDays(product, Warsaw)
+            .Select(x => $"{x.Date:MM-dd}>{x.FirstEndDate:MM-dd}..{x.LastEndDate:MM-dd}")
+            .ToArray();
+    }
+
+    private static Product DayProductWith(int minimumDays = 0, int maximumDays = 0, bool incBothDate = false)
+    {
+        return new Product {
+            Id = "p1", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day,
+            IncBothDate = incBothDate, ReservationMinimumDays = minimumDays, ReservationMaximumDays = maximumDays
+        };
+    }
+
+    [TestMethod]
+    public void AvailableDays_NoLength_EndsFromTheNextDay()
+    {
+        var slots = new[] { Slot(1, 10, "A"), Slot(1, 11, "A") };
+
+        CollectionAssert.AreEqual(new[] { "01-10>01-11..01-12", "01-11>01-12..01-12" },
+            EndDates(slots, DayProductWith()));
+    }
+
+    [TestMethod]
+    public void AvailableDays_MinimumDays_DropsTheDatesWhoseRunIsShorter()
+    {
+        var slots = new[] { Slot(1, 10, "A"), Slot(1, 11, "A"), Slot(1, 12, "A"), Slot(1, 14, "A") };
+
+        CollectionAssert.AreEqual(new[] { "01-10>01-12..01-13", "01-11>01-13..01-13" },
+            EndDates(slots, DayProductWith(minimumDays: 2)));
+    }
+
+    [TestMethod]
+    public void AvailableDays_MaximumDaysBothDatesBooked_CapsTheLastEndDate()
+    {
+        var slots = new[] { Slot(1, 10, "A"), Slot(1, 11, "A"), Slot(1, 12, "A"), Slot(1, 13, "A") };
+
+        CollectionAssert.AreEqual(
+            new[] { "01-10>01-10..01-11", "01-11>01-11..01-12", "01-12>01-12..01-13", "01-13>01-13..01-13" },
+            EndDates(slots, DayProductWith(maximumDays: 2, incBothDate: true)));
+    }
+
+    // --- booking rules ---------------------------------------------------------------------------------
+
+    //09:00 on 2030-01-08 in Warsaw
+    private static readonly DateTime Now = new(2030, 1, 8, 8, 0, 0, DateTimeKind.Utc);
+
+    [TestMethod]
+    public void FindBrokenBookingRule_NoRules_KeepsAnyReservation()
+    {
+        var rule = DayProductWith().FindBrokenBookingRule(StoreDay(1, 8), StoreDay(12, 31), Now, Warsaw);
+
+        Assert.IsNull(rule);
+    }
+
+    [TestMethod]
+    public void FindBrokenBookingRule_HourSlotWithinTheLeadTime_Broken()
+    {
+        var product = new Product {
+            ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Hour, ReservationLeadTimeHours = 12
+        };
+
+        Assert.AreEqual(new BrokenBookingRule("ShoppingCart.Reservation.LeadTime", 12),
+            product.FindBrokenBookingRule(Now.AddHours(12).AddMinutes(-1), null, Now, Warsaw));
+        Assert.IsNull(product.FindBrokenBookingRule(Now.AddHours(12), null, Now, Warsaw));
+    }
+
+    [TestMethod]
+    public void FindBrokenBookingRule_DayLeadTime_CountsFromTheStoresMidnight()
+    {
+        //the 9th begins at 23:00Z on the 8th: 15 hours from now
+        Assert.IsNull(new Product {
+            ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day, ReservationLeadTimeHours = 15
+        }.FindBrokenBookingRule(StoreDay(1, 9), StoreDay(1, 10), Now, Warsaw));
+        Assert.AreEqual(new BrokenBookingRule("ShoppingCart.Reservation.LeadTime", 16), new Product {
+            ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day, ReservationLeadTimeHours = 16
+        }.FindBrokenBookingRule(StoreDay(1, 9), StoreDay(1, 10), Now, Warsaw));
+    }
+
+    [TestMethod]
+    public void FindBrokenBookingRule_Horizon_CountsFromTheStoresToday()
+    {
+        //00:30 on the 9th in Warsaw, still the 8th in UTC
+        var now = new DateTime(2030, 1, 8, 23, 30, 0, DateTimeKind.Utc);
+        var product = new Product {
+            ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day, ReservationHorizonDays = 2
+        };
+
+        Assert.IsNull(product.FindBrokenBookingRule(StoreDay(1, 11), StoreDay(1, 12), now, Warsaw));
+        Assert.AreEqual(new BrokenBookingRule("ShoppingCart.Reservation.Horizon", 2),
+            product.FindBrokenBookingRule(StoreDay(1, 12), StoreDay(1, 13), now, Warsaw));
+    }
+
+    [TestMethod]
+    public void FindBrokenBookingRule_MinimumDays_CountsTheDaysBooked()
+    {
+        var product = DayProductWith(minimumDays: 3);
+        var bothDates = DayProductWith(minimumDays: 3, incBothDate: true);
+
+        Assert.IsNull(product.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 13), Now, Warsaw));
+        Assert.AreEqual(new BrokenBookingRule("ShoppingCart.Reservation.MinimumDays", 3),
+            product.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 12), Now, Warsaw));
+        Assert.IsNull(bothDates.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 12), Now, Warsaw));
+        Assert.AreEqual(new BrokenBookingRule("ShoppingCart.Reservation.MinimumDays", 3),
+            bothDates.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 11), Now, Warsaw));
+    }
+
+    [TestMethod]
+    public void FindBrokenBookingRule_MaximumDays_CountsTheDaysBooked()
+    {
+        var product = DayProductWith(maximumDays: 3);
+        var bothDates = DayProductWith(maximumDays: 3, incBothDate: true);
+
+        Assert.IsNull(product.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 13), Now, Warsaw));
+        Assert.AreEqual(new BrokenBookingRule("ShoppingCart.Reservation.MaximumDays", 3),
+            product.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 14), Now, Warsaw));
+        Assert.IsNull(bothDates.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 12), Now, Warsaw));
+        Assert.AreEqual(new BrokenBookingRule("ShoppingCart.Reservation.MaximumDays", 3),
+            bothDates.FindBrokenBookingRule(StoreDay(1, 10), StoreDay(1, 13), Now, Warsaw));
+    }
+
+    [TestMethod]
+    public void FirstBookableSlot_LeadTime_IsItsHoursFromNow()
+    {
+        var product = DayProductWith();
+        product.ReservationLeadTimeHours = 30;
+
+        Assert.AreEqual(Now.AddHours(30), product.FirstBookableSlot(Now, Warsaw));
+    }
+
     [TestMethod]
     public void FormatHeldUntil_SameStoreDay_ShowsTheStoreTimeOnly()
     {

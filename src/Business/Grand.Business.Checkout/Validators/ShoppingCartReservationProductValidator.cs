@@ -41,6 +41,9 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                 return;
             }
 
+            var storeTimeZone = await productReservationService.GetTimeZone(value.Product);
+            DateTime startUtc;
+            DateTime? endUtc = null;
             if (!byDays)
             {
                 if (string.IsNullOrEmpty(item.ReservationId))
@@ -77,6 +80,8 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                     context.AddFailure(translationService.GetResource("ShoppingCart.AlreadyReservation", value.Language.Id));
                     return;
                 }
+
+                startUtc = reservation.Date.ToUniversalTime();
             }
             else
             {
@@ -96,7 +101,6 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                 }
 
                 //the days are the store's: a range may start on the store's today
-                var storeTimeZone = await productReservationService.GetTimeZone(value.Product);
                 var today = DateTime.UtcNow.ToStoreTime(storeTimeZone).Date;
                 if (item.RentalStartDateUtc.Value.ToStoreTime(storeTimeZone).Date < today ||
                     item.RentalEndDateUtc.Value.ToStoreTime(storeTimeZone).Date < today)
@@ -105,6 +109,17 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
                         "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
                     return;
                 }
+
+                startUtc = item.RentalStartDateUtc.Value.ToUniversalTime();
+                endUtc = item.RentalEndDateUtc.Value.ToUniversalTime();
+            }
+
+            //the product's lead time, horizon and length, as its calendar on the storefront offers them
+            if (value.Product.FindBrokenBookingRule(startUtc, endUtc, DateTime.UtcNow, storeTimeZone) is { } rule)
+            {
+                context.AddFailure(string.Format(translationService.GetResource(rule.Resource, value.Language.Id),
+                    rule.Limit));
+                return;
             }
 
             //a caller that holds the slots itself after all checks pass checks their availability by that hold

@@ -136,7 +136,8 @@ public class ProductControllerReservationAvailabilityTests
         _product.Published = false;
         _permissionServiceMock.Setup(x => x.Authorize(StandardPermission.ManageProducts, _customer))
             .ReturnsAsync(true);
-        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 11), []));
+        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 11),
+            new DateTime(2030, 3, 11), []));
 
         var dates = await GetAvailability();
 
@@ -160,7 +161,8 @@ public class ProductControllerReservationAvailabilityTests
         _product.AvailableStartDateTimeUtc = DateTime.UtcNow.AddDays(30);
         _permissionServiceMock.Setup(x => x.Authorize(StandardPermission.ManageProducts, _customer))
             .ReturnsAsync(true);
-        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 11), []));
+        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 11),
+            new DateTime(2030, 3, 11), []));
 
         var dates = await GetAvailability();
 
@@ -225,16 +227,18 @@ public class ProductControllerReservationAvailabilityTests
     }
 
     [TestMethod]
-    public async Task DayProduct_ReturnsEachDateWithItsLastEndDate()
+    public async Task DayProduct_ReturnsEachDateWithItsFirstAndLastEndDate()
     {
-        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 13), []));
+        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), new DateTime(2030, 3, 11),
+            new DateTime(2030, 3, 13), []));
 
         var dates = await GetAvailability();
 
         Assert.AreEqual(1, dates.GetArrayLength());
-        CollectionAssert.AreEquivalent(new[] { "Date", "LastEndDate" },
+        CollectionAssert.AreEquivalent(new[] { "Date", "FirstEndDate", "LastEndDate" },
             dates[0].EnumerateObject().Select(x => x.Name).ToArray());
         Assert.AreEqual("2030-03-10", dates[0].GetProperty("Date").GetString());
+        Assert.AreEqual("2030-03-11", dates[0].GetProperty("FirstEndDate").GetString());
         Assert.AreEqual("2030-03-13", dates[0].GetProperty("LastEndDate").GetString());
     }
 
@@ -242,7 +246,7 @@ public class ProductControllerReservationAvailabilityTests
     public async Task HourProduct_ReturnsEachDateWithItsSlotsAtStoreTime()
     {
         _product.IntervalUnitId = IntervalUnit.Hour;
-        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), null, [
+        GivenAvailability(new ReservationAvailableDate(new DateTime(2030, 3, 10), null, null, [
             new ReservationAvailableSlot("r1", new DateTime(2030, 3, 10, 8, 30, 0), "Room A", "1 hour")
         ]));
 

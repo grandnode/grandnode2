@@ -156,14 +156,17 @@ public interface IProductReservationService
 
     /// <summary>
     ///     Gets what a customer can book of a product between two store dates, from now on: by days, the dates a range
-    ///     starts on with the last end date it can take on one resource; by minutes or hours, the free slots of each
-    ///     date. As the cart books them: a slot held by a cart item is not free, the customer's other items included,
-    ///     except for the cart item edited, which keeps its slots.
+    ///     starts on with the first and last end date it can take on one resource; by minutes or hours, the free slots
+    ///     of each date. As the cart books them: a slot held by a cart item is not free, the customer's other items
+    ///     included, except for the cart item edited, which keeps its slots; and within the product's booking rules.
     /// </summary>
     /// <param name="product">Reservation product</param>
     /// <param name="customer">Customer to book</param>
     /// <param name="firstDate">First store date</param>
-    /// <param name="lastDate">Last store date (inclusive); a range's last end date is found within the dates read</param>
+    /// <param name="lastDate">
+    ///     Last store date (inclusive); a range's last end date is found within the dates read, read on by the
+    ///     product's minimum length
+    /// </param>
     /// <param name="parameter">Only the slots with this parameter, all when empty; a range by days books any</param>
     /// <param name="shoppingCartItemId">Item of the customer's cart being edited; none for a new item</param>
     /// <returns>One entry per date, the earliest first</returns>

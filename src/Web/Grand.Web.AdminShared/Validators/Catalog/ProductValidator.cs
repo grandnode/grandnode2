@@ -34,6 +34,19 @@ public class ProductValidator : BaseGrandValidator<ProductModel>
                 .Must((x, interval) => x.IntervalUnitId == (int)IntervalUnit.Hour ? interval < 24 : interval < 24 * 60)
                 .When(x => x.IntervalUnitId != (int)IntervalUnit.Day)
                 .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay"));
+            //0 is no rule
+            RuleFor(x => x.ReservationMinimumDays).GreaterThanOrEqualTo(0)
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.BookingRule.Negative"));
+            RuleFor(x => x.ReservationMaximumDays).GreaterThanOrEqualTo(0)
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.BookingRule.Negative"));
+            RuleFor(x => x.ReservationLeadTimeHours).GreaterThanOrEqualTo(0)
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.BookingRule.Negative"));
+            RuleFor(x => x.ReservationHorizonDays).GreaterThanOrEqualTo(0)
+                .WithMessage(translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.BookingRule.Negative"));
+            RuleFor(x => x.ReservationMaximumDays).GreaterThanOrEqualTo(x => x.ReservationMinimumDays)
+                .When(x => x.ReservationMaximumDays > 0)
+                .WithMessage(translationService.GetResource(
+                    "Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.BelowMinimum"));
         });
     }
 }
