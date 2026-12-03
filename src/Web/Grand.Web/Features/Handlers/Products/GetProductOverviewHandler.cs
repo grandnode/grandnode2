@@ -319,7 +319,8 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
                 #region Simple product
 
                 //add to cart button
-                priceModel.DisableBuyButton = product.DisableBuyButton || !enableShoppingCart || !displayPrices;
+                priceModel.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid() ||
+                                              !enableShoppingCart || !displayPrices;
 
                 //add to wishlist button
                 priceModel.DisableWishlistButton =
