@@ -4,12 +4,14 @@ using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Messages.Calendar;
 using Grand.Business.Messages.Commands;
 using Grand.Domain.Catalog;
+using Grand.Domain.Messages;
 using Grand.Domain.Orders;
 using Grand.Mediator;
+using System.Text;
 
 namespace Grand.Business.Messages.Commands.Handlers.Messages;
 
-public class GetReservationCalendarCommandHandler : IRequestHandler<GetReservationCalendarCommand, string?>
+public class GetReservationCalendarCommandHandler : IRequestHandler<GetReservationCalendarCommand, EmailAttachment?>
 {
     private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
@@ -23,7 +25,8 @@ public class GetReservationCalendarCommandHandler : IRequestHandler<GetReservati
         _translationService = translationService;
     }
 
-    public async Task<string?> Handle(GetReservationCalendarCommand request, CancellationToken cancellationToken)
+    public async Task<EmailAttachment?> Handle(GetReservationCalendarCommand request,
+        CancellationToken cancellationToken)
     {
         var events = new List<CalendarEvent>();
         foreach (var orderItem in request.Order.OrderItems.Where(x => x.RentalStartDateUtc.HasValue))
@@ -35,7 +38,14 @@ public class GetReservationCalendarCommandHandler : IRequestHandler<GetReservati
             events.Add(await Event(request, orderItem, product));
         }
 
-        return events.Count == 0 ? null : CalendarFileWriter.Write(events, request.Order.CreatedOnUtc);
+        if (events.Count == 0)
+            return null;
+
+        return new EmailAttachment {
+            FileName = "reservations.ics",
+            ContentType = CalendarFileWriter.ContentType,
+            Content = Encoding.UTF8.GetBytes(CalendarFileWriter.Write(events, request.Order.CreatedOnUtc))
+        };
     }
 
     private async Task<CalendarEvent> Event(GetReservationCalendarCommand request, OrderItem orderItem,

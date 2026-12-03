@@ -42,14 +42,15 @@ public class QueuedMessagesSendScheduleTaskTests
         _emailSenderMock.Verify(c => c.SendEmail(It.IsAny<EmailAccount>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()
             , It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>()), Times.Once);
 
         _queuedEmailServiceMock.Verify(c => c.UpdateQueuedEmail(It.IsAny<QueuedEmail>()), Times.Once);
     }
 
     [TestMethod]
-    public async Task Execute_CalendarFile_SentWithTheEmail()
+    public async Task Execute_AttachedFiles_SentWithTheEmail()
     {
+        var file = new EmailAttachment { FileName = "reservations.ics", ContentType = "text/calendar", Content = [1] };
         _queuedEmailServiceMock.Setup(c => c.SearchEmails(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<DateTime?>(),
             It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<bool>(),
@@ -57,7 +58,7 @@ public class QueuedMessagesSendScheduleTaskTests
             It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(() => new PagedList<QueuedEmail> {
             new() {
                 EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example",
-                CalendarFile = "BEGIN:VCALENDAR"
+                AttachedFiles = [file]
             }
         });
         _emailAccountServiceMock.Setup(c => c.GetEmailAccountById(It.IsAny<string>())).ReturnsAsync(new EmailAccount());
@@ -67,7 +68,8 @@ public class QueuedMessagesSendScheduleTaskTests
         _emailSenderMock.Verify(c => c.SendEmail(It.IsAny<EmailAccount>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), "BEGIN:VCALENDAR",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(),
+            It.Is<IEnumerable<EmailAttachment>>(x => x.Single() == file),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -84,7 +86,7 @@ public class QueuedMessagesSendScheduleTaskTests
         _emailSenderMock.Setup(c => c.SendEmail(It.IsAny<EmailAccount>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()
             , It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new Exception());
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new Exception());
 
         await _task.Execute(CancellationToken.None);
         _loggerMock.Verify(c => c.Log(
@@ -108,7 +110,7 @@ public class QueuedMessagesSendScheduleTaskTests
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>()))
             .Callback(() => cts.Cancel())
             .Returns(Task.CompletedTask);
 
@@ -136,7 +138,7 @@ public class QueuedMessagesSendScheduleTaskTests
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>()))
             .Returns(() => {
                 cts.Cancel();
                 return Task.FromCanceled(cts.Token);
@@ -289,10 +291,10 @@ public class QueuedMessagesSendScheduleTaskTests
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>()))
             .Callback((EmailAccount _, string _, string _, string _, string _, string _, string _, string _, string _,
                 IEnumerable<string> _, IEnumerable<string> _, string _, string _, IEnumerable<string> downloads,
-                string _, CancellationToken _) => attachments = downloads.ToArray())
+                IEnumerable<EmailAttachment> _, CancellationToken _) => attachments = downloads.ToArray())
             .Returns(Task.CompletedTask);
 
         await _task.Execute(CancellationToken.None);
@@ -312,7 +314,7 @@ public class QueuedMessagesSendScheduleTaskTests
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(),
                 It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new Exception("Connection refused"));
     }
 

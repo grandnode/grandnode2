@@ -27,7 +27,7 @@ public interface IEmailSender
     ///     Otherwise, "AttachmentFilePath" name will be used.
     /// </param>
     /// <param name="attachedDownloads">Attachments download ID (another attachments)</param>
-    /// <param name="calendarFile">Text of a calendar file (.ics) to attach</param>
+    /// <param name="attachedFiles">Files the email carries in itself</param>
     /// <param name="cancellationToken">
     ///     Aborts connecting to and authenticating with the SMTP server. Once the message is being sent it is
     ///     not cancelled: the server may already have accepted it
@@ -37,6 +37,6 @@ public interface IEmailSender
         string? replyToAddress = null, string? replyToName = null,
         IEnumerable<string>? bcc = null, IEnumerable<string>? cc = null,
         string? attachmentFilePath = null, string? attachmentFileName = null,
-        IEnumerable<string>? attachedDownloads = null, string? calendarFile = null,
+        IEnumerable<string>? attachedDownloads = null, IEnumerable<EmailAttachment>? attachedFiles = null,
         CancellationToken cancellationToken = default);
 }

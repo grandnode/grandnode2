@@ -34,7 +34,7 @@ public class MessageProviderService : IMessageProviderService
         string? replyToEmailAddress = null, string? replyToName = null,
         string? fromEmail = null, string? fromName = null, string? subject = null,
         Reference reference = Reference.None, string? objectId = "", string? invoiceDownloadId = null,
-        string? calendarFile = null)
+        IEnumerable<EmailAttachment>? attachedFiles = null)
     {
         if (string.IsNullOrEmpty(toEmailAddress))
             return 0;
@@ -76,7 +76,7 @@ public class MessageProviderService : IMessageProviderService
         email.AttachmentFileName = attachmentFileName;
         email.AttachedDownloads = attachments;
         email.InvoiceDownloadId = invoiceDownloadId;
-        email.CalendarFile = calendarFile;
+        email.AttachedFiles = attachedFiles?.ToList() ?? [];
         email.EmailAccountId = emailAccount.Id;
         email.DontSendBeforeDateUtc = !messageTemplate.DelayBeforeSend.HasValue
             ? null

@@ -4,10 +4,12 @@ using Grand.Business.Messages.Commands;
 using Grand.Business.Messages.Commands.Handlers.Messages;
 using Grand.Domain.Catalog;
 using Grand.Domain.Localization;
+using Grand.Domain.Messages;
 using Grand.Domain.Orders;
 using Grand.Domain.Stores;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Text;
 
 namespace Grand.Business.Messages.Tests.Commands;
 
@@ -59,10 +61,12 @@ public class GetReservationCalendarCommandHandlerTests
         };
     }
 
-    private static string[] Lines(string? calendar)
+    private static string[] Lines(EmailAttachment? calendar)
     {
         Assert.IsNotNull(calendar);
-        return calendar.Split("\r\n");
+        Assert.AreEqual("reservations.ics", calendar.FileName);
+        Assert.AreEqual("text/calendar; charset=utf-8; method=PUBLISH", calendar.ContentType);
+        return Encoding.UTF8.GetString(calendar.Content).Split("\r\n");
     }
 
     [TestMethod]

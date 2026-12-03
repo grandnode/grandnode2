@@ -8,6 +8,11 @@ namespace Grand.Business.Messages.Calendar;
 /// </summary>
 public static class CalendarFileWriter
 {
+    /// <summary>
+    ///     MIME content type of the file the writer writes
+    /// </summary>
+    public const string ContentType = "text/calendar; charset=utf-8; method=PUBLISH";
+
     //a line longer than this many bytes is folded
     private const int MaxLineBytes = 75;
 

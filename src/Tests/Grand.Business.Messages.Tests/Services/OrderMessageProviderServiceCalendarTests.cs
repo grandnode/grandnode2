@@ -59,25 +59,27 @@ public class OrderMessageProviderServiceCalendarTests
     [TestMethod]
     public async Task SendOrderPlaced_Reservations_CalendarAttached()
     {
+        var calendar = new EmailAttachment
+            { FileName = "reservations.ics", ContentType = "text/calendar", Content = [1] };
         _mediatorMock.Setup(x => x.Send(It.Is<GetReservationCalendarCommand>(c =>
                 c.Order == _order && c.Store.Id == "store1" && c.Language.Id == "en"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("BEGIN:VCALENDAR");
+            .ReturnsAsync(calendar);
 
         var result = await _service.SendOrderPlacedCustomerMessage(_order, null, "en");
 
         Assert.AreEqual(1, result);
-        Assert.AreEqual("BEGIN:VCALENDAR", _queued.Single().CalendarFile);
+        Assert.AreSame(calendar, _queued.Single().AttachedFiles.Single());
     }
 
     [TestMethod]
     public async Task SendOrderPlaced_NoReservation_NoCalendar()
     {
         _mediatorMock.Setup(x => x.Send(It.IsAny<GetReservationCalendarCommand>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string?)null);
+            .ReturnsAsync((EmailAttachment?)null);
 
         await _service.SendOrderPlacedCustomerMessage(_order, null, "en");
 
-        Assert.IsNull(_queued.Single().CalendarFile);
+        Assert.IsEmpty(_queued.Single().AttachedFiles);
     }
 
     [TestMethod]
@@ -89,7 +91,7 @@ public class OrderMessageProviderServiceCalendarTests
         var result = await _service.SendOrderPlacedCustomerMessage(_order, null, "en");
 
         Assert.AreEqual(1, result);
-        Assert.IsNull(_queued.Single().CalendarFile);
+        Assert.IsEmpty(_queued.Single().AttachedFiles);
     }
 
     [TestMethod]
@@ -97,7 +99,7 @@ public class OrderMessageProviderServiceCalendarTests
     {
         await _service.SendOrderPaidCustomerMessage(_order, null, "en");
 
-        Assert.IsNull(_queued.Single().CalendarFile);
+        Assert.IsEmpty(_queued.Single().AttachedFiles);
         _mediatorMock.Verify(x => x.Send(It.IsAny<GetReservationCalendarCommand>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }

@@ -5,7 +5,6 @@ using Grand.SharedKernel;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
-using System.Text;
 
 namespace Grand.Business.Messages.Services;
 
@@ -43,7 +42,7 @@ public class EmailSender : IEmailSender
     ///     Otherwise, "AttachmentFilePath" name will be used.
     /// </param>
     /// <param name="attachedDownloads">Attachment download ID (another attachment)</param>
-    /// <param name="calendarFile">Text of a calendar file (.ics) to attach</param>
+    /// <param name="attachedFiles">Files the email carries in itself</param>
     /// <param name="cancellationToken">
     ///     Aborts connecting to and authenticating with the SMTP server. Once the message is being sent it is
     ///     not cancelled: the server may already have accepted it
@@ -53,7 +52,7 @@ public class EmailSender : IEmailSender
         string? replyToAddress = null, string? replyToName = null,
         IEnumerable<string>? bccAddresses = null, IEnumerable<string>? ccAddresses = null,
         string? attachmentFilePath = null, string? attachmentFileName = null,
-        IEnumerable<string>? attachedDownloads = null, string? calendarFile = null,
+        IEnumerable<string>? attachedDownloads = null, IEnumerable<EmailAttachment>? attachedFiles = null,
         CancellationToken cancellationToken = default)
 
     {
@@ -122,13 +121,10 @@ public class EmailSender : IEmailSender
                 builder.Attachments.Add(attachment);
             }
 
-        //the calendar file: a calendar app offers to add its events
-        if (!string.IsNullOrEmpty(calendarFile))
-        {
-            var contentType = new ContentType("text", "calendar") { Charset = "utf-8" };
-            contentType.Parameters.Add("method", "PUBLISH");
-            builder.Attachments.Add("calendar.ics", Encoding.UTF8.GetBytes(calendarFile), contentType);
-        }
+        //files the email carries in itself
+        if (attachedFiles != null)
+            foreach (var file in attachedFiles)
+                builder.Attachments.Add(file.FileName, file.Content, ContentType.Parse(file.ContentType));
 
         message.Body = builder.ToMessageBody();
 
