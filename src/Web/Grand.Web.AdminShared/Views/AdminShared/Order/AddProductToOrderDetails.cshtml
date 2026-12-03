@@ -13,7 +13,7 @@
                 icon="bi-boxes"
                 back-url="@Url.Action("AddProductToOrder", new { orderId = Model.OrderId })"
                 back-text="@Loc["Admin.Orders.Products.AddNew.BackToList"]">
-        @if (Model.ProductType == ProductType.SimpleProduct)
+        @if (Model.ProductType is ProductType.SimpleProduct or ProductType.Reservation)
         {
             <page-actions>
                 <input type="submit" class="btn btn-primary" value="@Loc["Admin.Orders.Products.AddNew"]"/>
@@ -29,14 +29,53 @@
                 }
             </div>
         }
-        @if (Model.ProductType == ProductType.SimpleProduct)
+        @if (Model.ProductType is ProductType.SimpleProduct or ProductType.Reservation)
         {
+            var isReservation = Model.ProductType == ProductType.Reservation;
+            var byDays = Model.ReservationIntervalUnit == IntervalUnit.Day;
             <admin-card>
                 <div class="grand-fields grand-fields--2col">
                     <admin-field asp-for="UnitPriceInclTax" size="md"/>
                     <admin-field asp-for="UnitPriceExclTax" size="md"/>
-                    <admin-field asp-for="Quantity" size="sm"/>
+                    @if (isReservation)
+                    {
+                        @* a reservation item books one slot, or one resource for its days *@
+                        <input type="hidden" name="Quantity" value="1"/>
+                    }
+                    else
+                    {
+                        <admin-field asp-for="Quantity" size="sm"/>
+                    }
                     <admin-field asp-for="TaxRate" size="sm"/>
+                    @if (isReservation && byDays)
+                    {
+                        <div class="grand-range">
+                            <div class="grand-field">
+                                <label class="grand-field__label" for="ReservationStartDate">@Loc["Admin.Orders.Products.AddNew.Reservation.StartDate"]</label>
+                                <input id="ReservationStartDate" name="ReservationStartDate" class="form-control" type="date"/>
+                            </div>
+                            <div class="grand-field">
+                                <label class="grand-field__label" for="ReservationEndDate">@Loc["Admin.Orders.Products.AddNew.Reservation.EndDate"]</label>
+                                <input id="ReservationEndDate" name="ReservationEndDate" class="form-control" type="date"/>
+                            </div>
+                        </div>
+                        <div class="grand-field">
+                            <div class="grand-field__hint">@Loc["Admin.Orders.Products.AddNew.Reservation.PricePerDay"]</div>
+                            <div class="grand-field__hint" id="reservation-message" hidden></div>
+                        </div>
+                    }
+                    else if (isReservation)
+                    {
+                        <div class="grand-field">
+                            <label class="grand-field__label" for="reservation-date">@Loc["Admin.Orders.Products.AddNew.Reservation.Date"]</label>
+                            <input id="reservation-date" class="form-control" type="date"/>
+                        </div>
+                        <div class="grand-field">
+                            <label class="grand-field__label" for="ReservationId">@Loc["Admin.Orders.Products.AddNew.Reservation.Slot"]</label>
+                            <select id="ReservationId" name="ReservationId" class="form-select"></select>
+                            <div class="grand-field__hint" id="reservation-message" hidden></div>
+                        </div>
+                    }
                     @{
                         var dataDict = new ViewDataDictionary(ViewData) { new("productId", Model.ProductId) };
                         <partial name="Partials/ProductAddAttributes" model="Model.ProductAttributes" view-data="dataDict"/>
@@ -60,12 +99,6 @@
                 Grouped products are not currently supported for adding to an existing order
             </div>
         }
-        else if (Model.ProductType == ProductType.Reservation)
-        {
-            <div class="note note-info">
-                Reservation products are not currently supported for adding to an existing order
-            </div>
-        }
         else
         {
             <div class="note note-info">
@@ -75,3 +108,84 @@
     </admin-page>
     <partial name="Partials/WidgetZone.AddProductsDetails.Bottom" model="Model"/>
 </form>
+@if (Model.ProductType == ProductType.Reservation)
+{
+    <script>
+        (function () {
+            //what the order's customer can book, as the storefront's calendar reads it
+            var url = @Json.Serialize(Url.Action("ReservationAvailability", "Order", new { area, orderId = Model.OrderId, productId = Model.ProductId }));
+            var message = document.getElementById('reservation-message');
+            var request = 0;
+
+            function show(text) {
+                message.textContent = text;
+                message.hidden = !text;
+            }
+
+            //what can be booked from a store date on, read up to another; an answer to an earlier choice is dropped
+            function read(date, to, done) {
+                var current = ++request;
+                fetch(url + '&from=' + date + '&to=' + to, { credentials: 'same-origin' })
+                    .then(function (response) { return response.ok ? response.json() : []; })
+                    .then(function (dates) {
+                        if (current === request) done(dates[0]);
+                    });
+            }
+
+            @if (Model.ReservationIntervalUnit == IntervalUnit.Day)
+            {
+                <text>
+                var start = document.getElementById('ReservationStartDate');
+                var end = document.getElementById('ReservationEndDate');
+                start.addEventListener('change', function () {
+                    end.min = '';
+                    end.max = '';
+                    show('');
+                    if (!start.value) return;
+                    //a range's last end date is found within the dates read: read a year on, the most the
+                    //endpoint answers
+                    var yearOn = new Date(start.value + 'T00:00:00Z');
+                    yearOn.setUTCDate(yearOn.getUTCDate() + 365);
+                    read(start.value, yearOn.toISOString().slice(0, 10), function (date) {
+                        //the first date read is the start date, when a range can start on it
+                        if (date && date.Date !== start.value) date = null;
+                        if (!date) {
+                            show(@Json.Serialize(Loc["Admin.Orders.Products.AddNew.Reservation.NoStart"].Value));
+                            return;
+                        }
+                        //the end dates a range from this date can take on one resource
+                        end.min = date.FirstEndDate;
+                        end.max = date.LastEndDate;
+                        if (!end.value || end.value < end.min || end.value > end.max) end.value = date.FirstEndDate;
+                    });
+                });
+                </text>
+            }
+            else
+            {
+                <text>
+                var day = document.getElementById('reservation-date');
+                var slot = document.getElementById('ReservationId');
+                day.addEventListener('change', function () {
+                    slot.replaceChildren();
+                    show('');
+                    if (!day.value) return;
+                    read(day.value, day.value, function (date) {
+                        var slots = date ? date.Slots : [];
+                        if (slots.length === 0) {
+                            show(@Json.Serialize(Loc["Admin.Orders.Products.AddNew.Reservation.NoSlots"].Value));
+                            return;
+                        }
+                        slots.forEach(function (free) {
+                            var option = document.createElement('option');
+                            option.value = free.Id;
+                            option.textContent = [free.Time, free.Parameter, free.Duration].filter(Boolean).join(' · ');
+                            slot.appendChild(option);
+                        });
+                    });
+                });
+                </text>
+            }
+        })();
+    </script>
+}

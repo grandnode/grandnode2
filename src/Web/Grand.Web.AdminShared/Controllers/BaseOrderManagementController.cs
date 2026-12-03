@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
@@ -588,6 +589,38 @@ public abstract class BaseOrderManagementController(
         var result = await orderProductViewModelService.PrepareAddProductToOrderModel(order, product);
         result.Warnings.AddRange(warnings);
         return View(result);
+    }
+
+    // What the order's customer can book of a reservation product between two store dates (yyyy-MM-dd, both
+    // included), read as the storefront's calendar reads it: by days a year at most, by minutes or hours a month.
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpGet]
+    public async Task<IActionResult> ReservationAvailability(string orderId, string productId, DateTime from,
+        DateTime to, [FromServices] IProductService productService, [FromServices] IAclService aclService)
+    {
+        if (!(await LoadAuthorizedOrder(orderId)).TryGet(out var order, out var denied)) return denied;
+        var product = await LoadProductForOrder(order, productId, productService, aclService);
+        if (product is not { ProductTypeId: ProductType.Reservation })
+            return Json(Array.Empty<object>());
+
+        var byDays = product.IntervalUnitId == IntervalUnit.Day;
+        if (to.Year > 9997 || to < from || (to - from).TotalDays >= (byDays ? 366 : 31))
+            return Json(Array.Empty<object>());
+
+        var dates = await orderProductViewModelService.GetReservationAvailability(order, product, from, to);
+        if (byDays)
+            return Json(dates.Select(x => new {
+                Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                FirstEndDate = x.FirstEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                LastEndDate = x.LastEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            }));
+
+        return Json(dates.Select(x => new {
+            Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            Slots = x.Slots.Select(s => new {
+                s.Id, Time = s.Time.ToString("HH:mm", CultureInfo.InvariantCulture), s.Parameter, s.Duration
+            })
+        }));
     }
 
     // A product id put into the URL by hand must not bring in a product the order's store doesn't sell.

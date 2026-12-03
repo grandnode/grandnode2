@@ -1,12 +1,16 @@
-﻿using Grand.Business.Core.Commands.Checkout.Orders;
+﻿using System.Globalization;
+using Grand.Business.Core.Commands.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Catalog.Tax;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
@@ -34,7 +38,9 @@ public class OrderProductViewModelService(
     IRequestTranslationService translationService,
     IEnumTranslationService enumTranslationService,
     IContextAccessor contextAccessor,
-    IMediator mediator)
+    IMediator mediator,
+    IProductReservationService productReservationService,
+    ISettingService settingService)
     : IOrderProductViewModelService
 {
     public virtual Task<OrderModel.AddOrderProductModel> PrepareAddOrderProductModel(Order order)
@@ -75,6 +81,7 @@ public class OrderProductViewModelService(
             OrderNumber = order.OrderNumber,
             Name = product.Name,
             ProductType = product.ProductTypeId,
+            ReservationIntervalUnit = product.IntervalUnitId,
             UnitPriceExclTax = presetPriceExclTax,
             UnitPriceInclTax = presetPriceInclTax,
             Quantity = presetQty,
@@ -225,6 +232,18 @@ public class OrderProductViewModelService(
         warnings.AddRange(
             await shoppingCartValidator.GetShoppingCartItemGiftVoucherWarnings(customer, product,
                 shoppingCartItem, contextAccessor.WorkContext.WorkingLanguage));
+
+        var isReservation = product.ProductTypeId == ProductType.Reservation;
+        var storeTimeZone = TimeZoneInfo.Utc;
+        if (isReservation)
+        {
+            storeTimeZone = await productReservationService.GetTimeZone(product);
+            await SetReservation(shoppingCartItem, product, model, storeTimeZone);
+            //the rules the storefront books by; the slots are booked below, when the item is added
+            warnings.AddRange(await shoppingCartValidator.GetReservationProductWarnings(customer, product,
+                shoppingCartItem, contextAccessor.WorkContext.WorkingLanguage, false));
+        }
+
         if (warnings.Count == 0)
         {
             //the description is stored on the order, so it is rendered for the order, not for the admin
@@ -239,6 +258,29 @@ public class OrderProductViewModelService(
                     new CalculationContext(customer, store, currency, order.CustomerTaxDisplayTypeId),
                     language, host);
 
+            var unitPriceInclTax = model.UnitPriceInclTax;
+            var unitPriceExclTax = model.UnitPriceExclTax;
+            if (isReservation)
+            {
+                //the price entered is a day's, as the product's price is: a range by days costs it once a day
+                if (shoppingCartItem is { RentalStartDateUtc: not null, RentalEndDateUtc: not null })
+                {
+                    var days = product.RentalDays(shoppingCartItem.RentalStartDateUtc.Value,
+                        shoppingCartItem.RentalEndDateUtc.Value);
+                    //rounded as the checkout rounds a unit price
+                    unitPriceInclTax = Math.Round(unitPriceInclTax * days, 6);
+                    unitPriceExclTax = Math.Round(unitPriceExclTax * days, 6);
+                }
+
+                //as the checkout describes the reservation of an item
+                var reservationDateFormat =
+                    (await settingService.LoadSetting<ShoppingCartSettings>(order.StoreId)).ReservationDateFormat;
+                var reservationInfo = shoppingCartItem.FormatReservationInfo(storeTimeZone, reservationDateFormat);
+                attributeDescription = string.IsNullOrEmpty(attributeDescription)
+                    ? reservationInfo
+                    : attributeDescription + "<br>" + reservationInfo;
+            }
+
             //save item
             var orderItem = new OrderItem {
                 OrderItemGuid = Guid.NewGuid(),
@@ -247,10 +289,10 @@ public class OrderProductViewModelService(
                 WarehouseId = product.WarehouseId,
                 Sku = product.FormatSku(customattributes),
                 SeId = order.SeId,
-                UnitPriceInclTax = model.UnitPriceInclTax,
-                UnitPriceExclTax = model.UnitPriceExclTax,
-                PriceInclTax = Math.Round(model.UnitPriceInclTax * model.Quantity, 2),
-                PriceExclTax = Math.Round(model.UnitPriceExclTax * model.Quantity, 2),
+                UnitPriceInclTax = unitPriceInclTax,
+                UnitPriceExclTax = unitPriceExclTax,
+                PriceInclTax = Math.Round(unitPriceInclTax * model.Quantity, 2),
+                PriceExclTax = Math.Round(unitPriceExclTax * model.Quantity, 2),
                 TaxRate = model.TaxRate,
                 OriginalProductCost = await pricingService.GetProductCost(product, customattributes),
                 AttributeDescription = attributeDescription,
@@ -263,12 +305,59 @@ public class OrderProductViewModelService(
                 IsDownloadActivated = false,
                 LicenseDownloadId = "",
                 IsShipEnabled = product.IsShipEnabled,
+                RentalStartDateUtc = shoppingCartItem.RentalStartDateUtc,
+                RentalEndDateUtc = shoppingCartItem.RentalEndDateUtc,
                 CreatedOnUtc = DateTime.UtcNow
             };
+
+            //the slots go to the order first: when another order took them meanwhile, nothing is added
+            if (isReservation &&
+                await productReservationService.TryBook(product, shoppingCartItem, order.Id, orderItem.Id) == null)
+                return [translationService.GetResource(shoppingCartItem.SlotsTakenResource())];
 
             await mediator.Send(new InsertOrderItemCommand { Order = order, OrderItem = orderItem, Product = product });
         }
 
         return warnings;
+    }
+
+    public virtual async Task<IList<ReservationAvailableDate>> GetReservationAvailability(Order order,
+        Product product, DateTime from, DateTime to)
+    {
+        var customer = await customerService.GetCustomerById(order.CustomerId)
+                       ?? throw new InvalidOperationException($"No customer found for order {order.Id}");
+        //what the order's customer could book: a slot in any cart, the customer's own included, is taken
+        return await productReservationService.GetAvailability(product, customer, from, to, null, null);
+    }
+
+    //the reservation as the storefront's cart item names it: a slot by its id, a range by its store dates kept as
+    //instants
+    private async Task SetReservation(ShoppingCartItem shoppingCartItem, Product product,
+        AddProductToOrderModel model, TimeZoneInfo storeTimeZone)
+    {
+        if (product.IntervalUnitId == IntervalUnit.Day)
+        {
+            shoppingCartItem.RentalStartDateUtc = ParseStoreDate(model.ReservationStartDate)?.StoreTimeToUtc(storeTimeZone);
+            shoppingCartItem.RentalEndDateUtc = ParseStoreDate(model.ReservationEndDate)?.StoreTimeToUtc(storeTimeZone);
+            return;
+        }
+
+        shoppingCartItem.ReservationId = model.ReservationId;
+        //the validator refuses a slot that is gone or of another product
+        var slot = await productReservationService.GetProductReservation(model.ReservationId);
+        if (slot == null || slot.ProductId != product.Id)
+            return;
+
+        shoppingCartItem.RentalStartDateUtc = slot.Date;
+        shoppingCartItem.Parameter = slot.Parameter;
+        shoppingCartItem.Duration = slot.Duration;
+    }
+
+    private static DateTime? ParseStoreDate(string? date)
+    {
+        return DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None,
+            out var value)
+            ? value
+            : null;
     }
 }

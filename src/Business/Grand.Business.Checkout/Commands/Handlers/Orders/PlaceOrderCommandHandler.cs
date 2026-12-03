@@ -848,24 +848,12 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
 
     private async Task<string?> ReservationInfo(ShoppingCartItem sc, Product product)
     {
-        var reservationInfo = "";
-        if (product.ProductTypeId == ProductType.Reservation)
-        {
-            //as the cart shows the dates: in the store's time, in the reservation date format
-            var storeTimeZone = await _productReservationService.GetTimeZone(product);
-            var format = _shoppingCartSettings.ReservationDateFormat;
-            if (sc.RentalEndDateUtc == default(DateTime) || sc.RentalEndDateUtc == null)
-                reservationInfo = sc.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, format) ?? "";
-            else
-                reservationInfo = sc.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, format) + " - " +
-                                  sc.RentalEndDateUtc.Value.FormatReservationDate(storeTimeZone, format);
+        if (product.ProductTypeId != ProductType.Reservation)
+            return "";
 
-            if (!string.IsNullOrEmpty(sc.Parameter)) reservationInfo += "<br>" + sc.Parameter;
-
-            if (!string.IsNullOrEmpty(sc.Duration)) reservationInfo += "<br>" + sc.Duration;
-        }
-
-        return reservationInfo;
+        //as the cart shows the dates: in the store's time, in the reservation date format
+        var storeTimeZone = await _productReservationService.GetTimeZone(product);
+        return sc.FormatReservationInfo(storeTimeZone, _shoppingCartSettings.ReservationDateFormat);
     }
 
     protected virtual async Task GenerateGiftVoucher(PlaceOrderContainer details, ShoppingCartItem sc, Order order,

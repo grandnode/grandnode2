@@ -14,6 +14,11 @@ public record AddProductToOrderModel(
 {
     public GiftvoucherModel? Giftvoucher { get; set; }
 
+    //a reservation product: the slot of one by minutes or hours, the store dates (yyyy-MM-dd) of a range by days
+    public string? ReservationId { get; set; }
+    public string? ReservationStartDate { get; set; }
+    public string? ReservationEndDate { get; set; }
+
     [ModelBinder(BinderType = typeof(CustomAttributesBinder))]
     public IList<CustomAttributeModel> SelectedAttributes { get; set; } = new List<CustomAttributeModel>();
 }

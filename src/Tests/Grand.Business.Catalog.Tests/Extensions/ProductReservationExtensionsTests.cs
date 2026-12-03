@@ -339,4 +339,38 @@ public class ProductReservationExtensionsTests
         Assert.AreEqual(new ReservationAvailableSlot("r3", new DateTime(2030, 1, 11, 0, 30, 0), "Room A", "1 hour"),
             dates[1].Slots.Single());
     }
+
+    [TestMethod]
+    [DataRow(false, 3)]
+    [DataRow(true, 4)]
+    public void RentalDays_AcrossAClockChange_CountsWholeDays(bool incBothDate, int expected)
+    {
+        var product = new Product { IntervalUnitId = IntervalUnit.Day, IncBothDate = incBothDate };
+
+        //Warsaw moves its clocks on 31 March 2030: the nights are 71 hours, not 72
+        Assert.AreEqual(expected, product.RentalDays(StoreDay(3, 29), StoreDay(4, 1)));
+    }
+
+    [TestMethod]
+    public void FormatReservationInfo_Range_ShowsTheStoreDates()
+    {
+        var item = new Grand.Domain.Orders.ShoppingCartItem {
+            RentalStartDateUtc = StoreDay(1, 9), RentalEndDateUtc = StoreDay(1, 12)
+        };
+
+        Assert.AreEqual("2030-01-09 - 2030-01-12",
+            item.FormatReservationInfo(Warsaw, "yyyy-MM-dd"));
+    }
+
+    [TestMethod]
+    public void FormatReservationInfo_Slot_ShowsItsTimeParameterAndDuration()
+    {
+        var item = new Grand.Domain.Orders.ShoppingCartItem {
+            RentalStartDateUtc = new DateTime(2030, 1, 9, 9, 0, 0).StoreTimeToUtc(Warsaw),
+            Parameter = "Wall A", Duration = "1 hour"
+        };
+
+        Assert.AreEqual("2030-01-09 09:00<br>Wall A<br>1 hour",
+            item.FormatReservationInfo(Warsaw, "yyyy-MM-dd HH:mm"));
+    }
 }

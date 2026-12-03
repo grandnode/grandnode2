@@ -246,6 +246,41 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
+    ///     Gets what an order item says of the reservation a cart item books: its dates as the store shows them, then
+    ///     the parameter and the duration of its slot, a line each
+    /// </summary>
+    public static string FormatReservationInfo(this ShoppingCartItem shoppingCartItem, TimeZoneInfo storeTimeZone,
+        string? format)
+    {
+        var start = shoppingCartItem.RentalStartDateUtc;
+        var end = shoppingCartItem.RentalEndDateUtc;
+        var reservationInfo = end == null || end == default(DateTime)
+            ? start?.FormatReservationDate(storeTimeZone, format) ?? ""
+            : start?.FormatReservationDate(storeTimeZone, format) + " - " +
+              end.Value.FormatReservationDate(storeTimeZone, format);
+
+        if (!string.IsNullOrEmpty(shoppingCartItem.Parameter)) reservationInfo += "<br>" + shoppingCartItem.Parameter;
+
+        if (!string.IsNullOrEmpty(shoppingCartItem.Duration)) reservationInfo += "<br>" + shoppingCartItem.Duration;
+
+        return reservationInfo;
+    }
+
+    /// <summary>
+    ///     Gets the days a range by days is priced for: the nights between its dates, and its end date too when the
+    ///     product books both dates
+    /// </summary>
+    /// <param name="product">Reservation product by days</param>
+    /// <param name="rentalStartDate">Instant of the start date, the store's midnight</param>
+    /// <param name="rentalEndDate">Instant of the end date, the store's midnight</param>
+    public static int RentalDays(this Product product, DateTime rentalStartDate, DateTime rentalEndDate)
+    {
+        //the dates are the store's midnights: a clock change between them adds or takes an hour
+        var days = (int)Math.Round((rentalEndDate - rentalStartDate).TotalDays, MidpointRounding.AwayFromZero);
+        return product.IncBothDate ? days + 1 : days;
+    }
+
+    /// <summary>
     ///     Gets the store dates that a rental period covers. A day slot is the store's midnight and the rental dates
     ///     of a cart item are store midnights too, all stored as UTC: a day is the store date of an instant, which
     ///     a clock change between two days does not shift.

@@ -3069,4 +3069,25 @@
 	<Resource Name="ShoppingCart.Reservation.MinimumDays" Area="Front">
 		<Value>A reservation must last at least {0} days</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.Date" Area="Admin">
+		<Value>Date</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.EndDate" Area="Admin">
+		<Value>End date</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.NoSlots" Area="Admin">
+		<Value>No free time on this date.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.NoStart" Area="Admin">
+		<Value>No reservation can start on this date.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.PricePerDay" Area="Admin">
+		<Value>The prices are for one day: the item costs them for every day booked.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.Slot" Area="Admin">
+		<Value>Time</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.StartDate" Area="Admin">
+		<Value>Start date</Value>
+	</Resource>
 </Language>
