@@ -1,4 +1,6 @@
 ﻿using FluentValidation;
+using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Domain.Catalog;
@@ -16,9 +18,10 @@ public record ShoppingCartStandardValidatorRecord(
 
 public class ShoppingCartStandardValidator : AbstractValidator<ShoppingCartStandardValidatorRecord>
 {
-    public ShoppingCartStandardValidator(ITranslationService translationService, IAclService aclService)
+    public ShoppingCartStandardValidator(ITranslationService translationService, IAclService aclService,
+        IProductService productService)
     {
-        RuleFor(x => x).Custom((value, context) =>
+        RuleFor(x => x).CustomAsync(async (value, context, _) =>
         {
             if (!value.Product.Published)
                 context.AddFailure(translationService.GetResource("ShoppingCart.ProductUnpublished", value.Language.Id));
@@ -50,6 +53,11 @@ public class ShoppingCartStandardValidator : AbstractValidator<ShoppingCartStand
                     context.AddFailure(translationService.GetResource("ShoppingCart.WishlistDisabled", value.Language.Id));
                     break;
             }
+
+            //a bundle is sold whole: a deleted product of it would be paid for and not delivered
+            if (value.ShoppingCartItem.ShoppingCartTypeId == ShoppingCartType.ShoppingCart &&
+                await productService.HasDeletedBundleProduct(value.Product))
+                context.AddFailure(translationService.GetResource("ShoppingCart.BundleProduct.Unavailable", value.Language.Id));
 
             //call for price
             if (value.ShoppingCartItem.ShoppingCartTypeId == ShoppingCartType.ShoppingCart &&

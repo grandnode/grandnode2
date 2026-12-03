@@ -878,7 +878,8 @@ public class ShoppingCartValidatorsTests
     {
         //Arrange
         var shoppingCartStandardValidator =
-            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object);
+            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object,
+                _productServiceMock.Object);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(() => true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(() => true);
 
@@ -910,7 +911,8 @@ public class ShoppingCartValidatorsTests
     {
         //Arrange
         var shoppingCartStandardValidator =
-            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object);
+            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object,
+                _productServiceMock.Object);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(() => true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(() => true);
 
@@ -939,7 +941,8 @@ public class ShoppingCartValidatorsTests
     {
         //Arrange
         var shoppingCartStandardValidator =
-            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object);
+            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object,
+                _productServiceMock.Object);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(() => true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(() => true);
         _translationServiceMock.Setup(x => x.GetResource("ShoppingCart.ProductUnpublished", "lang-pl", It.IsAny<string>(),
@@ -961,7 +964,8 @@ public class ShoppingCartValidatorsTests
     {
         //Arrange
         var shoppingCartStandardValidator =
-            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object);
+            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object,
+                _productServiceMock.Object);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(() => false);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(() => true);
 
@@ -981,6 +985,38 @@ public class ShoppingCartValidatorsTests
 
         //Assert
         Assert.IsFalse(result.IsValid);
+    }
+
+    [TestMethod]
+    [DataRow(true, ShoppingCartType.ShoppingCart, false)]
+    [DataRow(false, ShoppingCartType.ShoppingCart, true)]
+    [DataRow(true, ShoppingCartType.Wishlist, true)]
+    public async Task ShoppingCartStandardValidator_Bundle_RefusedOnlyForADeletedProduct(bool childDeleted,
+        ShoppingCartType cartType, bool isValid)
+    {
+        //Arrange
+        var shoppingCartStandardValidator =
+            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object,
+                _productServiceMock.Object);
+        _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(() => true);
+        _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(() => true);
+        //an unpublished product still belongs to the bundle: stores sell some products only inside a bundle
+        if (!childDeleted)
+            _productServiceMock.Setup(x => x.GetProductById("child", false))
+                .ReturnsAsync(new Product { Id = "child", Published = false });
+
+        var bundle = new Product { Id = "1", Published = true, ProductTypeId = ProductType.BundledProduct };
+        bundle.BundleProducts.Add(new BundleProduct { ProductId = "child", Quantity = 1 });
+        //Act
+        var result = await shoppingCartStandardValidator.ValidateAsync(new ShoppingCartStandardValidatorRecord(
+            new Customer(),
+            bundle,
+            new ShoppingCartItem { ProductId = "1", Quantity = 1, ShoppingCartTypeId = cartType, StoreId = "1" },
+            Language
+        ));
+
+        //Assert
+        Assert.AreEqual(isValid, result.IsValid);
     }
 
     [TestMethod]

@@ -48,9 +48,13 @@ public class ProductBundleViewModelService(
         if (bundleProduct == null)
             throw new ArgumentException("No bundle product found with the specified id");
 
-        var product2 = await productService.GetProductById(bundleProduct.ProductId);
-        if (product2 == null)
-            throw new ArgumentException("No product found with the specified id");
+        //the product of the row may be deleted, the owner then edits the row to put a replacement in
+        if (model.ProductId != bundleProduct.ProductId)
+        {
+            var replacement = await productService.GetProductById(model.ProductId);
+            if (replacement == null || replacement.Id == product.Id || !await scope.HasAccess(replacement))
+                throw new ArgumentException("No product found with the specified id");
+        }
 
         bundleProduct.ProductId = model.ProductId;
         bundleProduct.Quantity = model.Quantity > 0 ? model.Quantity : 1;
