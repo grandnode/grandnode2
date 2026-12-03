@@ -6,6 +6,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
 using Grand.Business.Core.Utilities.Checkout;
+using Grand.Domain.Catalog;
 using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Microsoft.Extensions.Logging;
@@ -74,8 +75,10 @@ public class EndAuctionsTask : IScheduleTask
             var bidder = await _customerService.GetCustomerById(bid.CustomerId);
             if (bidder == null)
             {
-                _logger.LogWarning("EndAuctionTask - Product {Name} - the customer of the highest bid does not exist",
+                _logger.LogWarning(
+                    "EndAuctionTask - Product {Name} - the customer of the highest bid does not exist, the auction ends without a winner",
                     auctionToEnd.Name);
+                await EndWithoutWinner(auctionToEnd);
                 continue;
             }
 
@@ -97,9 +100,23 @@ public class EndAuctionsTask : IScheduleTask
             }
             else
             {
-                _logger.LogInformation("EndAuctionTask - Product {Name} - warnings {Join}", auctionToEnd.Name,
-                    string.Join(",", warnings.ToArray()));
+                _logger.LogWarning(
+                    "EndAuctionTask - Product {Name} - the highest bid cannot be added to the cart, the auction ends without a winner - warnings {Join}",
+                    auctionToEnd.Name, string.Join(",", warnings.ToArray()));
+                await EndWithoutWinner(auctionToEnd);
             }
         }
+    }
+
+    /// <summary>
+    ///     Ends an auction whose highest bid cannot win, so it is not picked up again on every run
+    /// </summary>
+    private async Task EndWithoutWinner(Product product)
+    {
+        //no bidder is named, so the highest bid does not read as a win
+        await _auctionService.UpdateHighestBid(product, product.HighestBid, "");
+        await _auctionService.UpdateAuctionEnded(product, true);
+        await _catalogMessageProviderService.SendAuctionEndedStoreOwnerMessage(product,
+            _languageSettings.DefaultAdminLanguageId, null);
     }
 }
