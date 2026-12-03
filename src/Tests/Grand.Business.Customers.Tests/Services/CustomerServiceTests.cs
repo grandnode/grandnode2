@@ -1,4 +1,4 @@
-﻿using Grand.Business.Core.Queries.Customers;
+﻿using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Customers.Services;
 using Grand.Data;
 using Grand.Data.Tests.MongoDb;
@@ -20,6 +20,7 @@ public class CustomerServiceTests
 {
     private MemoryCacheBase _cacheBase;
     private CustomerService _customerService;
+    private Mock<IGroupService> _groupServiceMock;
     private Mock<IMediator> _mediatorMock;
     private IRepository<Customer> _repository;
 
@@ -27,18 +28,19 @@ public class CustomerServiceTests
     {
         _repository = new MongoDBRepositoryTest<Customer>();
         _mediatorMock = new Mock<IMediator>();
+        _groupServiceMock = new Mock<IGroupService>();
         _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _customerService = new CustomerService(_repository, _mediatorMock.Object, _cacheBase,
-            _customerConfig);
+            _groupServiceMock.Object, _customerConfig);
     }
 
     private readonly CustomerConfig _customerConfig = new() { RegisterCustomersPerStore = true };
 
     //builds a service over the same in-memory repository with the per-store flag explicitly set
     private CustomerService CreateService(bool registerCustomersPerStore) =>
-        new(_repository, _mediatorMock.Object, _cacheBase,
+        new(_repository, _mediatorMock.Object, _cacheBase, _groupServiceMock.Object,
             new CustomerConfig { RegisterCustomersPerStore = registerCustomersPerStore });
 
 
@@ -325,7 +327,7 @@ public class CustomerServiceTests
     {
         //Arrange
         var cg = new CustomerGroup();
-        _mediatorMock.Setup(x => x.Send(It.IsAny<GetGroupBySystemNameQuery>(), default))
+        _groupServiceMock.Setup(x => x.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests))
             .ReturnsAsync(cg);
 
         var customer = new Customer {
@@ -345,7 +347,7 @@ public class CustomerServiceTests
     [TestMethod]
     public async Task InsertGuestCustomer_GroupAlreadyPresent_AddedOnce()
     {
-        _mediatorMock.Setup(x => x.Send(It.IsAny<GetGroupBySystemNameQuery>(), default))
+        _groupServiceMock.Setup(x => x.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests))
             .ReturnsAsync(new CustomerGroup { Id = "guests" });
         var customer = new Customer { CustomerGuid = Guid.NewGuid(), Active = true };
         customer.Groups.Add("guests");
@@ -603,7 +605,7 @@ public class CustomerServiceTests
     {
         //Arrange
         var cg = new CustomerGroup();
-        _mediatorMock.Setup(x => x.Send(It.IsAny<GetGroupBySystemNameQuery>(), default))
+        _groupServiceMock.Setup(x => x.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests))
             .ReturnsAsync(cg);
 
         var customer = new Customer();
