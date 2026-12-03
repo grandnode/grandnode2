@@ -909,7 +909,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             await _auctionService.UpdateHighestBid(product, product.Price, order.CustomerId);
             await _catalogMessageProviderService.SendAuctionEndedBinCustomerMessage(product, order.CustomerId,
                 order.CustomerLanguageId, order.StoreId);
-            await _auctionService.InsertBid(new Bid {
+            var buyNowBid = new Bid {
                 CustomerId = order.CustomerId,
                 OrderId = order.Id,
                 Amount = product.Price,
@@ -918,7 +918,10 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 StoreId = order.StoreId,
                 Win = true,
                 Bin = true
-            });
+            };
+            await _auctionService.InsertBid(buyNowBid);
+            //everyone else who bid learns the auction is over
+            await _catalogMessageProviderService.SendAuctionEndedLostCustomerMessage(product, null, buyNowBid);
         }
 
         if (product.ProductTypeId == ProductType.Auction && _orderSettings.UnpublishAuctionProduct)

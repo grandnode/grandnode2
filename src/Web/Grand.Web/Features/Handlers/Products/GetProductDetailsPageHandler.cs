@@ -768,7 +768,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                     model.HighestBid = _priceFormatter.FormatPrice(highestBid,
                         _contextAccessor.WorkContext.WorkingCurrency);
                     model.HighestBidValue = highestBid;
-                    model.DisableBuyButton = product.DisableBuyButton;
+                    model.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid();
                     var startPrice =
                         await _currencyService.ConvertFromPrimaryStoreCurrency(product.StartPrice,
                             _contextAccessor.WorkContext.WorkingCurrency);
@@ -823,7 +823,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                 product.OrderMinimumQuantity);
 
         //'add to cart', 'add to wishlist' buttons
-        model.DisableBuyButton = product.DisableBuyButton ||
+        model.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid() ||
                                  !await _permissionService.Authorize(StandardPermission.EnableShoppingCart);
         model.DisableWishlistButton = product.DisableWishlistButton ||
                                       !await _permissionService.Authorize(StandardPermission.EnableWishlist);

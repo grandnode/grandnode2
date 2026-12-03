@@ -448,4 +448,17 @@ public static class ProductExtensions
 
         return true;
     }
+
+    /// <summary>
+    ///     Get a value indicating whether the bidding of an auction has reached its buy-it-now price
+    /// </summary>
+    /// <param name="product">Product</param>
+    /// <returns>Result</returns>
+    public static bool IsBuyNowOutbid(this Product product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        return product.ProductTypeId == ProductType.Auction && product.HighestBid > 0 &&
+               product.HighestBid >= product.Price;
+    }
 }
