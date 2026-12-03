@@ -1,3 +1,4 @@
+@using Grand.Business.Core.Extensions
 @using Grand.Business.Core.Utilities.Catalog
 @using Grand.Web.Common.TagHelpers.Admin.Grid
 @model ProductModel
@@ -13,7 +14,8 @@
         new(Loc[$"{Scope.ResourceKeyPrefix}.Common.All"], ""),
         new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Free"], ((int)ReservationState.Free).ToString()),
         new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Held"], ((int)ReservationState.Held).ToString()),
-        new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Booked"], ((int)ReservationState.Booked).ToString())
+        new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Booked"], ((int)ReservationState.Booked).ToString()),
+        new(Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Blocked"], ((int)ReservationState.Blocked).ToString())
     };
 }
 @if (!string.IsNullOrEmpty(Model.Id))
@@ -97,7 +99,18 @@
             </card-actions>
             @* what the last action did: the slots added or deleted, or why it did not *@
             <div id="generateCalendarResult" class="alert m-3" role="status" style="white-space: pre-line" hidden></div>
+            @* a blocked slot is out of sale for everyone until it is unblocked; the note says why *@
             <admin-bulkbar grid-id="reservations-grid">
+                <input type="text" id="reservationBlockNote" class="form-control form-control-sm" style="flex: 0 1 18rem"
+                       maxlength="@ProductReservationExtensions.MaxBlockedNoteLength"
+                       placeholder="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedNote"]"
+                       aria-label="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedNote"]"/>
+                <button type="button" id="blockSelectedReservations" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-slash-circle"></i> @Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockSelected"]
+                </button>
+                <button type="button" id="unblockSelectedReservations" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-check-circle"></i> @Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.UnblockSelected"]
+                </button>
                 <button type="button" id="deleteSelectedReservations" class="btn btn-outline-danger btn-sm">
                     <i class="bi bi-trash"></i> @Loc[$"{Scope.ResourceKeyPrefix}.Common.Delete.Selected"]
                 </button>
@@ -115,6 +128,7 @@
             <grid-text name="free" value="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Free"]"/>
             <grid-text name="held" value="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Held"]"/>
             <grid-text name="booked" value="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Booked"]"/>
+            <grid-text name="blocked" value="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.State.Blocked"]"/>
             <grid-column field="Date" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Date"]" width="180" format="{0:G}"/>
             <grid-column field="Resource" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Resource"]" width="160"/>
             <grid-column field="Parameter" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Parameter"]" width="160"/>
@@ -125,6 +139,8 @@
                     <span data-if="State == @((int)ReservationState.Booked)" class="grand-chip grand-chip--red">{{ $texts.booked }}</span>
                     <span data-if="State == @((int)ReservationState.Held)" class="grand-chip grand-chip--amber">{{ $texts.held }}</span>
                     <span data-if="State == @((int)ReservationState.Free)" class="grand-chip grand-chip--green">{{ $texts.free }}</span>
+                    <span data-if="State == @((int)ReservationState.Blocked)" class="grand-chip" title="{{ BlockedNote }}">{{ $texts.blocked }}</span>
+                    <div data-if="State == @((int)ReservationState.Blocked)" class="small text-body-secondary text-truncate">{{ BlockedNote }}</div>
                 </cell-template>
             </grid-column>
             <grid-column field="HeldUntil" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.HeldUntil"]" width="160" format="{0:G}"/>
@@ -261,6 +277,31 @@
             $("#clearOld").click(function () {
                 confirmThen('@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Clearold"]', function () {
                     post("@(Url.Action("ClearOld", "ProductReservation", new { area = area }))", { productId: '@(Model.Id)' });
+                });
+            });
+
+            $("#blockSelectedReservations").click(function () {
+                post("@(Url.Action("BlockSelectedReservations", "ProductReservation", new { area = area }))", {
+                    productId: '@(Model.Id)',
+                    selectedIds: reservationsSelectedIds,
+                    note: $("#reservationBlockNote").val()
+                }).done(function (data) {
+                    if (data.success) $("#reservationBlockNote").val("");
+                });
+            });
+
+            @* Enter in the note blocks instead of posting the product form *@
+            $("#reservationBlockNote").keydown(function (event) {
+                if (event.keyCode == 13) {
+                    $("#blockSelectedReservations").click();
+                    return false;
+                }
+            });
+
+            $("#unblockSelectedReservations").click(function () {
+                post("@(Url.Action("UnblockSelectedReservations", "ProductReservation", new { area = area }))", {
+                    productId: '@(Model.Id)',
+                    selectedIds: reservationsSelectedIds
                 });
             });
 

@@ -22,6 +22,20 @@ public class ProductReservationExtensionsTests
     private static DateTime StoreDay(int month, int day) => new DateTime(2030, month, day).StoreTimeToUtc(Warsaw);
 
     [TestMethod]
+    public void State_BlockedSlot_IsBlockedUnlessBooked()
+    {
+        var now = DateTime.UtcNow;
+
+        Assert.AreEqual(ReservationState.Blocked, new ProductReservation { IsBlocked = true }.State(now));
+        Assert.AreEqual(ReservationState.Blocked,
+            new ProductReservation { IsBlocked = true, HeldUntilUtc = now.AddMinutes(5) }.State(now));
+        Assert.AreEqual(ReservationState.Booked,
+            new ProductReservation { IsBlocked = true, OrderId = "o1" }.State(now));
+        //the note only says why: it does not block
+        Assert.AreEqual(ReservationState.Free, new ProductReservation { BlockedNote = "Repair" }.State(now));
+    }
+
+    [TestMethod]
     public void FindGroupToBook_WarsawMidnightSlots_MatchTheStoreDays()
     {
         var slots = new[] { Slot(1, 10, "A"), Slot(1, 11, "A"), Slot(1, 11, "B"), Slot(1, 12, "B") };

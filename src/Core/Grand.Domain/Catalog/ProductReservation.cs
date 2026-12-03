@@ -54,6 +54,16 @@ public class ProductReservation : BaseEntity
     public DateTime? ReminderSentOnUtc { get; set; }
 
     /// <summary>
+    ///     Gets or sets whether staff took the slot out of sale: no cart can hold it and no order can book it
+    /// </summary>
+    public bool IsBlocked { get; set; }
+
+    /// <summary>
+    ///     Gets or sets why staff took the slot out of sale
+    /// </summary>
+    public string? BlockedNote { get; set; }
+
+    /// <summary>
     ///     Gets or sets resource name
     /// </summary>
     public string? Resource { get; set; }

@@ -96,10 +96,11 @@ public class ProductReservationService : IProductReservationService
         var now = DateTime.UtcNow;
         //the same states as ProductReservationExtensions.State
         var query = state switch {
-            ReservationState.Free => NotHeld(VacantSlots(productId), now),
-            ReservationState.Held => VacantSlots(productId).Where(x => x.HeldUntilUtc > now),
+            ReservationState.Free => NotHeld(BookableSlots(productId), now),
+            ReservationState.Held => BookableSlots(productId).Where(x => x.HeldUntilUtc > now),
             ReservationState.Booked => _productReservationRepository.Table
                 .Where(x => x.ProductId == productId && x.OrderId != "" && x.OrderId != null),
+            ReservationState.Blocked => BlockedSlots(productId),
             _ => _productReservationRepository.Table.Where(x => x.ProductId == productId)
         };
 
@@ -145,6 +146,95 @@ public class ProductReservationService : IProductReservationService
         return vacant.Count;
     }
 
+    public virtual async Task<ReservationCalendarCleared> ClearCalendar(string productId)
+    {
+        var query = BookableSlots(productId);
+        var deleted = await _productReservationRepository.CountAsync(query);
+        //one filtered delete: a slot booked or blocked meanwhile is checked as it is deleted, and stays
+        await _productReservationRepository.DeleteManyAsync(x =>
+            x.ProductId == productId && (x.OrderId == "" || x.OrderId == null) && x.IsBlocked != true);
+
+        var blockedQuery = BlockedSlots(productId);
+        var blockedKept = await _productReservationRepository.CountAsync(blockedQuery);
+        return new ReservationCalendarCleared(deleted, blockedKept);
+    }
+
+    public virtual async Task<int> BlockReservations(string productId, IList<string> ids, string note)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(note);
+        note = note.Trim();
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(note.Length, ProductReservationExtensions.MaxBlockedNoteLength,
+            nameof(note));
+        if (ids.Count == 0)
+            return 0;
+
+        List<ProductReservation> blocked;
+        List<ProductReservation> released;
+        //under the product lock: a checkout books a slot or the block takes it, never both
+        await using (await _resourceLock.Acquire([LockKey(productId)]))
+        {
+            var query = VacantSlots(productId).Where(x => ids.Contains(x.Id));
+            blocked = (await _productReservationRepository.ToListAsync(query)).ToList();
+            if (blocked.Count == 0)
+                return 0;
+
+            var blockedIds = blocked.Select(x => x.Id).ToList();
+            //a cart item holding one of them can no longer book its choice, and its next check finds no slots to
+            //hold, so the rest of its hold ends here: the other days of a range would stay out of sale until then
+            var holders = blocked.Select(x => x.ShoppingCartItemId).Where(x => !string.IsNullOrEmpty(x)).Distinct()
+                .ToList();
+            released = holders.Count > 0
+                ? (await _productReservationRepository.ToListAsync(VacantSlots(productId)
+                    .Where(x => holders.Contains(x.ShoppingCartItemId) && !blockedIds.Contains(x.Id)))).ToList()
+                : [];
+            if (released.Count > 0)
+            {
+                var releasedIds = released.Select(x => x.Id).ToList();
+                await _productReservationRepository.UpdateManyAsync(x => releasedIds.Contains(x.Id), ClearHold());
+            }
+
+            await _productReservationRepository.UpdateManyAsync(x => blockedIds.Contains(x.Id),
+                ClearHold().Set(x => x.IsBlocked, true).Set(x => x.BlockedNote, note));
+        }
+
+        foreach (var slot in released)
+            await PublishHold(slot, null, null, null);
+        foreach (var slot in blocked)
+        {
+            slot.IsBlocked = true;
+            slot.BlockedNote = note;
+            await PublishHold(slot, null, null, null);
+        }
+
+        return blocked.Count;
+    }
+
+    public virtual async Task<int> UnblockReservations(string productId, IList<string> ids)
+    {
+        if (ids.Count == 0)
+            return 0;
+
+        var query = BlockedSlots(productId).Where(x => ids.Contains(x.Id));
+        var unblocked = await _productReservationRepository.ToListAsync(query);
+        if (unblocked.Count == 0)
+            return 0;
+
+        var unblockedIds = unblocked.Select(x => x.Id).ToList();
+        await _productReservationRepository.UpdateManyAsync(x => unblockedIds.Contains(x.Id),
+            UpdateBuilder<ProductReservation>.Create().Set(x => x.IsBlocked, false).Set(x => x.BlockedNote, null));
+
+        foreach (var slot in unblocked)
+        {
+            slot.IsBlocked = false;
+            slot.BlockedNote = null;
+
+            //event
+            await _mediator.EntityUpdated(slot);
+        }
+
+        return unblocked.Count;
+    }
+
     /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot
@@ -155,7 +245,7 @@ public class ProductReservationService : IProductReservationService
     public virtual async Task<IList<FirstVacantDate>> GetFirstVacantDates(string productId, DateTime from)
     {
         //a slot in a cart, the customer's own included, is not offered again
-        var query = NotHeld(VacantSlots(productId), DateTime.UtcNow).Where(x => x.Date >= from);
+        var query = NotHeld(BookableSlots(productId), DateTime.UtcNow).Where(x => x.Date >= from);
 
         //one row per parameter, grouped in the database
         var groups = await _productReservationRepository.ToListAsync(query
@@ -200,8 +290,8 @@ public class ProductReservationService : IProductReservationService
         //only the item edited, when it is the customer's, keeps what it holds
         var itemId = customer.ShoppingCartItems.Any(x => x.Id == shoppingCartItemId) ? shoppingCartItemId : null;
         var query = string.IsNullOrEmpty(itemId)
-            ? NotHeld(VacantSlots(product.Id), now)
-            : VacantSlots(product.Id)
+            ? NotHeld(BookableSlots(product.Id), now)
+            : BookableSlots(product.Id)
                 .Where(x => x.HeldUntilUtc == null || x.HeldUntilUtc <= now || x.ShoppingCartItemId == itemId);
         query = query.Where(x => x.Date >= from && x.Date < to);
         //a range books one resource whatever the parameter of its slots, as the cart does
@@ -646,7 +736,7 @@ public class ProductReservationService : IProductReservationService
         {
             var slot = await _productReservationRepository.GetByIdAsync(shoppingCartItem.ReservationId);
             return slot != null && slot.ProductId == product.Id && string.IsNullOrEmpty(slot.OrderId) &&
-                   IsFreeFor(slot, shoppingCartItem.Id, now)
+                   !slot.IsBlocked && IsFreeFor(slot, shoppingCartItem.Id, now)
                 ? [slot]
                 : [];
         }
@@ -658,10 +748,11 @@ public class ProductReservationService : IProductReservationService
 
         var (from, to) = ProductReservationExtensions.SlotRangeOfRentalPeriod(start, end);
         var itemId = shoppingCartItem.Id;
-        var free = await _productReservationRepository.ToListAsync(VacantSlots(product.Id)
+        var query = BookableSlots(product.Id)
             .Where(x => x.HeldUntilUtc == null || x.HeldUntilUtc <= now || x.ShoppingCartItemId == itemId)
             .Where(x => x.Date >= from && x.Date < to)
-            .OrderBy(x => x.Date));
+            .OrderBy(x => x.Date);
+        var free = await _productReservationRepository.ToListAsync(query);
 
         //the resource the item holds first, so a renewed hold and the order keep what the customer was given
         var held = free.Where(x => x.ShoppingCartItemId == itemId).ToList();
@@ -695,6 +786,19 @@ public class ProductReservationService : IProductReservationService
     {
         return _productReservationRepository.Table
             .Where(x => x.ProductId == productId && (x.OrderId == "" || x.OrderId == null));
+    }
+
+    //vacant and not blocked by staff: what a cart may hold and an order book
+    private IQueryable<ProductReservation> BookableSlots(string productId)
+    {
+        //!= true: a slot stored before the field has none, and only a test that is not "true" matches a missing field
+        return VacantSlots(productId).Where(x => x.IsBlocked != true);
+    }
+
+    //taken out of sale by staff; a booked slot cannot be blocked
+    private IQueryable<ProductReservation> BlockedSlots(string productId)
+    {
+        return VacantSlots(productId).Where(x => x.IsBlocked);
     }
 
     private static string LockKey(string productId)

@@ -146,6 +146,37 @@ public interface IProductReservationService
     Task<int> DeleteVacantReservations(string productId, IList<string> ids);
 
     /// <summary>
+    ///     Deletes the slots of a product that no order booked, a slot held in a cart included; a slot staff blocked
+    ///     stays until they unblock it, so its note is not lost unnoticed
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <returns>Slots deleted, and blocked slots kept</returns>
+    Task<ReservationCalendarCleared> ClearCalendar(string productId);
+
+    /// <summary>
+    ///     Takes out of sale the slots of a product among the given ones that no order booked: no cart can hold them
+    ///     and no order can book them until they are unblocked. The hold of a cart item on any of them ends, on its
+    ///     other slots too; a blocked slot gets the new note. A slot booked meanwhile, or one of another product,
+    ///     stays as it is.
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="ids">Identifiers of the slots to block</param>
+    /// <param name="note">
+    ///     Why the slots are blocked, stored trimmed; at most
+    ///     <see cref="Extensions.ProductReservationExtensions.MaxBlockedNoteLength" /> characters
+    /// </param>
+    /// <returns>Number of the slots blocked</returns>
+    Task<int> BlockReservations(string productId, IList<string> ids, string note);
+
+    /// <summary>
+    ///     Puts back on sale the blocked slots of a product among the given ones
+    /// </summary>
+    /// <param name="productId">Product Id</param>
+    /// <param name="ids">Identifiers of the slots to unblock</param>
+    /// <returns>Number of the slots unblocked</returns>
+    Task<int> UnblockReservations(string productId, IList<string> ids);
+
+    /// <summary>
     ///     Gets, for each parameter of the vacant slots of a product at or after a date that no cart holds now, the
     ///     date of its first slot
     /// </summary>

@@ -22,6 +22,11 @@ public static class ProductReservationExtensions
     public const int MaxReservationHorizonDays = 3650;
 
     /// <summary>
+    ///     The most characters of the note staff block a slot with
+    /// </summary>
+    public const int MaxBlockedNoteLength = 400;
+
+    /// <summary>
     ///     Gets the resource of the warning for a cart item whose slots are no longer free: an hour or minute item books
     ///     its slot, a day item a free resource for its period
     /// </summary>
@@ -203,12 +208,16 @@ public static class ProductReservationExtensions
     }
 
     /// <summary>
-    ///     Gets the state of a slot at a moment: booked by an order, held by a cart until its hold ends, or free
+    ///     Gets the state of a slot at a moment: booked by an order, blocked by staff, held by a cart until its hold
+    ///     ends, or free
     /// </summary>
     public static ReservationState State(this ProductReservation slot, DateTime utcNow)
     {
         if (!string.IsNullOrEmpty(slot.OrderId))
             return ReservationState.Booked;
+
+        if (slot.IsBlocked)
+            return ReservationState.Blocked;
 
         //a stored date is read back in UTC (MongoDB) or local time (LiteDB)
         return slot.HeldUntilUtc.HasValue && slot.HeldUntilUtc.Value.ToUniversalTime() > utcNow

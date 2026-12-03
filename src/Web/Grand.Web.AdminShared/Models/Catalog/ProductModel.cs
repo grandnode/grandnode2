@@ -809,6 +809,7 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
         public int? OrderNumber { get; set; }
         public int State { get; set; }
         public DateTime? HeldUntil { get; set; }
+        public string? BlockedNote { get; set; }
     }
 
     public class ReservationListModel : BaseModel

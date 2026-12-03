@@ -382,27 +382,23 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         var result = await _controller.ClearCalendar("p1");
 
         Assert.AreEqual("denied", JsonProperty(result, "errors"));
-        _productReservationServiceMock.Verify(
-            s => s.DeleteProductReservation(It.IsAny<ProductReservation>()), Times.Never);
+        _productReservationServiceMock.Verify(s => s.ClearCalendar(It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]
-    public async Task ClearCalendar_ScopeGrantsAccess_DeletesAllReservations()
+    public async Task ClearCalendar_ScopeGrantsAccess_ClearsTheCheckedProduct()
     {
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
-        var reservation = NewReservation("r1", "p1");
-        _productReservationServiceMock
-            .Setup(s => s.GetProductReservationsByProductId("p1", true, null, null))
-            .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { reservation }, 0, int.MaxValue));
+        _productReservationServiceMock.Setup(s => s.ClearCalendar("p1")).ReturnsAsync(new ReservationCalendarCleared(1, 0));
         _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
 
         var result = await _controller.ClearCalendar("p1");
 
         Assert.AreEqual(true, JsonProperty(result, "success"));
         Assert.AreEqual("1 deleted", JsonProperty(result, "message"));
-        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(reservation), Times.Once);
+        _productReservationServiceMock.Verify(s => s.ClearCalendar("p1"), Times.Once);
     }
 
     // --- ClearOld ---------------------------------------------------------------------------------------
@@ -525,11 +521,177 @@ public class BaseProductReservationControllerTests : ProductControllerTestsBase<
         Assert.IsNull(JsonProperty(result, "errors"));
     }
 
+    // --- Block / UnblockSelectedReservations ------------------------------------------------------------
+
+    private void BlockingReturns(int blocked) =>
+        _productReservationServiceMock
+            .Setup(s => s.BlockReservations("p1", It.IsAny<IList<string>>(), It.IsAny<string>()))
+            .ReturnsAsync(blocked);
+
+    [TestMethod]
+    public async Task BlockSelectedReservations_MissingProduct_Throws()
+    {
+        _productServiceMock.Setup(p => p.GetProductById("missing")).ReturnsAsync((Product?)null);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => _controller.BlockSelectedReservations("missing", ["r1"], "Repair"));
+    }
+
+    [TestMethod]
+    public async Task BlockSelectedReservations_ScopeDeniesAccess_ReturnsErrorsJson_DoesNotBlock()
+    {
+        var product = new Product { Id = "p1" };
+        _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
+
+        var result = await _controller.BlockSelectedReservations("p1", ["r1"], "Repair");
+
+        Assert.AreEqual("denied", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(s => s.BlockReservations(It.IsAny<string>(),
+            It.IsAny<IList<string>>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("  ")]
+    public async Task BlockSelectedReservations_BlankNote_RefusedDoesNotBlock(string? note)
+    {
+        AccessibleProduct();
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.BlockedNote.Required"))
+            .Returns("note required");
+
+        var result = await _controller.BlockSelectedReservations("p1", ["r1"], note);
+
+        Assert.AreEqual("note required", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(s => s.BlockReservations(It.IsAny<string>(),
+            It.IsAny<IList<string>>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task BlockSelectedReservations_NoteTooLong_RefusedDoesNotBlock()
+    {
+        AccessibleProduct();
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.BlockedNote.TooLong"))
+            .Returns("at most {0}");
+
+        var result = await _controller.BlockSelectedReservations("p1", ["r1"], new string('x', 401));
+
+        Assert.AreEqual("at most 400", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(s => s.BlockReservations(It.IsAny<string>(),
+            It.IsAny<IList<string>>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task BlockSelectedReservations_BlocksForTheCheckedProductOnly_TrimmedNote_EachIdOnce()
+    {
+        AccessibleProduct();
+        BlockingReturns(2);
+
+        await _controller.BlockSelectedReservations("p1", ["r1", "r2", "r1"], "  Repair ");
+
+        _productReservationServiceMock.Verify(s => s.BlockReservations("p1",
+            It.Is<IList<string>>(ids => ids.SequenceEqual(new[] { "r1", "r2" })), "Repair"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task BlockSelectedReservations_SomeNotBlocked_SaysHowMany()
+    {
+        AccessibleProduct();
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Blocked")).Returns("{0} blocked");
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.CantBlockSome"))
+            .Returns("{0} not blocked");
+        BlockingReturns(1);
+
+        var result = await _controller.BlockSelectedReservations("p1", ["free", "booked", "deleted"], "Repair");
+
+        Assert.AreEqual(true, JsonProperty(result, "success"));
+        Assert.AreEqual("1 blocked", JsonProperty(result, "message"));
+        Assert.AreEqual("2 not blocked", JsonProperty(result, "errors"));
+    }
+
+    [TestMethod]
+    public async Task UnblockSelectedReservations_ScopeDeniesAccess_ReturnsErrorsJson_DoesNotUnblock()
+    {
+        var product = new Product { Id = "p1" };
+        _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Permissions")).Returns("denied");
+
+        var result = await _controller.UnblockSelectedReservations("p1", ["r1"]);
+
+        Assert.AreEqual("denied", JsonProperty(result, "errors"));
+        _productReservationServiceMock.Verify(
+            s => s.UnblockReservations(It.IsAny<string>(), It.IsAny<IList<string>>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UnblockSelectedReservations_UnblocksForTheCheckedProductOnly()
+    {
+        AccessibleProduct();
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Unblocked")).Returns("{0} unblocked");
+        _productReservationServiceMock.Setup(s => s.UnblockReservations("p1", It.IsAny<IList<string>>())).ReturnsAsync(1);
+
+        var result = await _controller.UnblockSelectedReservations("p1", ["r1", "r1"]);
+
+        Assert.AreEqual(true, JsonProperty(result, "success"));
+        Assert.AreEqual("1 unblocked", JsonProperty(result, "message"));
+        _productReservationServiceMock.Verify(s => s.UnblockReservations("p1",
+            It.Is<IList<string>>(ids => ids.SequenceEqual(new[] { "r1" }))), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ClearCalendar_BlockedSlotsKept_SaysHowMany()
+    {
+        AccessibleProduct();
+        _productReservationServiceMock.Setup(s => s.ClearCalendar("p1")).ReturnsAsync(new ReservationCalendarCleared(1, 2));
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.Deleted")).Returns("{0} deleted");
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.Calendar.BlockedKept")).Returns("{0} kept");
+
+        var result = await _controller.ClearCalendar("p1");
+
+        Assert.AreEqual("1 deleted\n2 kept", JsonProperty(result, "message"));
+    }
+
+    [TestMethod]
+    public async Task ClearOld_DeletesPastBlockedSlots()
+    {
+        AccessibleProduct();
+        var blocked = NewReservation("blocked", "p1");
+        blocked.IsBlocked = true;
+        blocked.BlockedNote = "Repair";
+        _productReservationServiceMock
+            .Setup(s => s.GetProductReservationsByProductId("p1", true, null, It.IsAny<DateTime?>(), 0, int.MaxValue,
+                null))
+            .ReturnsAsync(new PagedList<ProductReservation>(new List<ProductReservation> { blocked }, 0, int.MaxValue));
+
+        await _controller.ClearOld("p1");
+
+        _productReservationServiceMock.Verify(s => s.DeleteProductReservation(blocked), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ListReservations_ShowsBlockedStateAndNote()
+    {
+        ViewableProduct();
+        var blocked = NewReservation("blocked", "p1");
+        blocked.IsBlocked = true;
+        blocked.BlockedNote = "Repair";
+        SearchReturns(blocked);
+
+        var row = (await ListRows()).Single();
+
+        Assert.AreEqual((int)ReservationState.Blocked, row.State);
+        Assert.AreEqual("Repair", row.BlockedNote);
+    }
+
     // the clearing actions delete slots: POST only, so the antiforgery token is checked
     [TestMethod]
     [DataRow(nameof(BaseProductReservationController.ClearCalendar))]
     [DataRow(nameof(BaseProductReservationController.ClearOld))]
     [DataRow(nameof(BaseProductReservationController.DeleteSelectedReservations))]
+    [DataRow(nameof(BaseProductReservationController.BlockSelectedReservations))]
+    [DataRow(nameof(BaseProductReservationController.UnblockSelectedReservations))]
     public void DeletingActions_ArePostOnly(string action)
     {
         var method = typeof(BaseProductReservationController).GetMethod(action)!;
