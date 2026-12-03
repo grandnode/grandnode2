@@ -37,12 +37,11 @@ public class AuctionService : IAuctionService
 
     public virtual async Task<Bid?> GetLatestBid(string productId)
     {
-        var bid = _bidRepository.Table
+        var query = _bidRepository.Table
             .Where(x => x.ProductId == productId)
-            .OrderByDescending(x => x.Date)
-            .ToList();
+            .OrderByDescending(x => x.Date);
 
-        return await Task.FromResult(bid.FirstOrDefault());
+        return await _bidRepository.FirstOrDefaultAsync(query);
     }
 
     public virtual async Task<IPagedList<Bid>> GetBidsByProductId(string productId, int pageIndex = 0,
@@ -94,7 +93,9 @@ public class AuctionService : IAuctionService
     {
         product.HighestBid = bid;
         product.HighestBidder = highestBidder;
-        await _productRepository.UpdateAsync(product);
+        //only these fields: the product may be a cached copy, and writing all of it would undo changes made since
+        await _productRepository.UpdateOneAsync(x => x.Id == product.Id,
+            UpdateBuilder<Product>.Create().Set(x => x.HighestBid, bid).Set(x => x.HighestBidder, highestBidder));
 
         await _mediator.Publish(new ProductChangedEvent(product.Id));
 
@@ -111,10 +112,14 @@ public class AuctionService : IAuctionService
     public virtual async Task UpdateAuctionEnded(Product product, bool ended, bool endDate = false)
     {
         product.AuctionEnded = ended;
+        var update = UpdateBuilder<Product>.Create().Set(x => x.AuctionEnded, ended);
         if (endDate)
+        {
             product.AvailableEndDateTimeUtc = DateTime.UtcNow;
+            update.Set(x => x.AvailableEndDateTimeUtc, product.AvailableEndDateTimeUtc);
+        }
 
-        await _productRepository.UpdateAsync(product);
+        await _productRepository.UpdateOneAsync(x => x.Id == product.Id, update);
 
         await _mediator.Publish(new ProductChangedEvent(product.Id));
 
@@ -150,8 +155,18 @@ public class AuctionService : IAuctionService
                     Bid = latest,
                     Language = language
                 });
-        product.HighestBid = amount;
-        await UpdateHighestBid(product, amount, customer.Id);
+        //only forward: a lower bid checked against the same state as a concurrent higher one never lowers the highest bid
+        await _productRepository.UpdateOneAsync(x => x.Id == product.Id && x.HighestBid < amount,
+            UpdateBuilder<Product>.Create().Set(x => x.HighestBid, amount).Set(x => x.HighestBidder, customer.Id));
+
+        //the caller shows the product after the bid, so it gets the highest bid that was stored
+        var stored = await _productRepository.GetByIdAsync(product.Id);
+        product.HighestBid = stored?.HighestBid ?? amount;
+        product.HighestBidder = stored?.HighestBidder ?? customer.Id;
+
+        await _mediator.Publish(new ProductChangedEvent(product.Id));
+
+        await _mediator.EntityUpdated(product);
     }
 
     /// <summary>
