@@ -160,16 +160,24 @@ public class AuctionService : IAuctionService
     /// <param name="orderId">OrderId</param>
     public virtual async Task CancelBidByOrder(string orderId)
     {
-        var bid = await _bidRepository.GetOneAsync(x => x.OrderId == orderId);
-        if (bid == null) return;
+        //one order can hold several auction items, each with its own bid
+        var query = _bidRepository.Table.Where(x => x.OrderId == orderId);
+        var bids = await _bidRepository.ToListAsync(query);
+        foreach (var bid in bids)
+        {
+            await _bidRepository.DeleteAsync(bid);
+            await _mediator.EntityDeleted(bid);
 
-        await _bidRepository.DeleteAsync(bid);
-        var product = await _productRepository.GetByIdAsync(bid.ProductId);
-        if (product == null) return;
+            var product = await _productRepository.GetByIdAsync(bid.ProductId);
+            if (product == null) continue;
 
-        //the auction stays ended - the store owner decides whether to list it again;
-        //no bidder is set, so none of the remaining bids reads as the winner
-        var highestBid = (await GetBidsByProductId(bid.ProductId)).MaxBy(x => x.Amount);
-        await UpdateHighestBid(product, highestBid?.Amount ?? 0, "");
+            //the auction stays ended - the store owner decides whether to list it again;
+            //no bidder is set, so none of the remaining bids reads as the winner,
+            //and the earlier bids of the customer who cancelled do not count
+            var highestBid = (await GetBidsByProductId(bid.ProductId))
+                .Where(x => x.CustomerId != bid.CustomerId)
+                .MaxBy(x => x.Amount);
+            await UpdateHighestBid(product, highestBid?.Amount ?? 0, "");
+        }
     }
 }

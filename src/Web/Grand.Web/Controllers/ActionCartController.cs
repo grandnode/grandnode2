@@ -713,7 +713,8 @@ public class ActionCartController : BasePublicController
             });
 
         //the customer bids in the working currency, bids are kept in the primary store currency
-        bid = await _currencyService.ConvertToPrimaryStoreCurrency(bid, _contextAccessor.WorkContext.WorkingCurrency);
+        bid = Math.Round(
+            await _currencyService.ConvertToPrimaryStoreCurrency(bid, _contextAccessor.WorkContext.WorkingCurrency), 2);
 
         var product = await _productService.GetProductById(model.ProductId);
         ArgumentNullException.ThrowIfNull(product);

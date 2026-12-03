@@ -6,6 +6,7 @@ using Grand.Domain.Customers;
 using Grand.Domain.Localization;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
+using Grand.Infrastructure.Events;
 using Grand.Mediator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -295,5 +296,49 @@ public class AuctionServiceTests
         Assert.AreEqual(15, result.HighestBid);
         Assert.AreEqual("", result.HighestBidder);
         Assert.AreEqual(1, _repository.Table.Count());
+    }
+
+    [TestMethod]
+    public async Task CancelBidByOrder_EveryBidOfTheOrderIsDeleted()
+    {
+        //Arrange
+        var product1 = new Product { ProductTypeId = ProductType.Auction, AuctionEnded = true, HighestBid = 20 };
+        var product2 = new Product { ProductTypeId = ProductType.Auction, AuctionEnded = true, HighestBid = 30 };
+        _productrepository.Insert(product1);
+        _productrepository.Insert(product2);
+        await _auctionService.InsertBid(new Bid {
+            Amount = 20, ProductId = product1.Id, CustomerId = "winner", OrderId = "order1", Win = true
+        });
+        await _auctionService.InsertBid(new Bid {
+            Amount = 30, ProductId = product2.Id, CustomerId = "winner", OrderId = "order1", Win = true
+        });
+
+        //Act
+        await _auctionService.CancelBidByOrder("order1");
+
+        //Assert
+        Assert.AreEqual(0, _repository.Table.Count());
+        Assert.AreEqual(0, _productrepository.Table.First(x => x.Id == product2.Id).HighestBid);
+        _mediatorMock.Verify(x => x.Publish(It.IsAny<EntityDeleted<Bid>>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
+    }
+
+    [TestMethod]
+    public async Task CancelBidByOrder_EarlierBidsOfTheCancellingCustomerDoNotCount()
+    {
+        //Arrange
+        var product = new Product { ProductTypeId = ProductType.Auction, AuctionEnded = true, HighestBid = 20 };
+        _productrepository.Insert(product);
+        await _auctionService.InsertBid(new Bid {
+            Amount = 20, ProductId = product.Id, CustomerId = "winner", OrderId = "order1", Win = true
+        });
+        await _auctionService.InsertBid(new Bid { Amount = 18, ProductId = product.Id, CustomerId = "winner" });
+        await _auctionService.InsertBid(new Bid { Amount = 15, ProductId = product.Id, CustomerId = "second" });
+
+        //Act
+        await _auctionService.CancelBidByOrder("order1");
+
+        //Assert
+        Assert.AreEqual(15, _productrepository.Table.First(x => x.Id == product.Id).HighestBid);
     }
 }

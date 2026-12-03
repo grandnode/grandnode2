@@ -1,4 +1,4 @@
-using Grand.Business.Checkout.Commands.Handlers.Orders;
+﻿using Grand.Business.Checkout.Commands.Handlers.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
@@ -66,6 +66,37 @@ public class PlaceOrderCommandHandlerAuctionTests
         Assert.AreEqual("order1", winningBid.OrderId);
         Assert.IsNull(earlierBid.OrderId);
         auctionService.Verify(x => x.UpdateBid(winningBid), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateBids_DoesNotRelinkABidOfAnEarlierOrder()
+    {
+        //Arrange
+        var customer = new Customer { Id = "winner" };
+        var earlierWin = new Bid { ProductId = "p1", CustomerId = "winner", Amount = 20, Win = true, OrderId = "order1" };
+        var auctionService = new Mock<IAuctionService>();
+        auctionService.Setup(x => x.GetBidsByProductId("p1", It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(new PagedList<Bid>(new[] { earlierWin }, 0, int.MaxValue));
+        var handler = new TestHandler(auctionService.Object);
+        var details = new PlaceOrderContainer {
+            Host = new DomainHost(),
+            WorkingLanguage = new Language(),
+            Context = new CalculationContext(customer, new Store(), new Currency(), TaxDisplayType.IncludingTax),
+            Customer = customer,
+            Store = new Store(),
+            Cart = [
+                new ShoppingCartItem {
+                    Id = "cart-item", ProductId = "p1", ShoppingCartTypeId = ShoppingCartType.Auctions
+                }
+            ]
+        };
+
+        //Act
+        await handler.RunUpdateBids(new Order { Id = "order2" }, details);
+
+        //Assert
+        Assert.AreEqual("order1", earlierWin.OrderId);
+        auctionService.Verify(x => x.UpdateBid(It.IsAny<Bid>()), Times.Never);
     }
 
     private class TestHandler(IAuctionService auctionService) : PlaceOrderCommandHandler(
