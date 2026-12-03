@@ -3084,6 +3084,9 @@
 	<Resource Name="Admin.Orders.Products.AddNew.Reservation.PricePerDay" Area="Admin">
 		<Value>The prices are for one day: the item costs them for every day booked.</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.ReadFailed" Area="Admin">
+		<Value>The free time could not be read. Reload the page and try again.</Value>
+	</Resource>
 	<Resource Name="Admin.Orders.Products.AddNew.Reservation.Slot" Area="Admin">
 		<Value>Time</Value>
 	</Resource>

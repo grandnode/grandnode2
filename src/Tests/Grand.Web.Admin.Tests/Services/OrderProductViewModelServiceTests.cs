@@ -28,6 +28,7 @@ namespace Grand.Web.Admin.Tests.Services;
 public class OrderProductViewModelServiceTests
 {
     private Mock<IMediator> _mediator;
+    private Mock<IOrderService> _orderService;
     private Mock<IProductReservationService> _productReservationService;
     private Mock<IShoppingCartValidator> _validator;
     private OrderProductViewModelService _service;
@@ -75,12 +76,14 @@ public class OrderProductViewModelServiceTests
         settingService.Setup(s => s.LoadSetting<ShoppingCartSettings>("s1"))
             .ReturnsAsync(new ShoppingCartSettings { ReservationDateFormat = "yyyy-MM-dd" });
         _mediator = new Mock<IMediator>();
+        _orderService = new Mock<IOrderService>();
         _service = new OrderProductViewModelService(
             new Mock<IProductAttributeService>().Object, new Mock<IProductAttributeFormatter>().Object,
             customerService.Object, currencyService.Object, storeService.Object, languageService.Object,
             new Mock<IPricingService>().Object, new Mock<ITaxService>().Object, _validator.Object,
             translationService.Object, new Mock<IEnumTranslationService>().Object,
-            contextAccessor.Object, _mediator.Object, _productReservationService.Object, settingService.Object);
+            contextAccessor.Object, _mediator.Object, _productReservationService.Object, settingService.Object,
+            _orderService.Object);
     }
 
     [TestMethod]
@@ -160,6 +163,50 @@ public class OrderProductViewModelServiceTests
         CollectionAssert.AreEqual(new[] { "ShoppingCart.Reservation.AlreadyReserved" }, warnings.ToArray());
         _mediator.Verify(m => m.Send(It.IsAny<InsertOrderItemCommand>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [TestMethod]
+    public async Task AddProductToOrderDetails_InsertFailsBeforeTheOrderIsSaved_FreesTheSlots()
+    {
+        string? bookedFor = null;
+        _productReservationService.Setup(s => s.TryBook(_hourProduct, It.IsAny<ShoppingCartItem>(), "o1",
+                It.IsAny<string>()))
+            .Callback<Product, ShoppingCartItem, string, string>((_, _, _, orderItemId) => bookedFor = orderItemId)
+            .ReturnsAsync([_slot]);
+        _mediator.Setup(m => m.Send(It.IsAny<InsertOrderItemCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+        //the stored order has no such item
+        _orderService.Setup(s => s.GetOrderById("o1")).ReturnsAsync(new Order { Id = "o1" });
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => _service.AddProductToOrderDetails(_order,
+            _hourProduct, new AddProductToOrderModel("o1", "p2", 50, 40, 1, 25) { ReservationId = "r1" }));
+
+        Assert.IsNotNull(bookedFor);
+        _productReservationService.Verify(s => s.CancelReservationsByOrderItemId(bookedFor), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task AddProductToOrderDetails_InsertFailsAfterTheOrderIsSaved_KeepsTheSlots()
+    {
+        string? bookedFor = null;
+        _productReservationService.Setup(s => s.TryBook(_hourProduct, It.IsAny<ShoppingCartItem>(), "o1",
+                It.IsAny<string>()))
+            .Callback<Product, ShoppingCartItem, string, string>((_, _, _, orderItemId) => bookedFor = orderItemId)
+            .ReturnsAsync([_slot]);
+        _mediator.Setup(m => m.Send(It.IsAny<InsertOrderItemCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+        //the order was saved with the item before a later step failed
+        _orderService.Setup(s => s.GetOrderById("o1")).ReturnsAsync(() =>
+        {
+            var saved = new Order { Id = "o1" };
+            saved.OrderItems.Add(new OrderItem { Id = bookedFor });
+            return saved;
+        });
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => _service.AddProductToOrderDetails(_order,
+            _hourProduct, new AddProductToOrderModel("o1", "p2", 50, 40, 1, 25) { ReservationId = "r1" }));
+
+        _productReservationService.Verify(s => s.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]

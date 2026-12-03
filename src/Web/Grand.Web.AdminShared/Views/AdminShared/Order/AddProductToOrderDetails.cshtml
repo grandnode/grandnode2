@@ -52,11 +52,11 @@
                         <div class="grand-range">
                             <div class="grand-field">
                                 <label class="grand-field__label" for="ReservationStartDate">@Loc["Admin.Orders.Products.AddNew.Reservation.StartDate"]</label>
-                                <input id="ReservationStartDate" name="ReservationStartDate" class="form-control" type="date"/>
+                                <input id="ReservationStartDate" name="ReservationStartDate" class="form-control" type="date" value="@Model.ReservationStartDate"/>
                             </div>
                             <div class="grand-field">
                                 <label class="grand-field__label" for="ReservationEndDate">@Loc["Admin.Orders.Products.AddNew.Reservation.EndDate"]</label>
-                                <input id="ReservationEndDate" name="ReservationEndDate" class="form-control" type="date"/>
+                                <input id="ReservationEndDate" name="ReservationEndDate" class="form-control" type="date" value="@Model.ReservationEndDate"/>
                             </div>
                         </div>
                         <div class="grand-field">
@@ -68,7 +68,7 @@
                     {
                         <div class="grand-field">
                             <label class="grand-field__label" for="reservation-date">@Loc["Admin.Orders.Products.AddNew.Reservation.Date"]</label>
-                            <input id="reservation-date" class="form-control" type="date"/>
+                            <input id="reservation-date" name="ReservationDate" class="form-control" type="date" value="@Model.ReservationDate"/>
                         </div>
                         <div class="grand-field">
                             <label class="grand-field__label" for="ReservationId">@Loc["Admin.Orders.Products.AddNew.Reservation.Slot"]</label>
@@ -126,9 +126,17 @@
             function read(date, to, done) {
                 var current = ++request;
                 fetch(url + '&from=' + date + '&to=' + to, { credentials: 'same-origin' })
-                    .then(function (response) { return response.ok ? response.json() : []; })
+                    .then(function (response) {
+                        //an error, or the sign-in page of an ended session, is no answer of what is free
+                        var type = response.headers.get('content-type') || '';
+                        if (!response.ok || type.indexOf('application/json') < 0) throw new Error(response.status);
+                        return response.json();
+                    })
                     .then(function (dates) {
                         if (current === request) done(dates[0]);
+                    })
+                    .catch(function () {
+                        if (current === request) show(@Json.Serialize(Loc["Admin.Orders.Products.AddNew.Reservation.ReadFailed"].Value));
                     });
             }
 
@@ -159,6 +167,8 @@
                         if (!end.value || end.value < end.min || end.value > end.max) end.value = date.FirstEndDate;
                     });
                 });
+                //a range posted before and refused is checked again, its end date kept while it still fits
+                if (start.value) start.dispatchEvent(new Event('change'));
                 </text>
             }
             else
@@ -166,6 +176,8 @@
                 <text>
                 var day = document.getElementById('reservation-date');
                 var slot = document.getElementById('ReservationId');
+                //the slot posted before, chosen again while it is still free
+                var chosen = @Json.Serialize(Model.ReservationId);
                 day.addEventListener('change', function () {
                     slot.replaceChildren();
                     show('');
@@ -180,10 +192,12 @@
                             var option = document.createElement('option');
                             option.value = free.Id;
                             option.textContent = [free.Time, free.Parameter, free.Duration].filter(Boolean).join(' · ');
+                            option.selected = free.Id === chosen;
                             slot.appendChild(option);
                         });
                     });
                 });
+                if (day.value) day.dispatchEvent(new Event('change'));
                 </text>
             }
         })();

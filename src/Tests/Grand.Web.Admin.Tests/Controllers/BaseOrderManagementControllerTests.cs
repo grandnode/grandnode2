@@ -507,6 +507,50 @@ public class BaseOrderManagementControllerTests
     }
 
     [TestMethod]
+    public async Task AddProductToOrderDetailsPost_OrderCancelled_RedirectsToEdit_NothingAdded()
+    {
+        var order = new Order { Id = "o1", OrderStatusId = (int)OrderStatusSystem.Cancelled };
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+        var (productService, aclService) = ProductInScope("p1", true);
+
+        var result = await _controller.AddProductToOrderDetails(
+            new AddProductToOrderModel("o1", "p1", 0, 0, 1, 0), productService, aclService);
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        _orderProductViewModelServiceMock.Verify(v => v.AddProductToOrderDetails(It.IsAny<Order>(),
+            It.IsAny<Product>(), It.IsAny<AddProductToOrderModel>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task AddProductToOrderDetailsPost_Warnings_ShowsTheReservationPostedAgain()
+    {
+        var order = new Order { Id = "o1" };
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+        _orderProductViewModelServiceMock
+            .Setup(v => v.AddProductToOrderDetails(order, It.IsAny<Product>(), It.IsAny<AddProductToOrderModel>()))
+            .ReturnsAsync(new List<string> { "MinimumDays" });
+        _orderProductViewModelServiceMock.Setup(v => v.PrepareAddProductToOrderModel(order, It.IsAny<Product>()))
+            .ReturnsAsync(new OrderModel.AddOrderProductModel.ProductDetailsModel());
+        var (productService, aclService) = ProductInScope("p1", true);
+
+        var result = await _controller.AddProductToOrderDetails(
+            new AddProductToOrderModel("o1", "p1", 0, 0, 1, 0) {
+                ReservationId = "r1", ReservationDate = "2030-01-08", ReservationStartDate = "2030-01-09",
+                ReservationEndDate = "2030-01-10"
+            }, productService, aclService);
+
+        var model = (result as ViewResult)?.Model as OrderModel.AddOrderProductModel.ProductDetailsModel;
+        Assert.IsNotNull(model);
+        CollectionAssert.AreEqual(new[] { "MinimumDays" }, model.Warnings);
+        Assert.AreEqual("r1", model.ReservationId);
+        Assert.AreEqual("2030-01-08", model.ReservationDate);
+        Assert.AreEqual("2030-01-09", model.ReservationStartDate);
+        Assert.AreEqual("2030-01-10", model.ReservationEndDate);
+    }
+
+    [TestMethod]
     public async Task AddProductToOrderDetailsGet_ProductOutsideScope_RedirectsBack()
     {
         var order = new Order { Id = "o1" };

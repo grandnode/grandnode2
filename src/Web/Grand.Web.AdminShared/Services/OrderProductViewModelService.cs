@@ -40,7 +40,8 @@ public class OrderProductViewModelService(
     IContextAccessor contextAccessor,
     IMediator mediator,
     IProductReservationService productReservationService,
-    ISettingService settingService)
+    ISettingService settingService,
+    IOrderService orderService)
     : IOrderProductViewModelService
 {
     public virtual Task<OrderModel.AddOrderProductModel> PrepareAddOrderProductModel(Order order)
@@ -315,7 +316,18 @@ public class OrderProductViewModelService(
                 await productReservationService.TryBook(product, shoppingCartItem, order.Id, orderItem.Id) == null)
                 return [translationService.GetResource(shoppingCartItem.SlotsTakenResource())];
 
-            await mediator.Send(new InsertOrderItemCommand { Order = order, OrderItem = orderItem, Product = product });
+            try
+            {
+                await mediator.Send(new InsertOrderItemCommand { Order = order, OrderItem = orderItem, Product = product });
+            }
+            catch when (isReservation)
+            {
+                //the slots are the item's only once the order is saved with it: no saved item, no one to free them
+                var saved = await orderService.GetOrderById(order.Id);
+                if (saved == null || saved.OrderItems.All(x => x.Id != orderItem.Id))
+                    await productReservationService.CancelReservationsByOrderItemId(orderItem.Id);
+                throw;
+            }
         }
 
         return warnings;

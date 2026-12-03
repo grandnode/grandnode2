@@ -583,11 +583,23 @@ public abstract class BaseOrderManagementController(
         var product = await LoadProductForOrder(order, model.ProductId, productService, aclService);
         if (product == null) return ProductNotInOrderStore(model.OrderId);
 
+        //the cancellation has freed what the order held: a slot booked now would stay booked
+        if (order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+        {
+            Error("You can't add a product when order is canceled");
+            return RedirectToAction("Edit", "Order", new { id = model.OrderId });
+        }
+
         var warnings = await orderProductViewModelService.AddProductToOrderDetails(order, product, model);
         if (!warnings.Any()) return RedirectToAction("Edit", "Order", new { id = model.OrderId });
 
         var result = await orderProductViewModelService.PrepareAddProductToOrderModel(order, product);
         result.Warnings.AddRange(warnings);
+        //the reservation chosen is offered again, so a refused one is corrected rather than picked anew
+        result.ReservationId = model.ReservationId;
+        result.ReservationDate = model.ReservationDate;
+        result.ReservationStartDate = model.ReservationStartDate;
+        result.ReservationEndDate = model.ReservationEndDate;
         return View(result);
     }
 
