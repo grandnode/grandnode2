@@ -54,15 +54,8 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
                 {
                     case ManageInventoryMethod.ManageStock:
                     {
-                        var qty = value.ShoppingCartItem.Quantity;
-
-                        qty += value.Customer.ShoppingCartItems
-                            .Where(x => x.ShoppingCartTypeId == value.ShoppingCartItem.ShoppingCartTypeId &&
-                                        x.WarehouseId == warehouseId &&
-                                        x.ProductId == value.ShoppingCartItem.ProductId &&
-                                        x.StoreId == value.ShoppingCartItem.StoreId &&
-                                        x.Id != value.ShoppingCartItem.Id)
-                            .Sum(x => x.Quantity);
+                        var qty = value.ShoppingCartItem.Quantity +
+                                  await OtherLinesQuantity(productService, value, value.Product, warehouseId);
 
                         var stock = stockQuantityService.CheckStock(value.Product, qty,
                             value.ShoppingCartItem.Attributes, warehouseId);
@@ -81,7 +74,12 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
                             var p1 = await productService.GetProductById(item.ProductId);
                             if (p1 is not { BackorderModeId: BackorderMode.NoBackorders }) continue;
 
-                            var stock = stockQuantityService.CheckStock(p1, value.ShoppingCartItem.Quantity * item.Quantity,
+                            //a combination is chosen per line, so only stock managed on the product itself is shared
+                            var qty = value.ShoppingCartItem.Quantity * item.Quantity;
+                            if (p1.ManageInventoryMethodId == ManageInventoryMethod.ManageStock)
+                                qty += await OtherLinesQuantity(productService, value, p1, warehouseId);
+
+                            var stock = stockQuantityService.CheckStock(p1, qty,
                                 value.ShoppingCartItem.Attributes, warehouseId);
                             if (stock.Covered) continue;
 
@@ -115,5 +113,36 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
                         break;
                 }
         });
+    }
+
+    /// <summary>
+    ///     Quantity of the product the customer's other lines of the same cart and store take: its own lines and the
+    ///     bundles holding it. A line of another warehouse counts only when the product has no stock per warehouse.
+    /// </summary>
+    private static async Task<int> OtherLinesQuantity(IProductService productService,
+        ShoppingCartInventoryProductValidatorRecord value, Product stockProduct, string warehouseId)
+    {
+        var quantity = 0;
+        var lines = value.Customer.ShoppingCartItems
+            .Where(x => x.ShoppingCartTypeId == value.ShoppingCartItem.ShoppingCartTypeId &&
+                        (!stockProduct.UseMultipleWarehouses || (x.WarehouseId ?? "") == warehouseId) &&
+                        x.StoreId == value.ShoppingCartItem.StoreId &&
+                        x.Id != value.ShoppingCartItem.Id);
+        foreach (var line in lines)
+        {
+            if (line.ProductId == stockProduct.Id)
+            {
+                quantity += line.Quantity;
+                continue;
+            }
+
+            var product = await productService.GetProductById(line.ProductId);
+            if (product is not { ManageInventoryMethodId: ManageInventoryMethod.ManageStockByBundleProducts }) continue;
+
+            quantity += product.BundleProducts.Where(x => x.ProductId == stockProduct.Id)
+                .Sum(x => line.Quantity * x.Quantity);
+        }
+
+        return quantity;
     }
 }

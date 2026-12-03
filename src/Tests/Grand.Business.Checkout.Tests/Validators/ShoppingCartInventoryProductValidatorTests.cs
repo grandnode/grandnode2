@@ -31,7 +31,7 @@ public class ShoppingCartInventoryProductValidatorTests
     }
 
     private async Task<IList<string>> Validate(Product product, int quantity, Customer? customer = null,
-        IList<CustomAttribute>? attributes = null)
+        IList<CustomAttribute>? attributes = null, string? warehouseId = null)
     {
         product.OrderMinimumQuantity = 1;
         product.OrderMaximumQuantity = 100;
@@ -39,7 +39,7 @@ public class ShoppingCartInventoryProductValidatorTests
             customer ?? new Customer(), product,
             new ShoppingCartItem {
                 Id = "line", ProductId = product.Id, Quantity = quantity, Attributes = attributes ?? [],
-                ShoppingCartTypeId = ShoppingCartType.ShoppingCart
+                WarehouseId = warehouseId, ShoppingCartTypeId = ShoppingCartType.ShoppingCart
             },
             Language));
         return result.Errors.Select(x => x.ErrorMessage).ToList();
@@ -54,12 +54,21 @@ public class ShoppingCartInventoryProductValidatorTests
         return product;
     }
 
-    private Product Bundle(Product child, int childQuantity)
+    private Product Bundle(Product child, int childQuantity, string id = "b")
     {
         _productServiceMock.Setup(x => x.GetProductById(child.Id, false)).ReturnsAsync(child);
-        var bundle = new Product { Id = "b", ManageInventoryMethodId = ManageInventoryMethod.ManageStockByBundleProducts };
+        var bundle = new Product { Id = id, ManageInventoryMethodId = ManageInventoryMethod.ManageStockByBundleProducts };
         bundle.BundleProducts.Add(new BundleProduct { ProductId = child.Id, Quantity = childQuantity });
+        _productServiceMock.Setup(x => x.GetProductById(id, false)).ReturnsAsync(bundle);
         return bundle;
+    }
+
+    private static ShoppingCartItem CartLine(string productId, int quantity, string? warehouseId = null)
+    {
+        return new ShoppingCartItem {
+            Id = "other-" + productId, ProductId = productId, Quantity = quantity, WarehouseId = warehouseId,
+            ShoppingCartTypeId = ShoppingCartType.ShoppingCart
+        };
     }
 
     [TestMethod]
@@ -111,6 +120,21 @@ public class ShoppingCartInventoryProductValidatorTests
     }
 
     [TestMethod]
+    public async Task ManageStock_BundleLineHoldingTheProduct_CountsToo()
+    {
+        var product = new Product {
+            Id = "p", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 6
+        };
+        Bundle(product, 1);
+        var customer = new Customer();
+        customer.ShoppingCartItems.Add(CartLine("b", 3));
+
+        var errors = await Validate(product, 5, customer);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.QuantityExceedsStock" }, errors.ToArray());
+    }
+
+    [TestMethod]
     public async Task ByAttributes_NoCombination_CombinationNotExist()
     {
         var product = new Product { Id = "p", ManageInventoryMethodId = ManageInventoryMethod.ManageStockByAttributes };
@@ -152,6 +176,80 @@ public class ShoppingCartInventoryProductValidatorTests
         };
 
         var errors = await Validate(Bundle(child, 2), 2);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.OutOfStock.BundleProduct" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_StandaloneLineOfTheChild_CountsToo()
+    {
+        var child = new Product {
+            Id = "c", Name = "child", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 6
+        };
+        var customer = new Customer();
+        customer.ShoppingCartItems.Add(CartLine("c", 5));
+
+        var errors = await Validate(Bundle(child, 1), 3, customer);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.OutOfStock.BundleProduct" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_TwoBundlesSharingTheChild_CountTogether()
+    {
+        var child = new Product {
+            Id = "c", Name = "child", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 6
+        };
+        Bundle(child, 2, "b2");
+        var customer = new Customer();
+        customer.ShoppingCartItems.Add(CartLine("b2", 2));
+
+        var errors = await Validate(Bundle(child, 1), 3, customer);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.OutOfStock.BundleProduct" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_OtherLinesWithinTheChildStock_Valid()
+    {
+        var child = new Product {
+            Id = "c", Name = "child", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 6
+        };
+        var customer = new Customer();
+        customer.ShoppingCartItems.Add(CartLine("c", 3));
+
+        var errors = await Validate(Bundle(child, 1), 3, customer);
+
+        Assert.IsEmpty(errors);
+    }
+
+    [TestMethod]
+    public async Task Bundle_ChildStockPerWarehouse_LineInAnotherWarehouseNotCounted()
+    {
+        var child = new Product {
+            Id = "c", Name = "child", ManageInventoryMethodId = ManageInventoryMethod.ManageStock,
+            UseMultipleWarehouses = true
+        };
+        child.ProductWarehouseInventory.Add(new ProductWarehouseInventory { WarehouseId = "w1", StockQuantity = 6 });
+        child.ProductWarehouseInventory.Add(new ProductWarehouseInventory { WarehouseId = "w2", StockQuantity = 6 });
+        var customer = new Customer();
+        customer.ShoppingCartItems.Add(CartLine("c", 5, "w2"));
+
+        var errors = await Validate(Bundle(child, 1), 3, customer, warehouseId: "w1");
+
+        Assert.IsEmpty(errors);
+    }
+
+    [TestMethod]
+    public async Task Bundle_ChildWithOneStock_LineInAnotherWarehouseCountsToo()
+    {
+        var child = new Product {
+            Id = "c", Name = "child", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 6
+        };
+        var customer = new Customer();
+        customer.ShoppingCartItems.Add(CartLine("c", 5, "w2"));
+
+        var errors = await Validate(Bundle(child, 1), 3, customer, warehouseId: "w1");
 
         CollectionAssert.AreEqual(new[] { "ShoppingCart.OutOfStock.BundleProduct" }, errors.ToArray());
     }
