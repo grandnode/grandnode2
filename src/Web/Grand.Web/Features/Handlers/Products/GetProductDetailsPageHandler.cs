@@ -341,8 +341,11 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
         #region Auctions
 
-        model.StartPrice = product.StartPrice;
-        model.HighestBidValue = product.HighestBid;
+        //the bid input starts from these, so they are in the currency the customer bids in
+        model.StartPrice = await _currencyService.ConvertFromPrimaryStoreCurrency(product.StartPrice,
+            _contextAccessor.WorkContext.WorkingCurrency);
+        model.HighestBidValue = await _currencyService.ConvertFromPrimaryStoreCurrency(product.HighestBid,
+            _contextAccessor.WorkContext.WorkingCurrency);
         model.AddToCart.IsAuction = product.ProductTypeId == ProductType.Auction;
         model.EndTime = product.AvailableEndDateTimeUtc;
         model.EndTimeLocalTime = product.AvailableEndDateTimeUtc.HasValue
