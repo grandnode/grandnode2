@@ -3,6 +3,7 @@ using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Catalog.Tax;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Catalog;
@@ -21,6 +22,7 @@ namespace Grand.Web.Features.Handlers.ShoppingCart;
 public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
 {
     private readonly IAuctionService _auctionService;
+    private readonly ICurrencyService _currencyService;
     private readonly MediaSettings _mediaSettings;
     private readonly IShoppingCartSubTotalService _shoppingCartSubTotalService;
     private readonly IPictureService _pictureService;
@@ -46,6 +48,7 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
         IPictureService pictureService,
         IProductService productService,
         IAuctionService auctionService,
+        ICurrencyService currencyService,
         ShoppingCartSettings shoppingCartSettings,
         IProductReservationService productReservationService,
         TaxSettings taxSettings,
@@ -61,6 +64,7 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
         _pictureService = pictureService;
         _productService = productService;
         _auctionService = auctionService;
+        _currencyService = currencyService;
         _shoppingCartSettings = shoppingCartSettings;
         _productReservationService = productReservationService;
         _taxSettings = taxSettings;
@@ -177,8 +181,10 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
             }
             case ShoppingCartType.Auctions:
                 model.IsAuction = true;
-                model.HighestBidValue = request.Product.HighestBid;
-                model.HighestBid = _priceFormatter.FormatPrice(request.Product.HighestBid, request.Currency);
+                model.HighestBidValue =
+                    await _currencyService.ConvertFromPrimaryStoreCurrency(request.Product.HighestBid,
+                        request.Currency);
+                model.HighestBid = _priceFormatter.FormatPrice(model.HighestBidValue, request.Currency);
                 model.EndTime = request.Product.AvailableEndDateTimeUtc;
                 break;
         }

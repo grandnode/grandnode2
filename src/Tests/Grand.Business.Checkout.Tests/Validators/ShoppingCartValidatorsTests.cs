@@ -901,6 +901,40 @@ public class ShoppingCartValidatorsTests
     }
 
     [TestMethod]
+    [DataRow(120, false)]
+    [DataRow(100, false)]
+    [DataRow(90, true)]
+    [DataRow(0, true)]
+    public async Task ShoppingCartStandardValidator_AuctionBuyNow_BlockedOnceTheBiddingReachesThePrice(
+        double highestBid, bool isValid)
+    {
+        //Arrange
+        var shoppingCartStandardValidator =
+            new ShoppingCartStandardValidator(_translationServiceMock.Object, _aclServiceMock.Object);
+        _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(() => true);
+        _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(() => true);
+
+        var product = new Product {
+            Id = "1",
+            Published = true,
+            ProductTypeId = ProductType.Auction,
+            Price = 100,
+            HighestBid = highestBid
+        };
+        //Act
+        var result = await shoppingCartStandardValidator.ValidateAsync(new ShoppingCartStandardValidatorRecord(
+            new Customer(),
+            product,
+            new ShoppingCartItem
+                { ProductId = "1", Quantity = 1, ShoppingCartTypeId = ShoppingCartType.ShoppingCart, StoreId = "1" },
+            Language
+        ));
+
+        //Assert
+        Assert.AreEqual(isValid, result.IsValid);
+    }
+
+    [TestMethod]
     public async Task ShoppingCartStandardValidator_WritesWarningsInTheGivenLanguage()
     {
         //Arrange

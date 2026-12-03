@@ -341,8 +341,15 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
         #region Auctions
 
-        model.StartPrice = product.StartPrice;
-        model.HighestBidValue = product.HighestBid;
+        //the bid input starts from these, so they are in the currency the customer bids in
+        if (product.ProductTypeId == ProductType.Auction)
+        {
+            model.StartPrice = await _currencyService.ConvertFromPrimaryStoreCurrency(product.StartPrice,
+                _contextAccessor.WorkContext.WorkingCurrency);
+            model.HighestBidValue = await _currencyService.ConvertFromPrimaryStoreCurrency(product.HighestBid,
+                _contextAccessor.WorkContext.WorkingCurrency);
+        }
+
         model.AddToCart.IsAuction = product.ProductTypeId == ProductType.Auction;
         model.EndTime = product.AvailableEndDateTimeUtc;
         model.EndTimeLocalTime = product.AvailableEndDateTimeUtc.HasValue
@@ -765,7 +772,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                     model.HighestBid = _priceFormatter.FormatPrice(highestBid,
                         _contextAccessor.WorkContext.WorkingCurrency);
                     model.HighestBidValue = highestBid;
-                    model.DisableBuyButton = product.DisableBuyButton;
+                    model.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid();
                     var startPrice =
                         await _currencyService.ConvertFromPrimaryStoreCurrency(product.StartPrice,
                             _contextAccessor.WorkContext.WorkingCurrency);
@@ -820,7 +827,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                 product.OrderMinimumQuantity);
 
         //'add to cart', 'add to wishlist' buttons
-        model.DisableBuyButton = product.DisableBuyButton ||
+        model.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid() ||
                                  !await _permissionService.Authorize(StandardPermission.EnableShoppingCart);
         model.DisableWishlistButton = product.DisableWishlistButton ||
                                       !await _permissionService.Authorize(StandardPermission.EnableWishlist);

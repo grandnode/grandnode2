@@ -917,8 +917,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     {
         foreach (var sc in details.Cart.Where(x => x.ShoppingCartTypeId == ShoppingCartType.Auctions))
         {
-            var bid = (await _auctionService.GetBidsByProductId(sc.Id)).FirstOrDefault(x =>
-                x.CustomerId == details.Customer.Id);
+            var bid = (await _auctionService.GetBidsByProductId(sc.ProductId)).FirstOrDefault(x =>
+                x.Win && x.CustomerId == details.Customer.Id && string.IsNullOrEmpty(x.OrderId));
             if (bid == null) continue;
             bid.OrderId = order.Id;
             await _auctionService.UpdateBid(bid);

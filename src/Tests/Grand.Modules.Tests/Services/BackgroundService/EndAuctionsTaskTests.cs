@@ -91,6 +91,32 @@ public class EndAuctionsTaskTests
             It.IsAny<It.IsAnyType>(),
             It.IsAny<Exception>(),
             (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Once);
+        //the auction ends without a winner instead of being picked up again on every run
+        _auctionMock.Verify(c => c.UpdateHighestBid(It.IsAny<Product>(), It.IsAny<double>(), ""), Times.Once);
+        _auctionMock.Verify(c => c.UpdateAuctionEnded(It.IsAny<Product>(), true, false), Times.Once);
+        _auctionMock.Verify(c => c.UpdateBid(It.IsAny<Bid>()), Times.Never);
+        _messageProviderMock.Verify(
+            c => c.SendAuctionEndedStoreOwnerMessage(It.IsAny<Product>(), It.IsAny<string>(), null), Times.Once);
+        _messageProviderMock.Verify(
+            c => c.SendAuctionWinEndedCustomerMessage(It.IsAny<Product>(), It.IsAny<string>(), It.IsAny<Bid>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Execute_BidderNoLongerExists_EndsWithoutWinner()
+    {
+        _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>())).ReturnsAsync((Customer?)null);
+        _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product> { new() { Id = "id" } });
+        _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(() => new PagedList<Bid> { new() { CustomerId = "deleted" } });
+
+        await _task.Execute(CancellationToken.None);
+
+        _shoppingCartMock.VerifyNoOtherCalls();
+        _auctionMock.Verify(c => c.UpdateHighestBid(It.IsAny<Product>(), It.IsAny<double>(), ""), Times.Once);
+        _auctionMock.Verify(c => c.UpdateAuctionEnded(It.IsAny<Product>(), true, false), Times.Once);
+        _messageProviderMock.Verify(
+            c => c.SendAuctionEndedStoreOwnerMessage(It.IsAny<Product>(), It.IsAny<string>(), null), Times.Once);
     }
 
     [TestMethod]

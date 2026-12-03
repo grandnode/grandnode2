@@ -41,6 +41,10 @@ public class ShoppingCartStandardValidator : AbstractValidator<ShoppingCartStand
                 case ShoppingCartType.ShoppingCart when value.Product.DisableBuyButton:
                     context.AddFailure(translationService.GetResource("ShoppingCart.BuyingDisabled", value.Language.Id));
                     break;
+                //buy it now no longer applies once the bidding has reached its price
+                case ShoppingCartType.ShoppingCart when value.Product.IsBuyNowOutbid():
+                    context.AddFailure(translationService.GetResource("ShoppingCart.BuyingDisabled", value.Language.Id));
+                    break;
                 //disabled "add to wishlist" button
                 case ShoppingCartType.Wishlist when value.Product.DisableWishlistButton:
                     context.AddFailure(translationService.GetResource("ShoppingCart.WishlistDisabled", value.Language.Id));
