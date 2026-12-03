@@ -54,11 +54,11 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
                 {
                     case ManageInventoryMethod.ManageStock:
                     {
-                        var qty = value.ShoppingCartItem.Quantity +
-                                  await OtherLinesQuantity(productService, value, value.Product, warehouseId);
+                        var qty = value.ShoppingCartItem.Quantity + await OtherLinesQuantity(productService,
+                            shoppingCartSettings, value, value.Product, warehouseId);
 
                         var stock = stockQuantityService.CheckStock(value.Product, qty,
-                            value.ShoppingCartItem.Attributes, warehouseId);
+                            value.ShoppingCartItem.Attributes, StockWarehouse(value.Product, warehouseId));
                         if (!stock.Covered)
                             context.AddFailure(stock.StockQuantity <= 0
                                 ? translationService.GetResource("ShoppingCart.OutOfStock", value.Language.Id)
@@ -77,10 +77,11 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
                             //a combination is chosen per line, so only stock managed on the product itself is shared
                             var qty = value.ShoppingCartItem.Quantity * item.Quantity;
                             if (p1.ManageInventoryMethodId == ManageInventoryMethod.ManageStock)
-                                qty += await OtherLinesQuantity(productService, value, p1, warehouseId);
+                                qty += await OtherLinesQuantity(productService, shoppingCartSettings, value, p1,
+                                    warehouseId);
 
                             var stock = stockQuantityService.CheckStock(p1, qty,
-                                value.ShoppingCartItem.Attributes, warehouseId);
+                                value.ShoppingCartItem.Attributes, StockWarehouse(p1, warehouseId));
                             if (stock.Covered) continue;
 
                             if (stock.CombinationMissing)
@@ -100,7 +101,7 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
                     case ManageInventoryMethod.ManageStockByAttributes:
                     {
                         var stock = stockQuantityService.CheckStock(value.Product, value.ShoppingCartItem.Quantity,
-                            value.ShoppingCartItem.Attributes, warehouseId);
+                            value.ShoppingCartItem.Attributes, StockWarehouse(value.Product, warehouseId));
                         if (stock.CombinationMissing)
                             context.AddFailure(translationService.GetResource("ShoppingCart.Combination.NotExist", value.Language.Id));
                         else if (!stock.Covered)
@@ -116,17 +117,28 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
     }
 
     /// <summary>
-    ///     Quantity of the product the customer's other lines of the same cart and store take: its own lines and the
-    ///     bundles holding it. A line of another warehouse counts only when the product has no stock per warehouse.
+    ///     The warehouse to check the stock of, by the rule the order reserves with: a product kept in one warehouse
+    ///     has all its stock there, also when the cart line names the store's default warehouse
+    /// </summary>
+    private static string StockWarehouse(Product product, string warehouseId)
+    {
+        return product.UseMultipleWarehouses ? warehouseId : "";
+    }
+
+    /// <summary>
+    ///     Quantity of the product the customer's other lines of the same cart take, in the stores one order takes
+    ///     lines from: its own lines and the bundles holding it. A line of another warehouse counts only when the
+    ///     product has no stock per warehouse.
     /// </summary>
     private static async Task<int> OtherLinesQuantity(IProductService productService,
-        ShoppingCartInventoryProductValidatorRecord value, Product stockProduct, string warehouseId)
+        ShoppingCartSettings shoppingCartSettings, ShoppingCartInventoryProductValidatorRecord value,
+        Product stockProduct, string warehouseId)
     {
         var quantity = 0;
         var lines = value.Customer.ShoppingCartItems
+            .LimitPerStore(shoppingCartSettings.SharedCartBetweenStores, value.ShoppingCartItem.StoreId)
             .Where(x => x.ShoppingCartTypeId == value.ShoppingCartItem.ShoppingCartTypeId &&
                         (!stockProduct.UseMultipleWarehouses || (x.WarehouseId ?? "") == warehouseId) &&
-                        x.StoreId == value.ShoppingCartItem.StoreId &&
                         x.Id != value.ShoppingCartItem.Id);
         foreach (var line in lines)
         {
