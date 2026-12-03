@@ -76,6 +76,7 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
                     queuedEmail.AttachmentFilePath,
                     queuedEmail.AttachmentFileName,
                     attachedDownloads,
+                    queuedEmail.CalendarFile,
                     cancellationToken);
 
                 queuedEmail.SentOnUtc = DateTime.UtcNow;

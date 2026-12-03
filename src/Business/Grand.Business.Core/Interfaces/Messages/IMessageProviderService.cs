@@ -25,6 +25,7 @@ public interface IMessageProviderService
     /// <param name="reference">Reference object</param>
     /// <param name="objectId">Reference object ident</param>
     /// <param name="invoiceDownloadId">Download of the invoice; the queued email owns it and deletes it with itself</param>
+    /// <param name="calendarFile">Text of a calendar file (.ics) to attach</param>
     /// <returns>Queued email identifier</returns>
     Task<int> SendNotification(MessageTemplate messageTemplate,
         EmailAccount emailAccount, string? languageId, LiquidObject liquidObject,
@@ -33,5 +34,6 @@ public interface IMessageProviderService
         IEnumerable<string>? attachedDownloads = null,
         string? replyToEmailAddress = null, string? replyToName = null,
         string? fromEmail = null, string? fromName = null, string? subject = null,
-        Reference reference = Reference.None, string? objectId = "", string? invoiceDownloadId = null);
+        Reference reference = Reference.None, string? objectId = "", string? invoiceDownloadId = null,
+        string? calendarFile = null);
 }

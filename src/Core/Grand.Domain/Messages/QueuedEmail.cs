@@ -85,6 +85,11 @@ public class QueuedEmail : BaseEntity
     public string? InvoiceDownloadId { get; set; }
 
     /// <summary>
+    ///     Gets or sets the text of the calendar file (.ics) attached to the email; it goes with the email
+    /// </summary>
+    public string? CalendarFile { get; set; }
+
+    /// <summary>
     ///     Gets or sets the date and time in UTC before which this email should not be sent
     /// </summary>
     public DateTime? DontSendBeforeDateUtc { get; set; }

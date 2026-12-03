@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Queries.Messages;
+using Grand.Business.Messages.Commands;
 using Grand.Business.Messages.DotLiquidDrops;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
@@ -147,7 +148,7 @@ public class OrderMessageProviderService : IOrderMessageProviderService
     }
 
     /// <summary>
-    ///     Sends an order placed notification to a customer
+    ///     Sends an order placed notification to a customer, with the calendar file of the order's reservations
     /// </summary>
     /// <param name="order">Order instance</param>
     /// <param name="customer"></param>
@@ -162,7 +163,7 @@ public class OrderMessageProviderService : IOrderMessageProviderService
         string? invoiceDownloadId = null, DomainHost? host = null)
     {
         return await SendOrderInvoiceMessage(MessageTemplateNames.SendOrderPlacedCustomerMessage, order, customer,
-            languageId, invoiceDownloadId, host);
+            languageId, invoiceDownloadId, host, attachCalendar: true);
     }
 
     /// <summary>
@@ -278,13 +279,13 @@ public class OrderMessageProviderService : IOrderMessageProviderService
     ///     Sends an order notification with an invoice to a customer
     /// </summary>
     private async Task<int> SendOrderInvoiceMessage(string message, Order order, Customer? customer, string? languageId,
-        string? invoiceDownloadId, DomainHost? host = null)
+        string? invoiceDownloadId, DomainHost? host = null, bool attachCalendar = false)
     {
         var queuedEmails = 0;
         try
         {
             queuedEmails = await SendOrderCustomerMessage(message, order, customer, languageId, invoiceDownloadId,
-                host: host);
+                host: host, attachCalendar: attachCalendar);
             return queuedEmails;
         }
         finally
@@ -320,9 +321,10 @@ public class OrderMessageProviderService : IOrderMessageProviderService
     /// <param name="host">
     ///     Host of the storefront request; links use it when it is one of the store's domains, else the primary domain
     /// </param>
+    /// <param name="attachCalendar">Attaches the calendar file of the order's reservations, when it has any</param>
     private async Task<int> SendOrderCustomerMessage(string message, Order order, Customer? customer, string? languageId,
         string? invoiceDownloadId = null, double refundedAmount = 0, DomainHost? host = null,
-        Action<LiquidObjectBuilder, Store, DomainHost, Language>? addTokens = null)
+        Action<LiquidObjectBuilder, Store, DomainHost, Language>? addTokens = null, bool attachCalendar = false)
     {
         ArgumentNullException.ThrowIfNull(order);
 
@@ -349,10 +351,27 @@ public class OrderMessageProviderService : IOrderMessageProviderService
 
         var toEmail = order.BillingAddress?.Email;
         var toName = $"{order.BillingAddress?.FirstName} {order.BillingAddress?.LastName}";
+        var calendarFile = attachCalendar ? await ReservationCalendar(order, store, language) : null;
         return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
             languageId, liquidObject,
             toEmail, toName,
-            reference: Reference.Order, objectId: order.Id, invoiceDownloadId: invoiceDownloadId);
+            reference: Reference.Order, objectId: order.Id, invoiceDownloadId: invoiceDownloadId,
+            calendarFile: calendarFile);
+    }
+
+    private async Task<string?> ReservationCalendar(Order order, Store store, Language language)
+    {
+        try
+        {
+            return await _mediator.Send(new GetReservationCalendarCommand
+                { Order = order, Store = store, Language = language });
+        }
+        catch (Exception ex)
+        {
+            //the e-mail goes without the calendar rather than not at all
+            _logger.LogError(ex, "Error creating the calendar file of the order {OrderNumber}", order.OrderNumber);
+            return null;
+        }
     }
 
     /// <summary>
