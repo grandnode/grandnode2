@@ -1,37 +1,119 @@
-﻿<!DOCTYPE html>
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
-    <title>Error</title>
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-type" content="text/html;charset=UTF-8"/>
-    <link href="/assets/errorpage/error.css" rel="stylesheet">
+    <meta name="robots" content="noindex">
+    <title>Something went wrong</title>
+    <style>
+        :root {
+            --bg: #f6f7f9;
+            --card: #ffffff;
+            --text: #1f2328;
+            --muted: #59636e;
+            --border: #e3e6ea;
+            --accent: #2563eb;
+            --accent-text: #ffffff;
+            --icon-bg: #fdecec;
+            --icon: #d1242f;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #0f1216;
+                --card: #171b21;
+                --text: #e6e8eb;
+                --muted: #9aa4af;
+                --border: #2a3038;
+                --accent: #4c8dff;
+                --accent-text: #0f1216;
+                --icon-bg: #3a1d20;
+                --icon: #ff7b72;
+            }
+        }
+        * { box-sizing: border-box; }
+        html, body { height: 100%; }
+        body {
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            background: var(--bg);
+            color: var(--text);
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            line-height: 1.5;
+        }
+        main {
+            width: 100%;
+            max-width: 480px;
+            padding: 40px 32px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, .06);
+            text-align: center;
+        }
+        .icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px;
+            height: 64px;
+            margin-bottom: 20px;
+            border-radius: 50%;
+            background: var(--icon-bg);
+            color: var(--icon);
+        }
+        h1 {
+            margin: 0 0 12px;
+            font-size: 24px;
+            font-weight: 600;
+        }
+        p {
+            margin: 0 0 8px;
+            color: var(--muted);
+        }
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            justify-content: center;
+            margin-top: 28px;
+        }
+        .button {
+            display: inline-block;
+            padding: 10px 20px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text);
+            font-weight: 500;
+            text-decoration: none;
+        }
+        .button:hover { border-color: var(--muted); }
+        .button.primary {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: var(--accent-text);
+        }
+        .button.primary:hover { opacity: .9; }
+    </style>
 </head>
 <body>
-<div class="container">
-    <div class="error-card">
-        <h1>INTERNAL ERROR</h1>
-        <h2>We're sorry, an internal error occurred.</h2>
-        <div class="block">
-            <blockquote>
-
-                <p>
-                    <strong>Our supporting staff has been notified of this error and will address the issue shortly.</strong>
-                </p>
-                <p>
-                    We apologize for the inconvenience.
-                </p>
-                <p>
-                    Please try clicking your browsers 'back' button or try reloading the home page.
-                </p>
-                <p>
-                <br/>
-                If you continue to receive this message, please try again in a little while.
-                <br/>
-                <br/>
-                Thank you for your patience.
-            </blockquote>
-        </div>
+<main>
+    <div class="icon" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
     </div>
-</div>
+    <h1>Something went wrong</h1>
+    <p>We couldn't load this page right now. This is usually temporary.</p>
+    <p>Please try again in a moment. If the problem continues, come back a little later.</p>
+    <div class="actions">
+        <a class="button primary" href="">Try again</a>
+        <a class="button" href="/">Go to the home page</a>
+    </div>
+</main>
 </body>
 </html>
