@@ -70,6 +70,26 @@ public class BaseProductBundleControllerTests : ProductControllerTestsBase<BaseP
         Assert.AreEqual(1, gridModel.Total);
     }
 
+    [TestMethod]
+    public async Task BundleProductList_DeletedComponent_NamedAsDeleted()
+    {
+        var product = new Product { Id = "p1" };
+        product.BundleProducts.Add(new BundleProduct { Id = "r1", ProductId = "archived", Quantity = 1 });
+        product.BundleProducts.Add(new BundleProduct { Id = "r2", ProductId = "gone", Quantity = 1 });
+        _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
+        _productServiceMock.Setup(p => p.GetProductByIdIncludeArch("archived"))
+            .ReturnsAsync(new Product { Id = "archived", Name = "Old" });
+        _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(true);
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Catalog.Products.BundleProducts.Deleted"))
+            .Returns("{0} (deleted)");
+
+        var result = await _controller.BundleProductList(new DataSourceRequest(), "p1");
+
+        var rows = ((DataSourceResult)((JsonResult)result).Value!).Data!.Cast<ProductModel.BundleProductModel>();
+        CollectionAssert.AreEqual(new[] { "Old (deleted)", "gone (deleted)" },
+            rows.Select(x => x.ProductName).ToArray());
+    }
+
     // --- BundleProductUpdate ----------------------------------------------------------------------
 
     [TestMethod]

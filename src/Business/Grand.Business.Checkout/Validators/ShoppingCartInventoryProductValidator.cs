@@ -49,6 +49,17 @@ public class ShoppingCartInventoryProductValidator : AbstractValidator<ShoppingC
                 ? value.ShoppingCartItem.WarehouseId
                 : "";
 
+            //a bundle is sold whole: a deleted, unpublished or unavailable product of it would be paid for and not delivered
+            if (value.Product.ProductTypeId == ProductType.BundledProduct)
+                foreach (var item in value.Product.BundleProducts)
+                {
+                    var bundleProduct = await productService.GetProductById(item.ProductId);
+                    if (bundleProduct is { Published: true } && bundleProduct.IsAvailable()) continue;
+
+                    context.AddFailure(translationService.GetResource("ShoppingCart.BundleProduct.Unavailable", value.Language.Id));
+                    break;
+                }
+
             if (!hasQtyWarnings)
                 switch (value.Product.ManageInventoryMethodId)
                 {

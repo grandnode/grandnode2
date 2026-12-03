@@ -57,8 +57,12 @@ public class ShoppingCartInventoryProductValidatorTests
 
     private Product Bundle(Product child, int childQuantity, string id = "b")
     {
+        child.Published = true;
         _productServiceMock.Setup(x => x.GetProductById(child.Id, false)).ReturnsAsync(child);
-        var bundle = new Product { Id = id, ManageInventoryMethodId = ManageInventoryMethod.ManageStockByBundleProducts };
+        var bundle = new Product {
+            Id = id, ProductTypeId = ProductType.BundledProduct,
+            ManageInventoryMethodId = ManageInventoryMethod.ManageStockByBundleProducts
+        };
         bundle.BundleProducts.Add(new BundleProduct { ProductId = child.Id, Quantity = childQuantity });
         _productServiceMock.Setup(x => x.GetProductById(id, false)).ReturnsAsync(bundle);
         return bundle;
@@ -395,5 +399,74 @@ public class ShoppingCartInventoryProductValidatorTests
         var errors = await Validate(Bundle(child, 1), 1, attributes: new List<CustomAttribute>());
 
         CollectionAssert.AreEqual(new[] { "ShoppingCart.Combination.NotExist" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_ChildDeleted_BundleProductUnavailable()
+    {
+        var bundle = new Product {
+            Id = "b", ProductTypeId = ProductType.BundledProduct,
+            ManageInventoryMethodId = ManageInventoryMethod.ManageStockByBundleProducts
+        };
+        bundle.BundleProducts.Add(new BundleProduct { ProductId = "deleted", Quantity = 1 });
+
+        var errors = await Validate(bundle, 1);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.BundleProduct.Unavailable" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_ChildUnpublished_BundleProductUnavailable()
+    {
+        var child = new Product {
+            Id = "c", Name = "child", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 6
+        };
+        var bundle = Bundle(child, 1);
+        child.Published = false;
+
+        var errors = await Validate(bundle, 1);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.BundleProduct.Unavailable" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_ChildOutsideItsAvailabilityDates_BundleProductUnavailable()
+    {
+        var child = new Product {
+            Id = "c", Name = "child", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 6,
+            AvailableEndDateTimeUtc = DateTime.UtcNow.AddDays(-1)
+        };
+
+        var errors = await Validate(Bundle(child, 1), 1);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.BundleProduct.Unavailable" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_OwnStock_ChildDeleted_BundleProductUnavailable()
+    {
+        var bundle = new Product {
+            Id = "b", ProductTypeId = ProductType.BundledProduct,
+            ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 10
+        };
+        bundle.BundleProducts.Add(new BundleProduct { ProductId = "deleted", Quantity = 1 });
+        bundle.BundleProducts.Add(new BundleProduct { ProductId = "also-deleted", Quantity = 1 });
+
+        var errors = await Validate(bundle, 1);
+
+        CollectionAssert.AreEqual(new[] { "ShoppingCart.BundleProduct.Unavailable" }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task Bundle_OwnStock_ChildrenAvailable_Valid()
+    {
+        var child = new Product { Id = "c", Name = "child" };
+        var bundle = Bundle(child, 1);
+        bundle.ManageInventoryMethodId = ManageInventoryMethod.ManageStock;
+        bundle.StockQuantity = 10;
+
+        var errors = await Validate(bundle, 1);
+
+        Assert.IsEmpty(errors);
     }
 }
