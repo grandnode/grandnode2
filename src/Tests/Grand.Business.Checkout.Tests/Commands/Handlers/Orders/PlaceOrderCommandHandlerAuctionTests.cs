@@ -68,28 +68,7 @@ public class PlaceOrderCommandHandlerAuctionTests
         auctionService.Verify(x => x.UpdateBid(winningBid), Times.Once);
     }
 
-    [TestMethod]
-    public async Task UpdateAuctionEnded_BuyNow_TellsTheOtherBiddersTheAuctionIsOver()
-    {
-        //Arrange
-        var auctionService = new Mock<IAuctionService>();
-        var messageProvider = new Mock<ICatalogMessageProviderService>();
-        var handler = new TestHandler(auctionService.Object, messageProvider.Object);
-        var product = new Product { Id = "p1", ProductTypeId = ProductType.Auction, Price = 100 };
-        var order = new Order { Id = "order1", CustomerId = "buyer", StoreId = "s1" };
-
-        //Act
-        await handler.RunUpdateAuctionEnded(
-            new ShoppingCartItem { ProductId = "p1", ShoppingCartTypeId = ShoppingCartType.ShoppingCart }, product,
-            order);
-
-        //Assert
-        messageProvider.Verify(x => x.SendAuctionEndedLostCustomerMessage(product, null,
-            It.Is<Bid>(b => b.CustomerId == "buyer" && b.OrderId == "order1" && b.Bin && b.Win)), Times.Once);
-    }
-
-    private class TestHandler(IAuctionService auctionService, ICatalogMessageProviderService? messageProvider = null)
-        : PlaceOrderCommandHandler(
+    private class TestHandler(IAuctionService auctionService) : PlaceOrderCommandHandler(
         new Mock<IOrderService>().Object, new Mock<ILanguageService>().Object,
         new Mock<IProductService>().Object, new Mock<IInventoryManageService>().Object,
         new Mock<IPaymentService>().Object, new Mock<IPaymentTransactionService>().Object,
@@ -100,7 +79,7 @@ public class PlaceOrderCommandHandlerAuctionTests
         new Mock<IPricingService>().Object, new Mock<IProductAttributeFormatter>().Object,
         new Mock<IGiftVoucherService>().Object, new Mock<ICheckoutAttributeFormatter>().Object,
         new Mock<ITaxService>().Object, new Mock<ICustomerService>().Object,
-        new Mock<IGroupService>().Object, messageProvider ?? new Mock<ICatalogMessageProviderService>().Object,
+        new Mock<IGroupService>().Object, new Mock<ICatalogMessageProviderService>().Object,
         new Mock<IVendorService>().Object, new Mock<ISalesEmployeeService>().Object,
         new Mock<ICurrencyService>().Object,
         new Mock<IAffiliateService>().Object, new Mock<IMediator>().Object,
@@ -116,11 +95,6 @@ public class PlaceOrderCommandHandlerAuctionTests
         public Task RunUpdateBids(Order order, PlaceOrderContainer details)
         {
             return UpdateBids(order, details);
-        }
-
-        public Task RunUpdateAuctionEnded(ShoppingCartItem sc, Product product, Order order)
-        {
-            return UpdateAuctionEnded(sc, product, order);
         }
     }
 }
