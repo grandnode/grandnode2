@@ -104,7 +104,7 @@ Controller action
 
 Rules that fall out of this:
 
-1. Controllers hold no business logic. They resolve input, delegate, and return a result. In the storefront a page's view model comes from a mediator query; an action that is one business-service call calls the service directly. The admin panels delegate to `I<Thing>ViewModelService` and define no request handlers. See "Grand.Mediator — when to use it" in `.ai/knowledge/architecture.md`.
+1. Controllers hold no business logic. They resolve input, delegate, and return a result. In the storefront a page's view model comes from a mediator query; an action that is one business-service call calls the service directly. The admin panels build screens through `I<Thing>ViewModelService` and define no request handlers of their own; they send the business use-case commands and queries from `Grand.Business.Core` (`CaptureCommand`, `CanRefundQuery`). The few other direct sends from admin controllers are listed as exceptions. See "Grand.Mediator — when to use it" in `.ai/knowledge/architecture.md`.
 2. Storefront query handlers live in `Features/Handlers/`, command handlers in `Commands/Handler/`, mirroring the request type's folder.
 3. Handlers and view-model services prepare view models. Business services do not know about view models.
 4. Caching sits in the business service, wrapping the repository call — not in the handler or controller.

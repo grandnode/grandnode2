@@ -415,6 +415,7 @@ public class DiscountService : IDiscountService
         }
         else
         {
+            //amount providers are plugins; the handler resolves them through IDiscountProviderLoader
             result = await _mediator.Send(new GetDiscountAmountProvider(discount, customer, product, currency, amount));
         }
 
