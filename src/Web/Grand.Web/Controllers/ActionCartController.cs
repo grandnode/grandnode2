@@ -229,10 +229,13 @@ public class ActionCartController : BasePublicController
                 await _shoppingCartService.FindShoppingCartItem(cart, model.ShoppingCartTypeId, product.Id,
                     warehouseId);
 
-            //if we already have the same product in the cart, then use the total quantity to validate
+            //if we already have the same product in the cart, then use the total quantity to validate; the item
+            //stands for that line, so the inventory check does not count the line a second time
             var quantityToValidate = shoppingCartItem?.Quantity + model.Quantity ?? model.Quantity;
             var addToCartWarnings = await _shoppingCartValidator
                 .GetShoppingCartItemWarnings(customer, new ShoppingCartItem {
+                    Id = shoppingCartItem?.Id,
+                    ProductId = product.Id,
                     ShoppingCartTypeId = model.ShoppingCartTypeId,
                     StoreId = _contextAccessor.StoreContext.CurrentStore.Id,
                     WarehouseId = warehouseId,
