@@ -268,4 +268,32 @@ public class AuctionServiceTests
         //Assert
         Assert.AreEqual(0, _repository.Table.Count());
     }
+
+    [TestMethod]
+    public async Task CancelBidByOrder_AuctionStaysEnded_HighestBidFromRemainingBids()
+    {
+        //Arrange
+        var product = new Product {
+            ProductTypeId = ProductType.Auction,
+            AuctionEnded = true,
+            AvailableEndDateTimeUtc = DateTime.UtcNow.AddDays(-1),
+            HighestBid = 20,
+            HighestBidder = "winner"
+        };
+        _productrepository.Insert(product);
+        await _auctionService.InsertBid(new Bid {
+            Amount = 20, ProductId = product.Id, CustomerId = "winner", OrderId = "order1", Win = true
+        });
+        await _auctionService.InsertBid(new Bid { Amount = 15, ProductId = product.Id, CustomerId = "second" });
+
+        //Act
+        await _auctionService.CancelBidByOrder("order1");
+
+        //Assert
+        var result = _productrepository.Table.First(x => x.Id == product.Id);
+        Assert.IsTrue(result.AuctionEnded);
+        Assert.AreEqual(15, result.HighestBid);
+        Assert.AreEqual("", result.HighestBidder);
+        Assert.AreEqual(1, _repository.Table.Count());
+    }
 }

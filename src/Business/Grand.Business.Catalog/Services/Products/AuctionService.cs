@@ -161,15 +161,15 @@ public class AuctionService : IAuctionService
     public virtual async Task CancelBidByOrder(string orderId)
     {
         var bid = await _bidRepository.GetOneAsync(x => x.OrderId == orderId);
-        if (bid != null)
-        {
-            await _bidRepository.DeleteAsync(bid);
-            var product = await _productRepository.GetByIdAsync(bid.ProductId);
-            if (product != null)
-            {
-                await UpdateHighestBid(product, 0, "");
-                await UpdateAuctionEnded(product, false);
-            }
-        }
+        if (bid == null) return;
+
+        await _bidRepository.DeleteAsync(bid);
+        var product = await _productRepository.GetByIdAsync(bid.ProductId);
+        if (product == null) return;
+
+        //the auction stays ended - the store owner decides whether to list it again;
+        //no bidder is set, so none of the remaining bids reads as the winner
+        var highestBid = (await GetBidsByProductId(bid.ProductId)).MaxBy(x => x.Amount);
+        await UpdateHighestBid(product, highestBid?.Amount ?? 0, "");
     }
 }
