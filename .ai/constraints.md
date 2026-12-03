@@ -101,7 +101,7 @@ Prices, ids, and stored strings must not depend on the request's culture.
 ## Web layer
 
 ### Never put business logic in a controller
-→ A `Grand.Mediator` command or query handler.
+→ A business service; a `Grand.Mediator` command only for a use case that coordinates several services. Where each host puts it: "Grand.Mediator — when to use it" in `.ai/knowledge/architecture.md`.
 
 ### Never trust an id from a request
 A posted `vendorId`, `storeId`, or `customerId` is attacker-controlled.
