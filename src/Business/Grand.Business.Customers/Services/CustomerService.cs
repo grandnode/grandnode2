@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Customers;
+﻿using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Queries.Customers;
 using Grand.Data;
 using Grand.Domain;
@@ -28,10 +29,12 @@ public class CustomerService : ICustomerService
         IRepository<Customer> customerRepository,
         IMediator mediator,
         ICacheBase cacheBase,
+        IGroupService groupService,
         CustomerConfig customerConfig)
     {
         _customerRepository = customerRepository;
         _mediator = mediator;
+        _groupService = groupService;
         _cacheBase = cacheBase;
         _customerConfig = customerConfig;
     }
@@ -43,6 +46,7 @@ public class CustomerService : ICustomerService
     private readonly IRepository<Customer> _customerRepository;
     private readonly IMediator _mediator;
     private readonly ICacheBase _cacheBase;
+    private readonly IGroupService _groupService;
     private readonly CustomerConfig _customerConfig;
 
     #endregion
@@ -322,8 +326,7 @@ public class CustomerService : ICustomerService
         ArgumentNullException.ThrowIfNull(customer);
 
         //add to 'Guests' group
-        var guestGroup = await _mediator.Send(new GetGroupBySystemNameQuery
-            { SystemName = SystemCustomerGroupNames.Guests });
+        var guestGroup = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests);
         if (guestGroup == null)
             throw new GrandException("'Guests' group could not be loaded");
         if (!customer.Groups.Contains(guestGroup.Id))
@@ -673,8 +676,7 @@ public class CustomerService : ICustomerService
     public virtual async Task<int> DeleteGuestCustomers(DateTime? createdFromUtc, DateTime? createdToUtc,
         bool onlyWithoutShoppingCart)
     {
-        var guestGroup = await _mediator.Send(new GetGroupBySystemNameQuery
-            { SystemName = SystemCustomerGroupNames.Guests });
+        var guestGroup = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests);
         if (guestGroup == null)
             throw new GrandException("Guests group could not be loaded");
 
