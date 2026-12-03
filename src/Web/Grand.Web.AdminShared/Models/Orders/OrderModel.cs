@@ -472,6 +472,15 @@ public class OrderModel : BaseEntityModel
 
             public ProductType ProductType { get; set; }
 
+            //a reservation product books a range of days or one slot
+            public IntervalUnit ReservationIntervalUnit { get; set; }
+
+            //the reservation posted before, shown again with the warnings it got
+            public string? ReservationId { get; set; }
+            public string? ReservationDate { get; set; }
+            public string? ReservationStartDate { get; set; }
+            public string? ReservationEndDate { get; set; }
+
             public string? Name { get; set; }
 
             [GrandResourceDisplayName("Admin.Orders.Products.AddNew.UnitPriceInclTax")]
