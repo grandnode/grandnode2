@@ -97,7 +97,7 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
             }
 
             queuedEmail.SentTries = queuedEmail.SentTries + 1;
-            await _queuedEmailService.UpdateQueuedEmail(queuedEmail);
+            await _queuedEmailService.UpdateSendTry(queuedEmail);
         }
     }
 }

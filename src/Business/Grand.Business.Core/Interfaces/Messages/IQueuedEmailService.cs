@@ -18,6 +18,12 @@ public interface IQueuedEmailService
     Task UpdateQueuedEmail(QueuedEmail queuedEmail);
 
     /// <summary>
+    ///     Updates what a try of sending a queued email changes: its tries, sent date and next try date
+    /// </summary>
+    /// <param name="queuedEmail">Queued email</param>
+    Task UpdateSendTry(QueuedEmail queuedEmail);
+
+    /// <summary>
     ///     Deleted a queued email and its invoice
     /// </summary>
     /// <param name="queuedEmail">Queued email</param>

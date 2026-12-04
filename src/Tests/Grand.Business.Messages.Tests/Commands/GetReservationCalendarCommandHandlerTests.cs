@@ -80,9 +80,9 @@ public class GetReservationCalendarCommandHandlerTests
     }
 
     [TestMethod]
-    public async Task Handle_DayRange_StoreDatesToTheEndDateIncluded()
+    public async Task Handle_DayRangeBookingBothDates_StoreDatesToTheEndDateIncluded()
     {
-        AddProduct("Tent", IntervalUnit.Day);
+        AddProduct("Tent", IntervalUnit.Day, incBothDate: true);
         //the store's midnights of 11 and 14 January
         var orderItem = new OrderItem {
             Id = "i1", ProductId = "Tent",
@@ -99,6 +99,23 @@ public class GetReservationCalendarCommandHandlerTests
         CollectionAssert.Contains(lines, "LOCATION:Outdoor shop");
         CollectionAssert.Contains(lines, "DESCRIPTION:Order #7");
         CollectionAssert.Contains(lines, "DTSTAMP:20261203T100000Z");
+    }
+
+    [TestMethod]
+    public async Task Handle_DayRangeBookingNights_EndDateNotIncluded()
+    {
+        AddProduct("Room", IntervalUnit.Day);
+        //the store's midnights of 11 and 14 January: the nights of 11, 12 and 13
+        var orderItem = new OrderItem {
+            Id = "i1", ProductId = "Room",
+            RentalStartDateUtc = new DateTime(2027, 1, 10, 23, 0, 0, DateTimeKind.Utc),
+            RentalEndDateUtc = new DateTime(2027, 1, 13, 23, 0, 0, DateTimeKind.Utc)
+        };
+
+        var lines = Lines(await _handler.Handle(Command(orderItem), default));
+
+        CollectionAssert.Contains(lines, "DTSTART;VALUE=DATE:20270111");
+        CollectionAssert.Contains(lines, "DTEND;VALUE=DATE:20270114");
     }
 
     [TestMethod]

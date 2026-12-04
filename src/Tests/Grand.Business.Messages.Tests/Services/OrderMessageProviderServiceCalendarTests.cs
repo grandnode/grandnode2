@@ -95,6 +95,18 @@ public class OrderMessageProviderServiceCalendarTests
     }
 
     [TestMethod]
+    public async Task SendOrderPlaced_NoBillingEmail_CalendarNotMade()
+    {
+        _order.BillingAddress!.Email = "";
+
+        var result = await _service.SendOrderPlacedCustomerMessage(_order, null, "en");
+
+        Assert.AreEqual(0, result);
+        _mediatorMock.Verify(x => x.Send(It.IsAny<GetReservationCalendarCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [TestMethod]
     public async Task SendOrderPaid_NoCalendar()
     {
         await _service.SendOrderPaidCustomerMessage(_order, null, "en");

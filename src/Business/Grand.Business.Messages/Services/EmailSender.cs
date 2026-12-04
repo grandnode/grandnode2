@@ -121,10 +121,13 @@ public class EmailSender : IEmailSender
                 builder.Attachments.Add(attachment);
             }
 
-        //files the email carries in itself
+        //files the email carries in itself; a stored content type that does not parse sends the file as binary
         if (attachedFiles != null)
             foreach (var file in attachedFiles)
-                builder.Attachments.Add(file.FileName, file.Content, ContentType.Parse(file.ContentType));
+                builder.Attachments.Add(file.FileName, file.Content,
+                    ContentType.TryParse(file.ContentType, out var contentType)
+                        ? contentType
+                        : new ContentType("application", "octet-stream"));
 
         message.Body = builder.ToMessageBody();
 

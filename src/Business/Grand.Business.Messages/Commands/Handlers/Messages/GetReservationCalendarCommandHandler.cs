@@ -63,16 +63,17 @@ public class GetReservationCalendarCommandHandler : IRequestHandler<GetReservati
             _translationService.GetResource("Order.Order#", request.Language.Id) + request.Order.OrderNumber);
     }
 
-    //the dates the order shows, in the store's time zone, the end date too: the customer is there on it either
-    //when the product books it or when it is the day of leaving
+    //the days the order item books, in the store's time zone: the end date only when the product books both dates
     private async Task<(DateTime, DateTime?, bool)> Days(OrderItem orderItem, Product product)
     {
         var timeZone = await _productReservationService.GetTimeZone(product);
         var start = orderItem.RentalStartDateUtc!.Value.ToStoreTime(timeZone).Date;
-        var end = orderItem.RentalEndDateUtc is { } rentalEnd && rentalEnd != default
-            ? rentalEnd.ToStoreTime(timeZone).Date
-            : start;
-        return (start, end.AddDays(1), true);
+        if (orderItem.RentalEndDateUtc is not { } rentalEnd || rentalEnd == default)
+            return (start, start.AddDays(1), true);
+
+        var end = rentalEnd.ToStoreTime(timeZone).Date;
+        var endExclusive = product.IncBothDate ? end.AddDays(1) : end;
+        return (start, endExclusive > start ? endExclusive : start.AddDays(1), true);
     }
 
     //the slot's instant, lasting the product's interval

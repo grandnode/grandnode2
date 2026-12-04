@@ -355,7 +355,10 @@ public class OrderMessageProviderService : IOrderMessageProviderService
 
         var toEmail = order.BillingAddress?.Email;
         var toName = $"{order.BillingAddress?.FirstName} {order.BillingAddress?.LastName}";
-        var attachedFiles = attachFiles != null ? await attachFiles(store, language) : null;
+        //a message with no recipient is not queued, so its files are not made
+        var attachedFiles = attachFiles != null && !string.IsNullOrEmpty(toEmail)
+            ? await attachFiles(store, language)
+            : null;
         return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
             languageId, liquidObject,
             toEmail, toName,
