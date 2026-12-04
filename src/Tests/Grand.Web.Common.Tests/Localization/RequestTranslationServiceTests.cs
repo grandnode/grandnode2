@@ -1,6 +1,7 @@
 using Grand.Data;
 using Grand.Domain.Localization;
 using Grand.Infrastructure;
+using Grand.Infrastructure.Caching;
 using Grand.Mediator;
 using Grand.Web.Common.Localization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -19,7 +20,7 @@ public class RequestTranslationServiceTests
     {
         _contextAccessorMock = new Mock<IContextAccessor>();
         _serviceMock = new Mock<RequestTranslationService>(Mock.Of<IRepository<TranslationResource>>(),
-            Mock.Of<IMediator>(), _contextAccessorMock.Object) { CallBase = true };
+            Mock.Of<IMediator>(), Mock.Of<ICacheBase>(), _contextAccessorMock.Object) { CallBase = true };
         _service = _serviceMock.Object;
     }
 

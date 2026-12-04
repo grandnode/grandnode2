@@ -62,6 +62,12 @@ public interface ITranslationService
         bool returnEmptyIfNotFound = false);
 
     /// <summary>
+    ///     Reads the translations of a language into the cache, so that GetResource needs no query
+    /// </summary>
+    /// <param name="languageId">Language identifier</param>
+    Task LoadLanguageResources(string languageId);
+
+    /// <summary>
     ///     Export language resources to xml
     /// </summary>
     /// <param name="language">Language</param>

@@ -1,6 +1,8 @@
 ﻿using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Data;
 using Grand.Domain.Localization;
+using Grand.Infrastructure.Caching;
+using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Extensions;
 using Grand.SharedKernel.Extensions;
 using Grand.Mediator;
@@ -21,22 +23,27 @@ public class TranslationService : ITranslationService
     /// </summary>
     /// <param name="trRepository">Translate resource repository</param>
     /// <param name="mediator">Mediator</param>
+    /// <param name="cacheBase">Cache manager</param>
     public TranslationService(
         IRepository<TranslationResource> trRepository,
-        IMediator mediator)
+        IMediator mediator,
+        ICacheBase cacheBase)
     {
         _translationRepository = trRepository;
         _mediator = mediator;
+        _cacheBase = cacheBase;
     }
 
     #endregion
 
     #region Fields
 
-    private static readonly ConcurrentDictionary<string, IDictionary<string, string>> _cachedResources = new();
-
     private readonly IRepository<TranslationResource> _translationRepository;
     private readonly IMediator _mediator;
+    private readonly ICacheBase _cacheBase;
+
+    //the translations of a language read without the cache, kept for the rest of this scope
+    private readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> _uncachedResources = new();
 
     #endregion
 
@@ -89,7 +96,8 @@ public class TranslationService : ITranslationService
         translateResource.Name = translateResource.Name?.ToLowerInvariant();
         await _translationRepository.InsertAsync(translateResource);
 
-        await RefreshCachedResources(translateResource.LanguageId);
+        //the cached translations are dropped by the cache event handler
+        DropUncachedResources(translateResource.LanguageId);
 
         //event notification
         await _mediator.EntityInserted(translateResource);
@@ -106,8 +114,8 @@ public class TranslationService : ITranslationService
         translateResource.Name = translateResource.Name?.ToLowerInvariant();
         await _translationRepository.UpdateAsync(translateResource);
 
-        //cache
-        await RefreshCachedResources(translateResource.LanguageId);
+        //the cached translations are dropped by the cache event handler
+        DropUncachedResources(translateResource.LanguageId);
 
         //event notification
         await _mediator.EntityUpdated(translateResource);
@@ -124,8 +132,8 @@ public class TranslationService : ITranslationService
 
         await _translationRepository.DeleteAsync(translateResource);
 
-        //cache
-        await RefreshCachedResources(translateResource.LanguageId);
+        //the cached translations are dropped by the cache event handler
+        DropUncachedResources(translateResource.LanguageId);
 
         //event notification
         await _mediator.EntityDeleted(translateResource);
@@ -150,7 +158,7 @@ public class TranslationService : ITranslationService
         name ??= string.Empty;
         name = name.Trim().ToLowerInvariant();
 
-        var result = GetOrAddToStaticCache(languageId, name);
+        GetLanguageResources(languageId).TryGetValue(name, out var result);
 
         if (!string.IsNullOrEmpty(result))
             return result;
@@ -158,6 +166,19 @@ public class TranslationService : ITranslationService
         if (!string.IsNullOrEmpty(defaultValue)) result = defaultValue;
         else if (!returnEmptyIfNotFound) result = name;
         return result ?? string.Empty;
+    }
+
+    /// <summary>
+    ///     Reads the translations of a language into the cache, so that GetResource needs no query
+    /// </summary>
+    /// <param name="languageId">Language identifier</param>
+    public virtual Task LoadLanguageResources(string languageId)
+    {
+        return _cacheBase.GetAsync(LanguageResourcesKey(languageId), async () =>
+        {
+            var query = _translationRepository.Table.Where(x => x.LanguageId == languageId);
+            return CreateLanguageResourcesDictionary(await _translationRepository.ToListAsync(query));
+        });
     }
 
     /// <summary>
@@ -242,7 +263,7 @@ public class TranslationService : ITranslationService
                 });
             }
         }
-        await RefreshCachedResources(language.Id);
+        await ClearCachedResources(language.Id);
     }
 
     /// <summary>
@@ -273,38 +294,51 @@ public class TranslationService : ITranslationService
                 CreatedBy = "System"
             });
         }
-        await RefreshCachedResources(language.Id);
+        await ClearCachedResources(language.Id);
     }
 
-    private string? GetOrAddToStaticCache(string languageId, string name)
+    private static string LanguageResourcesKey(string languageId)
     {
-        if (_cachedResources.TryGetValue(languageId, out var languageResources))
-        {
-            languageResources.TryGetValue(name, out var cachedResult);
-            return cachedResult;
-        }
-
-        var value = CreateLanguageResourcesDictionary(languageId);
-        _cachedResources.TryAdd(languageId, value);
-        value.TryGetValue(name, out var result);
-        return result;
+        return string.Format(CacheKey.TRANSLATERESOURCES_ALL_KEY, languageId);
     }
 
-    private Task RefreshCachedResources(string? languageId)
+    /// <summary>
+    ///     Gets the translations of a language. Called for every translated text, which cannot wait for a query:
+    ///     LoadLanguageResources reads the working language ahead when the work context is set. Without it - another
+    ///     language, a scope with no work context, or the cache cleared meanwhile - the language is read here once
+    ///     and kept for the rest of this scope
+    /// </summary>
+    private IReadOnlyDictionary<string, string> GetLanguageResources(string languageId)
     {
-        //a resource without a language belongs to no cached dictionary
-        if (languageId == null)
-            return Task.CompletedTask;
+        if (_cacheBase.TryGet<IReadOnlyDictionary<string, string>>(LanguageResourcesKey(languageId), out var resources))
+            return resources;
 
-        if (_cachedResources.ContainsKey(languageId)) _cachedResources.TryRemove(languageId, out _);
-        _cachedResources.TryAdd(languageId, CreateLanguageResourcesDictionary(languageId));
-
-        return Task.CompletedTask;
+        return _uncachedResources.GetOrAdd(languageId, id => CreateLanguageResourcesDictionary(GetAllResources(id)));
     }
 
-    private Dictionary<string, string> CreateLanguageResourcesDictionary(string languageId)
+    /// <summary>
+    ///     Drops the cached translations of a language in every instance, after a bulk write that publishes no entity events
+    /// </summary>
+    private async Task ClearCachedResources(string languageId)
     {
-        return GetAllResources(languageId)
+        DropUncachedResources(languageId);
+        await _cacheBase.RemoveAsync(LanguageResourcesKey(languageId));
+    }
+
+    /// <summary>
+    ///     Drops the translations of a language this scope read without the cache, once one of them is written
+    /// </summary>
+    private void DropUncachedResources(string? languageId)
+    {
+        //a resource without a language belongs to no dictionary
+        if (languageId != null)
+            _uncachedResources.TryRemove(languageId, out _);
+    }
+
+    private static IReadOnlyDictionary<string, string> CreateLanguageResourcesDictionary(
+        IEnumerable<TranslationResource> resources)
+    {
+        return resources
             .GroupBy(r => r.Name ?? string.Empty)
             .ToDictionary(
                 g => g.Key,

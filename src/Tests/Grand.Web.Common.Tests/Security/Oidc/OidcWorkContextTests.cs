@@ -218,7 +218,7 @@ public class OidcWorkContextTests
         IVendorService vendorService, TaxSettings taxSettings, AppConfig config,
         IServiceProvider serviceProvider)
         : WorkContextSetter(httpContextAccessor, authenticationService, currencyService, customerService,
-            languageService, storeService, aclService, vendorService, taxSettings, config, serviceProvider,
+            languageService, Mock.Of<ITranslationService>(), storeService, aclService, vendorService, taxSettings, config, serviceProvider,
             NullLogger<WorkContextSetter>.Instance)
     {
         public Customer? OriginalCustomerForTest =>

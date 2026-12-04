@@ -239,6 +239,42 @@ public class CommonCacheEventHandlersTests
     }
 
     [TestMethod]
+    public async Task TranslationResource_InsertedTranslationResource_ClearsItsLanguage()
+    {
+        var cache = new Mock<ICacheBase>();
+
+        var notification = new EntityInserted<TranslationResource>(new TranslationResource { LanguageId = "1" });
+        await new TranslationResourceCacheEventHandler(cache.Object).Handle(notification, CancellationToken.None);
+
+        cache.Verify(c => c.RemoveAsync(string.Format(CacheKey.TRANSLATERESOURCES_ALL_KEY, "1"), true), Times.Once);
+        cache.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task TranslationResource_UpdatedTranslationResource_ClearsItsLanguage()
+    {
+        var cache = new Mock<ICacheBase>();
+
+        var notification = new EntityUpdated<TranslationResource>(new TranslationResource { LanguageId = "1" });
+        await new TranslationResourceCacheEventHandler(cache.Object).Handle(notification, CancellationToken.None);
+
+        cache.Verify(c => c.RemoveAsync(string.Format(CacheKey.TRANSLATERESOURCES_ALL_KEY, "1"), true), Times.Once);
+        cache.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task TranslationResource_DeletedTranslationResource_ClearsItsLanguage()
+    {
+        var cache = new Mock<ICacheBase>();
+
+        var notification = new EntityDeleted<TranslationResource>(new TranslationResource { LanguageId = "1" });
+        await new TranslationResourceCacheEventHandler(cache.Object).Handle(notification, CancellationToken.None);
+
+        cache.Verify(c => c.RemoveAsync(string.Format(CacheKey.TRANSLATERESOURCES_ALL_KEY, "1"), true), Times.Once);
+        cache.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
     public async Task Permission_InsertedPermission_ClearsItsCache()
     {
         var cache = new Mock<ICacheBase>();

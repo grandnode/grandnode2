@@ -22,7 +22,7 @@ public interface ICacheBase
 
 `GetAsync` is read-through: the `acquire` delegate runs only on a miss. Never call the repository and then `SetAsync` separately.
 
-There is no synchronous read-through: a caller that cannot await uses `TryGet` and, on a miss, reads without caching. The one such caller is the container resolving injected `ISettings`; `ISettingService.LoadStoreSettings` fills their cache entry ahead, when the store context is set, and the background task loop does it for the global settings before it resolves a task. On a miss the settings are read once for the scope, not cached.
+There is no synchronous read-through: a caller that cannot await uses `TryGet` and, on a miss, reads without caching. There are two such callers. The container resolving injected `ISettings`: `ISettingService.LoadStoreSettings` fills their cache entry ahead, when the store context is set, and the background task loop does it for the global settings before it resolves a task. And `ITranslationService.GetResource`: `LoadLanguageResources` fills the entry of the working language ahead, when the work context is set. On a miss the settings, or the translations of the language, are read once for the scope, not cached.
 
 `publisher: true` (the default) broadcasts the invalidation to other instances through the Redis message bus. Pass `false` **only** when handling an invalidation message that already arrived from another instance — otherwise you create an invalidation loop.
 
@@ -101,7 +101,7 @@ Records embedded in a product (tier prices, pictures, category mappings, attribu
 
 Handlers run one after another and stop at the first exception (`Grand.Mediator`), in registration order. A handler that fails before the cache handler leaves the cache stale, and a handler of the same event that reads the cached family may still see the old entry. Keep handlers that react to an entity write free of reads of that entity's cached family.
 
-What still clears the cache directly, on purpose: the `ICacheBase` implementations and the Redis bus, migrations (they write through repositories without events), `ISettingService.ClearCache` (a public API), the read-path eviction of an unknown slug in `SlugService.GetBySlugCached`, and `OidcSessionService` (a session store with conditional updates and no entity to publish).
+What still clears the cache directly, on purpose: the `ICacheBase` implementations and the Redis bus, migrations (they write through repositories without events), `ISettingService.ClearCache` (a public API), the read-path eviction of an unknown slug in `SlugService.GetBySlugCached`, the translation imports of `TranslationService` (a bulk write with no event per resource), and `OidcSessionService` (a session store with conditional updates and no entity to publish).
 
 ## Cross-family invalidation
 

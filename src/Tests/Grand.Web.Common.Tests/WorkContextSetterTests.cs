@@ -4,6 +4,8 @@ using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Customers;
+using Grand.Domain.Directory;
+using Grand.Domain.Localization;
 using Grand.Domain.Stores;
 using Grand.Domain.Tax;
 using Grand.Infrastructure.Configuration;
@@ -97,6 +99,30 @@ public class WorkContextSetterTests
         _storeServiceMock.Verify(s => s.GetStoreById(It.IsAny<string>()), Times.Never);
     }
 
+    [TestMethod]
+    public async Task InitializeWorkContext_ReadsTheTranslationsOfTheWorkingLanguageAhead()
+    {
+        //a background task: no request, the system customer
+        var customerService = new Mock<ICustomerService>();
+        customerService.Setup(c => c.GetCustomerBySystemName(SystemCustomerNames.BackgroundTask))
+            .ReturnsAsync(new Customer { Id = "task", IsSystemAccount = true });
+        var languageService = new Mock<ILanguageService>();
+        languageService.Setup(l => l.GetAllLanguages(It.IsAny<bool>(), It.IsAny<string>()))
+            .ReturnsAsync([new Language { Id = "pl" }]);
+        var currencyService = new Mock<ICurrencyService>();
+        currencyService.Setup(c => c.GetAllCurrencies(It.IsAny<bool>(), "store-a")).ReturnsAsync([new Currency()]);
+        var translationService = new Mock<ITranslationService>();
+        var setter = new WorkContextSetter(Mock.Of<IHttpContextAccessor>(), Mock.Of<IGrandAuthenticationService>(),
+            currencyService.Object, customerService.Object, languageService.Object, translationService.Object,
+            _storeServiceMock.Object, Mock.Of<IAclService>(), Mock.Of<IVendorService>(), new TaxSettings(),
+            new AppConfig(), new ServiceCollection().BuildServiceProvider(), NullLogger<WorkContextSetter>.Instance);
+
+        var workContext = await setter.InitializeWorkContext("store-a");
+
+        Assert.AreEqual("pl", workContext.WorkingLanguage.Id);
+        translationService.Verify(t => t.LoadLanguageResources("pl"), Times.Once);
+    }
+
     private class TestableWorkContextSetter(
         IHttpContextAccessor httpContextAccessor,
         IGrandAuthenticationService authenticationService,
@@ -111,7 +137,7 @@ public class WorkContextSetterTests
         IServiceProvider serviceProvider,
         ILogger<WorkContextSetter> logger)
         : WorkContextSetter(httpContextAccessor, authenticationService, currencyService, customerService,
-            languageService, storeService, aclService, vendorService, taxSettings, config,
+            languageService, Mock.Of<ITranslationService>(), storeService, aclService, vendorService, taxSettings, config,
             serviceProvider, logger)
     {
         public Task<Store?> GetStoreManagerForTest(Customer customer) => GetStoreManager(customer);

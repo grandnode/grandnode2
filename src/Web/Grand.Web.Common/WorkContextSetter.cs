@@ -33,6 +33,7 @@ public class WorkContextSetter : IWorkContextSetter
     private readonly ICurrencyService _currencyService;
     private readonly ICustomerService _customerService;
     private readonly ILanguageService _languageService;
+    private readonly ITranslationService _translationService;
     private readonly IStoreService _storeService;
     private readonly IAclService _aclService;
     private readonly IVendorService _vendorService;
@@ -53,6 +54,7 @@ public class WorkContextSetter : IWorkContextSetter
         ICurrencyService currencyService,
         ICustomerService customerService,
         ILanguageService languageService,
+        ITranslationService translationService,
         IStoreService storeService,
         IAclService aclService,
         IVendorService vendorService,
@@ -66,6 +68,7 @@ public class WorkContextSetter : IWorkContextSetter
         _currencyService = currencyService;
         _customerService = customerService;
         _languageService = languageService;
+        _translationService = translationService;
         _storeService = storeService;
         _aclService = aclService;
         _vendorService = vendorService;
@@ -145,6 +148,11 @@ public class WorkContextSetter : IWorkContextSetter
         var vendor = await CurrentVendor(customer);
         var storeManager = await GetStoreManager(customer);
         var language = await WorkingLanguage(customer, currentStore);
+
+        //the translations of the working language are read by GetResource, which cannot wait for a query,
+        //so they are read here
+        await _translationService.LoadLanguageResources(language.Id);
+
         return new CurrentWorkContext {
             CurrentCustomer = customer,
             CurrentVendor = vendor,
