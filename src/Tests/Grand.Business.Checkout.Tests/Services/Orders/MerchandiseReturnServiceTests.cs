@@ -8,6 +8,7 @@ using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Events;
 using Grand.Infrastructure.Tests.Caching;
 using Grand.Mediator;
+using Grand.SharedKernel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -124,6 +125,68 @@ public class MerchandiseReturnServiceTests
 
         //Assert
         Assert.IsNotEmpty(_repository.Table);
+    }
+
+    [TestMethod]
+    public async Task InsertMerchandiseReturn_AssignsConsecutiveReturnNumbers()
+    {
+        //Arrange
+        var first = new MerchandiseReturn();
+        var second = new MerchandiseReturn();
+
+        //Act
+        await _merchandiseReturnService.InsertMerchandiseReturn(first);
+        await _merchandiseReturnService.InsertMerchandiseReturn(second);
+
+        //Assert
+        Assert.AreEqual(1, first.ReturnNumber);
+        Assert.AreEqual(2, second.ReturnNumber);
+    }
+
+    [TestMethod]
+    public async Task InsertMerchandiseReturn_ReturnNumberTakenByAnotherInsert_ReadsItAgainAndRetries()
+    {
+        //Arrange
+        var repositoryMock = new Mock<IRepository<MerchandiseReturn>>();
+        repositoryMock.Setup(c => c.Table).Returns(new List<MerchandiseReturn>().AsQueryable());
+        repositoryMock.SetupSequence(c => c.FirstOrDefaultAsync(It.IsAny<IQueryable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(41)
+            .ReturnsAsync(42);
+        var merchandiseReturn = new MerchandiseReturn();
+        repositoryMock.SetupSequence(c => c.InsertAsync(It.IsAny<MerchandiseReturn>()))
+            .Throws(new DuplicateKeyGrandException())
+            .ReturnsAsync(merchandiseReturn);
+        var service = new MerchandiseReturnService(repositoryMock.Object, _merchandiseReturnActionRepository,
+            _merchandiseReturnReasonRepository, _merchandiseReturnNoteRepository, _cacheBase, _mediatorMock.Object);
+
+        //Act
+        await service.InsertMerchandiseReturn(merchandiseReturn);
+
+        //Assert
+        Assert.AreEqual(43, merchandiseReturn.ReturnNumber);
+        repositoryMock.Verify(c => c.InsertAsync(It.IsAny<MerchandiseReturn>()), Times.Exactly(2));
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityInserted<MerchandiseReturn>>(), default), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task InsertMerchandiseReturn_ReturnNumberTakenOnEveryAttempt_ThrowsAndDoesNotNotify()
+    {
+        //Arrange
+        var repositoryMock = new Mock<IRepository<MerchandiseReturn>>();
+        repositoryMock.Setup(c => c.Table).Returns(new List<MerchandiseReturn>().AsQueryable());
+        repositoryMock.Setup(c => c.FirstOrDefaultAsync(It.IsAny<IQueryable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(41);
+        repositoryMock.Setup(c => c.InsertAsync(It.IsAny<MerchandiseReturn>()))
+            .Throws(new DuplicateKeyGrandException());
+        var service = new MerchandiseReturnService(repositoryMock.Object, _merchandiseReturnActionRepository,
+            _merchandiseReturnReasonRepository, _merchandiseReturnNoteRepository, _cacheBase, _mediatorMock.Object);
+
+        //Act and assert
+        await Assert.ThrowsExactlyAsync<DuplicateKeyGrandException>(async () =>
+            await service.InsertMerchandiseReturn(new MerchandiseReturn()));
+
+        repositoryMock.Verify(c => c.InsertAsync(It.IsAny<MerchandiseReturn>()), Times.Exactly(5));
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityInserted<MerchandiseReturn>>(), default), Times.Never);
     }
 
     [TestMethod]
