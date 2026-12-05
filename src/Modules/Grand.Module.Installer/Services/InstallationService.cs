@@ -1062,8 +1062,12 @@ public partial class InstallationService : IInstallationService
         //document
         await dbContext.CreateIndex(_documentTypeRepository,
             OrderBuilder<DocumentType>.Create().Ascending(x => x.DisplayOrder), "DisplayOrder");
-        await dbContext.CreateIndex(_documentTypeRepository,
-            OrderBuilder<DocumentType>.Create().Ascending(x => x.DisplayOrder), "DisplayOrder");
+        await dbContext.CreateIndex(_documentRepository,
+            OrderBuilder<Document>.Create().Ascending(x => x.CustomerId).Ascending(x => x.DisplayOrder),
+            "CustomerId_DisplayOrder");
+        await dbContext.CreateIndex(_documentRepository,
+            OrderBuilder<Document>.Create().Ascending(x => x.ReferenceId).Ascending(x => x.ObjectId),
+            "ReferenceId_ObjectId");
 
         //sales
         await dbContext.CreateIndex(_salesRepository,
