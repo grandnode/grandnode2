@@ -24,6 +24,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
     private readonly CustomerSettings _customerSettings;
     private readonly LanguageSettings _languageSettings;
     private readonly ICustomerMessageProviderService _customerMessageProviderService;
+    private readonly INewsletterMessageProviderService _newsletterMessageProviderService;
     private readonly INewsLetterSubscriptionService _newsLetterSubscriptionService;
 
     private readonly TaxSettings _taxSettings;
@@ -32,6 +33,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
         IVatService checkVatService,
         ICustomerMessageProviderService customerMessageProviderService,
         INewsLetterSubscriptionService newsLetterSubscriptionService,
+        INewsletterMessageProviderService newsletterMessageProviderService,
         IAddressAttributeService addressAttributeService,
         ICountryService countryService,
         ICustomerService customerService,
@@ -43,6 +45,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
         _checkVatService = checkVatService;
         _customerMessageProviderService = customerMessageProviderService;
         _newsLetterSubscriptionService = newsLetterSubscriptionService;
+        _newsletterMessageProviderService = newsletterMessageProviderService;
         _addressAttributeService = addressAttributeService;
         _countryService = countryService;
         _customerService = customerService;
@@ -118,14 +121,18 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
             var newsletter =
                 await _newsLetterSubscriptionService.GetNewsLetterSubscriptionByEmailAndStoreId(request.Model.Email,
                     request.Store.Id);
+            //the subscription becomes active only once it is confirmed from the e-mail, as in the newsletter block;
+            //an active one was confirmed already
             if (newsletter != null)
             {
                 newsletter.Categories.Clear();
                 categories?.ForEach(x => newsletter.Categories.Add(x));
                 if (request.Model.Newsletter)
                 {
-                    newsletter.Active = true;
                     await _newsLetterSubscriptionService.UpdateNewsLetterSubscription(newsletter);
+                    if (!newsletter.Active)
+                        await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(newsletter,
+                            request.Language.Id, request.Host);
                 }
             }
             else
@@ -136,11 +143,13 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
                         NewsLetterSubscriptionGuid = Guid.NewGuid(),
                         Email = request.Model.Email,
                         CustomerId = request.Customer.Id,
-                        Active = true,
+                        Active = false,
                         StoreId = request.Store.Id
                     };
                     categories?.ForEach(x => newsLetterSubscription.Categories.Add(x));
                     await _newsLetterSubscriptionService.InsertNewsLetterSubscription(newsLetterSubscription);
+                    await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(
+                        newsLetterSubscription, request.Language.Id, request.Host);
                 }
             }
         }

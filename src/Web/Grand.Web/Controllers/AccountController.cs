@@ -622,6 +622,7 @@ public class AccountController : BasePublicController
 
             await _mediator.Send(new CustomerRegisteredCommand {
                 Host = _contextAccessor.StoreContext.CurrentHost,
+                Language = _contextAccessor.WorkContext.WorkingLanguage,
                 Customer = _contextAccessor.WorkContext.CurrentCustomer,
                 CustomerAttributes = customerAttributes,
                 Model = model,
@@ -852,7 +853,9 @@ public class AccountController : BasePublicController
                 }),
                 Model = model,
                 OriginalCustomerIfImpersonated = _contextAccessor.WorkContext.OriginalCustomerIfImpersonated,
-                Store = _contextAccessor.StoreContext.CurrentStore
+                Store = _contextAccessor.StoreContext.CurrentStore,
+                Host = _contextAccessor.StoreContext.CurrentHost,
+                Language = _contextAccessor.WorkContext.WorkingLanguage
             });
             return RedirectToRoute("CustomerInfo");
         }
