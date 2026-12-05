@@ -266,6 +266,24 @@ public class QueuedEmailService : IQueuedEmailService
     }
 
     /// <summary>
+    ///     Deletes the emails, and their invoices, sent before the date or created before it and given up after all
+    ///     tries; an email still waiting to be sent is kept
+    /// </summary>
+    /// <param name="olderThanUtc">Date (UTC) before which an email was sent or given up</param>
+    /// <param name="maxSendTries">Tries after which the sending of an email is given up</param>
+    public virtual async Task DeleteSentOrFailedOlderThan(DateTime olderThanUtc, int maxSendTries)
+    {
+        //an email is sent after it is created, so the created date narrows both by its index
+        var query = _queuedEmailRepository.Table.Where(x => x.CreatedOnUtc < olderThanUtc &&
+            ((x.SentOnUtc != null && x.SentOnUtc < olderThanUtc) || (x.SentOnUtc == null && x.SentTries >= maxSendTries)));
+        await DeleteInvoiceEmails(query);
+
+        await _queuedEmailRepository.DeleteManyAsync(x => x.CreatedOnUtc < olderThanUtc &&
+            ((x.SentOnUtc != null && x.SentOnUtc < olderThanUtc) || (x.SentOnUtc == null && x.SentTries >= maxSendTries)) &&
+            x.InvoiceDownloadId == null);
+    }
+
+    /// <summary>
     ///     Deletes the emails with an invoice, invoices first: once an email is gone, nothing leads to its invoice.
     ///     Only the emails read here are deleted, so one queued in the meantime keeps its invoice
     /// </summary>
