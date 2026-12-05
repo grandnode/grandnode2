@@ -30,7 +30,7 @@ public class DocumentService : IDocumentService
     }
 
     public virtual async Task<IPagedList<Document>> GetAll(string? name = "", string? number = "", string? email = "",
-        string username = "",
+        string? customerId = "", string username = "",
         Reference reference = Reference.None, string? objectId = "", string seId = "", int status = -1,
         int pageIndex = 0, int pageSize = int.MaxValue)
     {
@@ -45,6 +45,9 @@ public class DocumentService : IDocumentService
 
         if (!string.IsNullOrWhiteSpace(email))
             query = query.Where(m => m.CustomerEmail == email.ToLower());
+
+        if (!string.IsNullOrWhiteSpace(customerId))
+            query = query.Where(m => m.CustomerId == customerId);
 
         if (!string.IsNullOrWhiteSpace(username))
             query = query.Where(m => m.Username == username);

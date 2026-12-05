@@ -67,7 +67,8 @@ public class DocumentViewModelService : IDocumentViewModelService
         DocumentListModel model, int pageIndex, int pageSize)
     {
         var documents = await _documentService.GetAll(model.SearchName, model.SearchNumber,
-            model.SearchEmail, reference: (Reference)model.Reference, objectId: model.ObjectId, status: model.StatusId,
+            model.SearchEmail, model.CustomerId, reference: (Reference)model.Reference, objectId: model.ObjectId,
+            status: model.StatusId,
             pageIndex: pageIndex - 1, pageSize: pageSize);
 
         var documentListModel = new List<DocumentModel>();
