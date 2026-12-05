@@ -83,6 +83,31 @@ public class ProductAddPopupViewModelServiceTests
     }
 
     [TestMethod]
+    public async Task PrepareBundleComponentModel_SearchesSimpleProductsOfTheScopeVendor()
+    {
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns("vendor1");
+        _productServiceMock.Setup(p => p.SearchProducts(
+                It.IsAny<CatalogAccess>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IList<string>>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<ProductType?>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool?>(), It.IsAny<bool?>(),
+                It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
+                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<IList<string>>(), It.IsAny<IList<string>>(),
+                It.IsAny<ProductSortingEnum>(), It.IsAny<bool?>()))
+            .ReturnsAsync((new PagedList<Product>(), new List<string>()));
+
+        var model = new ProductModel.AddBundleProductModel { SearchVendorId = "vendor2", SearchProductTypeId = 10 };
+        await _productAddPopupViewModelService.PrepareBundleComponentModel(model, 1, 10);
+
+        _productServiceMock.Verify(p => p.SearchProducts(
+            It.IsAny<CatalogAccess>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IList<string>>(),
+            It.IsAny<string>(), It.IsAny<string>(), "vendor1", It.IsAny<string>(),
+            ProductType.SimpleProduct, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool?>(), It.IsAny<bool?>(),
+            It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
+            It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<IList<string>>(), It.IsAny<IList<string>>(),
+            It.IsAny<ProductSortingEnum>(), It.IsAny<bool?>()), Times.Once);
+    }
+
+    [TestMethod]
     public async Task PrepareRelatedProductModel_VendorScope_HidesVendorDropdown()
     {
         _scopeMock.Setup(s => s.DefaultVendorId).Returns("vendor1");

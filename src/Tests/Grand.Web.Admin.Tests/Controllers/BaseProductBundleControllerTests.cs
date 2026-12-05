@@ -177,7 +177,7 @@ public class BaseProductBundleControllerTests : ProductControllerTestsBase<BaseP
     {
         _scopeMock.Setup(s => s.DefaultStoreId).Returns("store-1");
         _productAddPopupViewModelServiceMock
-            .Setup(s => s.PrepareProductModel(It.IsAny<ProductModel.AddBundleProductModel>(), 1, 10))
+            .Setup(s => s.PrepareBundleComponentModel(It.IsAny<ProductModel.AddBundleProductModel>(), 1, 10))
             .ReturnsAsync((new List<ProductModel>(), 0));
 
         var model = new ProductModel.AddBundleProductModel();
@@ -193,7 +193,7 @@ public class BaseProductBundleControllerTests : ProductControllerTestsBase<BaseP
     {
         _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         _productAddPopupViewModelServiceMock
-            .Setup(s => s.PrepareProductModel(It.IsAny<ProductModel.AddBundleProductModel>(), 1, 10))
+            .Setup(s => s.PrepareBundleComponentModel(It.IsAny<ProductModel.AddBundleProductModel>(), 1, 10))
             .ReturnsAsync((new List<ProductModel>(), 0));
 
         var model = new ProductModel.AddBundleProductModel { SearchStoreId = "explicit" };
