@@ -3,6 +3,7 @@ using Aspire.ServiceDefaults.Telemetry;
 using Azure.Monitor.OpenTelemetry.Exporter;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
@@ -26,7 +27,10 @@ public static class Extensions
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
             // Turn on resilience by default
-            http.AddStandardResilienceHandler();
+            //a POST or PATCH is not retried: when the response is lost the server may have done the work already - a
+            //rotated OIDC refresh token is spent, a push notification is sent - so a retry fails or repeats it;
+            //PUT and DELETE are idempotent and keep their retries
+            http.AddStandardResilienceHandler(options => options.Retry.DisableFor(HttpMethod.Post, HttpMethod.Patch));
 
             // Turn on service discovery by default
             http.AddServiceDiscovery();

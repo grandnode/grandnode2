@@ -12,6 +12,8 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using System.Net;
 
 namespace Grand.Web.Common.Tests.Security.Oidc;
@@ -121,6 +123,20 @@ public class OidcTokenRefresherTests
     public async Task Timeout_Unavailable()
     {
         _handler = new StubHandler(_ => throw new TaskCanceledException("timeout"));
+        Assert.AreEqual(OidcRefreshOutcome.Unavailable, (await Refresher().Refresh("rt-1")).Outcome);
+    }
+
+    [TestMethod]
+    public async Task ResilienceAttemptTimeout_Unavailable()
+    {
+        _handler = new StubHandler(_ => throw new TimeoutRejectedException());
+        Assert.AreEqual(OidcRefreshOutcome.Unavailable, (await Refresher().Refresh("rt-1")).Outcome);
+    }
+
+    [TestMethod]
+    public async Task OpenCircuit_Unavailable()
+    {
+        _handler = new StubHandler(_ => throw new BrokenCircuitException());
         Assert.AreEqual(OidcRefreshOutcome.Unavailable, (await Refresher().Refresh("rt-1")).Outcome);
     }
 
