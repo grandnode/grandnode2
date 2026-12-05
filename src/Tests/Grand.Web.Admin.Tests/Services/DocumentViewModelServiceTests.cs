@@ -63,6 +63,15 @@ public class DocumentViewModelServiceTests
     }
 
     [TestMethod]
+    public async Task InsertDocument_EmailWithSurroundingSpaces_StoredTrimmedAndCustomerResolved()
+    {
+        var document = await _service.InsertDocument(new DocumentModel { CustomerEmail = " Jan@Example.com " });
+
+        Assert.AreEqual("jan@example.com", document.CustomerEmail);
+        Assert.AreEqual("c1", document.CustomerId);
+    }
+
+    [TestMethod]
     public async Task InsertDocument_NoEmail_NoCustomer()
     {
         var document = await _service.InsertDocument(new DocumentModel { CustomerId = "c9" });

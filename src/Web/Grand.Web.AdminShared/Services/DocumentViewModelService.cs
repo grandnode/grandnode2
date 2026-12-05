@@ -250,9 +250,9 @@ public class DocumentViewModelService : IDocumentViewModelService
     //customer e-mails are stored lowercase, and document lookups by e-mail compare against the lowercase value
     private async Task SetCustomer(DocumentModel model)
     {
-        if (!string.IsNullOrEmpty(model.CustomerEmail))
+        if (!string.IsNullOrWhiteSpace(model.CustomerEmail))
         {
-            model.CustomerEmail = model.CustomerEmail.ToLowerInvariant();
+            model.CustomerEmail = model.CustomerEmail.Trim().ToLowerInvariant();
             model.CustomerId = (await _customerService.GetCustomerByEmail(model.CustomerEmail))?.Id;
         }
         else
