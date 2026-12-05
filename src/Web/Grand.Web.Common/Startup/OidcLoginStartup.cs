@@ -20,9 +20,7 @@ public class OidcLoginStartup : IStartupApplication
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
         //no redirects: a 307/308 from the token endpoint would re-post the refresh token and client secret elsewhere
-        //9 s, under the 10 s attempt timeout of the standard resilience handler: a hung token endpoint then ends in
-        //this client's TaskCanceledException, not in Polly's TimeoutRejectedException the refresher does not catch
-        services.AddHttpClient(OidcLoginDefaults.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(9))
+        services.AddHttpClient(OidcLoginDefaults.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         //the sign-in controller and the back-channel logout endpoint are always mapped
         services.AddSingleton<OidcLogoutTokenValidator>();
