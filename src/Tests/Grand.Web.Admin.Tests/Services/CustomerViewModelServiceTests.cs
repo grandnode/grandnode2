@@ -1,6 +1,7 @@
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Catalog.Tax;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Common.Addresses;
 using Grand.Business.Core.Interfaces.Common.Directory;
@@ -9,6 +10,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Marketing.Contacts;
 using Grand.Business.Core.Interfaces.Marketing.Customers;
 using Grand.Business.Core.Interfaces.Marketing.Newsletters;
+using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain;
 using Grand.Domain.Catalog;
@@ -25,7 +27,6 @@ using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Customers;
 using Grand.Web.AdminShared.Services;
 using Grand.Web.Common.Localization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Moq;
 using Assert = Microsoft.VisualStudio.TestTools.UnitTesting.Assert;
@@ -88,17 +89,9 @@ public class CustomerViewModelServiceTests
         customerAttributeServiceMock.Setup(c => c.GetAllCustomerAttributes())
             .ReturnsAsync(new List<CustomerAttribute>());
 
-        //http context with a service provider that resolves the external authentication service
         var externalAuthServiceMock = new Mock<IExternalAuthenticationService>();
         externalAuthServiceMock.Setup(e => e.GetExternalIdentifiers(It.IsAny<Customer>()))
             .ReturnsAsync(new List<ExternalAuthentication>());
-        var serviceProviderMock = new Mock<IServiceProvider>();
-        serviceProviderMock.Setup(s => s.GetService(typeof(IExternalAuthenticationService)))
-            .Returns(externalAuthServiceMock.Object);
-        var httpContextMock = new Mock<HttpContext>();
-        httpContextMock.Setup(c => c.RequestServices).Returns(serviceProviderMock.Object);
-        var httpContextAccessorMock = new Mock<IHttpContextAccessor>();
-        httpContextAccessorMock.Setup(a => a.HttpContext).Returns(httpContextMock.Object);
 
         _customerServiceMock.Setup(c => c.InsertCustomer(It.IsAny<Customer>())).Returns(Task.CompletedTask);
         _customerServiceMock.Setup(c => c.UpdateCustomerInAdminPanel(It.IsAny<Customer>())).Returns(Task.CompletedTask);
@@ -149,7 +142,6 @@ public class CustomerViewModelServiceTests
             _affiliateServiceMock.Object,
             _customerTagServiceMock.Object,
             salesEmployeeServiceMock.Object,
-            httpContextAccessorMock.Object,
             new CustomerSettings(),
             new TaxSettings(),
             new LoyaltyPointsSettings(),
@@ -159,7 +151,12 @@ public class CustomerViewModelServiceTests
             _scopeMock.Object,
             _priceFormatterMock.Object,
             _currencyServiceMock.Object,
-            _companyCreditServiceMock.Object);
+            _companyCreditServiceMock.Object,
+            new Mock<IVatService>().Object,
+            new Mock<IEmailAccountService>().Object,
+            new EmailAccountSettings(),
+            new Mock<IQueuedEmailService>().Object,
+            externalAuthServiceMock.Object);
     }
 
     [TestMethod]

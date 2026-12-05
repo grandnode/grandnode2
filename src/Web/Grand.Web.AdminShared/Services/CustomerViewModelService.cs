@@ -24,9 +24,7 @@ using Grand.Web.AdminShared.Models.Customers;
 using Grand.Web.Common.Localization;
 using Grand.Web.Common.Models;
 using Grand.Web.Common.Security.Oidc;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.Extensions.DependencyInjection;
 using System.Text;
 
 namespace Grand.Web.AdminShared.Services;
@@ -43,7 +41,6 @@ public class CustomerViewModelService : ICustomerViewModelService
     private readonly ICustomerTagService _customerTagService;
     private readonly IDateTimeService _dateTimeService;
     private readonly IGroupService _groupService;
-    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly LoyaltyPointsSettings _loyaltyPointsSettings;
     private readonly INewsLetterSubscriptionService _newsLetterSubscriptionService;
     private readonly ISalesEmployeeService _salesEmployeeService;
@@ -58,6 +55,11 @@ public class CustomerViewModelService : ICustomerViewModelService
     private readonly IPriceFormatter _priceFormatter;
     private readonly ICurrencyService _currencyService;
     private readonly ICompanyCreditService _companyCreditService;
+    private readonly IVatService _vatService;
+    private readonly IEmailAccountService _emailAccountService;
+    private readonly EmailAccountSettings _emailAccountSettings;
+    private readonly IQueuedEmailService _queuedEmailService;
+    private readonly IExternalAuthenticationService _externalAuthenticationService;
 
     public CustomerViewModelService(
         ICustomerService customerService,
@@ -73,7 +75,6 @@ public class CustomerViewModelService : ICustomerViewModelService
         IAffiliateService affiliateService,
         ICustomerTagService customerTagService,
         ISalesEmployeeService salesEmployeeService,
-        IHttpContextAccessor httpContextAccessor,
         CustomerSettings customerSettings,
         TaxSettings taxSettings,
         LoyaltyPointsSettings loyaltyPointsSettings,
@@ -83,7 +84,12 @@ public class CustomerViewModelService : ICustomerViewModelService
         IAdminDataScope<Customer> scope,
         IPriceFormatter priceFormatter,
         ICurrencyService currencyService,
-        ICompanyCreditService companyCreditService)
+        ICompanyCreditService companyCreditService,
+        IVatService vatService,
+        IEmailAccountService emailAccountService,
+        EmailAccountSettings emailAccountSettings,
+        IQueuedEmailService queuedEmailService,
+        IExternalAuthenticationService externalAuthenticationService)
     {
         _companyCreditService = companyCreditService;
         _priceFormatter = priceFormatter;
@@ -108,7 +114,11 @@ public class CustomerViewModelService : ICustomerViewModelService
         _affiliateService = affiliateService;
         _customerTagService = customerTagService;
         _salesEmployeeService = salesEmployeeService;
-        _httpContextAccessor = httpContextAccessor;
+        _vatService = vatService;
+        _emailAccountService = emailAccountService;
+        _emailAccountSettings = emailAccountSettings;
+        _queuedEmailService = queuedEmailService;
+        _externalAuthenticationService = externalAuthenticationService;
     }
 
     public virtual async Task<CustomerListModel> PrepareCustomerListModel()
@@ -606,11 +616,9 @@ public class CustomerViewModelService : ICustomerViewModelService
             {
                 if (!model.VatNumber.Equals(prevVatNumber, StringComparison.OrdinalIgnoreCase))
                 {
-                    var checkVatService =
-                        _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<IVatService>();
                     await _customerService.UpdateUserField(customer,
                         SystemCustomerFieldNames.VatNumberStatusId,
-                        (int)(await checkVatService.GetVatNumberStatus(model.VatNumber)).status);
+                        (int)(await _vatService.GetVatNumberStatus(model.VatNumber)).status);
                 }
             }
             else
@@ -740,15 +748,8 @@ public class CustomerViewModelService : ICustomerViewModelService
 
     public async Task SendEmail(Customer customer, CustomerModel.SendEmailModel model)
     {
-        var emailAccountService =
-            _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<IEmailAccountService>();
-        var emailAccountSettings =
-            _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<EmailAccountSettings>();
-        var queuedEmailService =
-            _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<IQueuedEmailService>();
-
-        var emailAccount = await emailAccountService.GetEmailAccountById(emailAccountSettings.DefaultEmailAccountId) ??
-                           (await emailAccountService.GetAllEmailAccounts()).FirstOrDefault();
+        var emailAccount = await _emailAccountService.GetEmailAccountById(_emailAccountSettings.DefaultEmailAccountId) ??
+                           (await _emailAccountService.GetAllEmailAccounts()).FirstOrDefault();
         if (emailAccount == null)
             throw new GrandException("Email account can't be loaded");
 
@@ -765,7 +766,7 @@ public class CustomerViewModelService : ICustomerViewModelService
                 ? null
                 : _dateTimeService.ConvertToUtcTime(model.DontSendBeforeDate.Value)
         };
-        await queuedEmailService.InsertQueuedEmail(email);
+        await _queuedEmailService.InsertQueuedEmail(email);
     }
 
     #region Utilities
@@ -852,12 +853,10 @@ public class CustomerViewModelService : ICustomerViewModelService
         Customer customer)
     {
         ArgumentNullException.ThrowIfNull(customer);
-        var openAuthenticationService = _httpContextAccessor.HttpContext!.RequestServices
-            .GetRequiredService<IExternalAuthenticationService>();
         var result = new List<CustomerModel.AssociatedExternalAuthModel>();
-        foreach (var record in await openAuthenticationService.GetExternalIdentifiers(customer))
+        foreach (var record in await _externalAuthenticationService.GetExternalIdentifiers(customer))
         {
-            var method = openAuthenticationService.LoadAuthenticationProviderBySystemName(record.ProviderSystemName);
+            var method = _externalAuthenticationService.LoadAuthenticationProviderBySystemName(record.ProviderSystemName);
             //the resource server makes OpenID Connect links without the sign-in plugin: they are listed (and can be
             //removed) all the same
             var isOidcLink = record.ProviderSystemName == OidcResourceServerDefaults.ProviderSystemName;
