@@ -3093,4 +3093,13 @@
 	<Resource Name="Admin.Orders.Products.AddNew.Reservation.StartDate" Area="Admin">
 		<Value>Start date</Value>
 	</Resource>
+	<Resource Name="ShoppingCart.BundleProduct.Unavailable" Area="Front">
+		<Value>This bundle cannot be bought now: one of its products is not available.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.BundleProducts.Deleted" Area="Admin">
+		<Value>{0} (deleted)</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
+		<Value>{0} (deleted)</Value>
+	</Resource>
 </Language>

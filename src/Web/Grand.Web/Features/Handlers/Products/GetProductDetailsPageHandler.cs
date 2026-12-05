@@ -828,7 +828,9 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
         //'add to cart', 'add to wishlist' buttons
         model.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid() ||
-                                 !await _permissionService.Authorize(StandardPermission.EnableShoppingCart);
+                                 !await _permissionService.Authorize(StandardPermission.EnableShoppingCart) ||
+                                 //the cart refuses a bundle with a deleted product
+                                 await _productService.HasDeletedBundleProduct(product);
         model.DisableWishlistButton = product.DisableWishlistButton ||
                                       !await _permissionService.Authorize(StandardPermission.EnableWishlist);
         if (!await _permissionService.Authorize(StandardPermission.DisplayPrices))

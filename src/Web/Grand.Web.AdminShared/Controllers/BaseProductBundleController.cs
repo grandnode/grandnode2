@@ -48,7 +48,8 @@ public abstract class BaseProductBundleController(
                 Id = x.Id,
                 ProductBundleId = productId,
                 ProductId = x.ProductId,
-                ProductName = (await productService.GetProductById(x.ProductId))?.Name,
+                ProductName = (await productService.GetProductById(x.ProductId))?.Name
+                              ?? await DeletedProductName(x.ProductId),
                 DisplayOrder = x.DisplayOrder,
                 Quantity = x.Quantity
             });
@@ -58,6 +59,17 @@ public abstract class BaseProductBundleController(
         };
 
         return Json(gridModel);
+    }
+
+    /// <summary>
+    ///     A deleted product stays in the bundle and stops its sale, so the grid names it for the owner to remove
+    /// </summary>
+    private async Task<string> DeletedProductName(string productId)
+    {
+        var name = (await productService.GetProductByIdIncludeArch(productId))?.Name;
+        return string.Format(
+            translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.BundleProducts.Deleted"),
+            string.IsNullOrEmpty(name) ? productId : name);
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
