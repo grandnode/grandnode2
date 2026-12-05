@@ -304,7 +304,10 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 //without an inserted order nothing holds what was claimed; an order can be written and still end
                 //in an exception, thrown by a handler of its inserted event
                 if (!orderInserted && await _orderService.GetOrderById(details.OrderId) == null)
+                {
                     await _checkoutClaimService.Release(claim);
+                    await DeleteGiftVouchers(orderItems);
+                }
             }
         }
         catch (Exception exc)
@@ -886,6 +889,17 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 StoreId = _orderSettings.GiftVouchers_Assign_StoreId ? details.Store.Id : string.Empty
             };
             await _giftVoucherService.InsertGiftVoucher(gc);
+        }
+    }
+
+    //the vouchers are written with the order items, before the order: without it nothing would ever activate them
+    private async Task DeleteGiftVouchers(IList<PreparedOrderItem> orderItems)
+    {
+        foreach (var (_, _, orderItem) in orderItems.Where(x => x.Product is { IsGiftVoucher: true }))
+        {
+            var giftVouchers = await _giftVoucherService.GetGiftVouchersByPurchasedWithOrderItemId(orderItem.Id);
+            foreach (var giftVoucher in giftVouchers)
+                await _giftVoucherService.DeleteGiftVoucher(giftVoucher);
         }
     }
 
