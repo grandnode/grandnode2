@@ -62,7 +62,6 @@ public class PaymentBrainTreeController : BasePaymentController
         var brainTreePaymentSettings = await _settingService.LoadSetting<BrainTreePaymentSettings>(CurrentStoreId);
 
         var model = new ConfigurationModel {
-            Use3DS = brainTreePaymentSettings.Use3DS,
             UseSandBox = brainTreePaymentSettings.UseSandBox,
             PublicKey = brainTreePaymentSettings.PublicKey,
             PrivateKey = brainTreePaymentSettings.PrivateKey,
@@ -85,7 +84,6 @@ public class PaymentBrainTreeController : BasePaymentController
         var brainTreePaymentSettings = await _settingService.LoadSetting<BrainTreePaymentSettings>(CurrentStoreId);
 
         //save settings
-        brainTreePaymentSettings.Use3DS = model.Use3DS;
         brainTreePaymentSettings.UseSandBox = model.UseSandBox;
         brainTreePaymentSettings.PublicKey = model.PublicKey;
         brainTreePaymentSettings.PrivateKey = model.PrivateKey;
