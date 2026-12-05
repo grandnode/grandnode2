@@ -34,6 +34,7 @@ public class DownloadControllerDocumentTests
     private DownloadController _controller;
     private Document _document;
     private Mock<IDocumentService> _documentService;
+    private bool _registered = true;
 
     public DownloadControllerDocumentTests()
     {
@@ -57,6 +58,7 @@ public class DownloadControllerDocumentTests
         context.Setup(x => x.StoreContext).Returns(store.Object);
 
         var groupService = new Mock<IGroupService>();
+        groupService.Setup(x => x.IsRegistered(_customer)).ReturnsAsync(() => _registered);
         _controller = new DownloadController(downloads.Object, new Mock<IProductService>().Object,
             new Mock<IOrderService>().Object, new Mock<IMerchandiseReturnService>().Object, context.Object,
             new Mock<IRequestTranslationService>().Object, new CustomerSettings(), groupService.Object,
@@ -82,9 +84,19 @@ public class DownloadControllerDocumentTests
     }
 
     [TestMethod]
-    public async Task DocumentFile_OtherCustomer_Challenge()
+    public async Task DocumentFile_OtherCustomer_NotFound()
     {
         _document.CustomerId = "c2";
+
+        var result = await Download();
+
+        Assert.IsInstanceOfType<NotFoundResult>(result);
+    }
+
+    [TestMethod]
+    public async Task DocumentFile_Guest_Challenge()
+    {
+        _registered = false;
 
         var result = await Download();
 

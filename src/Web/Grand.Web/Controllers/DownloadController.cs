@@ -463,13 +463,14 @@ public class DownloadController : BasePublicController
         if (string.IsNullOrEmpty(documentId))
             return Content("Download is not available.");
 
-        var document = await documentService.GetById(documentId);
-        if (document is not { Published: true })
-            return NotFound();
-
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
-        if (customer == null || document.CustomerId != customer.Id)
+        if (customer == null || !await _groupService.IsRegistered(customer))
             return Challenge();
+
+        //a document of another customer answers the same as a missing one
+        var document = await documentService.GetById(documentId);
+        if (document is not { Published: true } || document.CustomerId != customer.Id)
+            return NotFound();
 
         //ACL (access control list) and store access
         if (!aclService.Authorize(document, customer) ||
