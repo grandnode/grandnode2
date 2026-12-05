@@ -96,6 +96,17 @@ public class QueuedEmailServiceTests
     }
 
     [TestMethod]
+    public async Task UpdateSendTry_WritesOnlyTheTryFields()
+    {
+        await _service.UpdateSendTry(new QueuedEmail { Id = "1", SentTries = 2 });
+
+        _repository.Verify(c => c.UpdateOneAsync(It.IsAny<Expression<Func<QueuedEmail, bool>>>(),
+            It.IsAny<UpdateBuilder<QueuedEmail>>()), Times.Once);
+        _repository.Verify(c => c.UpdateAsync(It.IsAny<QueuedEmail>()), Times.Never);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityUpdated<QueuedEmail>>(), default), Times.Once);
+    }
+
+    [TestMethod]
     public async Task DeleteQueuedEmail_ValidArgument_InvokeExpectedMethods()
     {
         await _service.DeleteQueuedEmail(new QueuedEmail());

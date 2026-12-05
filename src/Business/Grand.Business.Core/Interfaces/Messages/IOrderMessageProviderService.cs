@@ -68,7 +68,7 @@ public interface IOrderMessageProviderService
     Task<int> SendOrderPaidVendorMessage(Order order, Vendor vendor, string? languageId);
 
     /// <summary>
-    ///     Sends an order placed notification to a customer
+    ///     Sends an order placed notification to a customer, with the calendar file of the order's reservations
     /// </summary>
     /// <param name="order">Order instance</param>
     /// <param name="customer">Customer</param>

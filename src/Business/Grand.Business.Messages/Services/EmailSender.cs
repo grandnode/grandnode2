@@ -42,6 +42,7 @@ public class EmailSender : IEmailSender
     ///     Otherwise, "AttachmentFilePath" name will be used.
     /// </param>
     /// <param name="attachedDownloads">Attachment download ID (another attachment)</param>
+    /// <param name="attachedFiles">Files the email carries in itself</param>
     /// <param name="cancellationToken">
     ///     Aborts connecting to and authenticating with the SMTP server. Once the message is being sent it is
     ///     not cancelled: the server may already have accepted it
@@ -51,7 +52,8 @@ public class EmailSender : IEmailSender
         string? replyToAddress = null, string? replyToName = null,
         IEnumerable<string>? bccAddresses = null, IEnumerable<string>? ccAddresses = null,
         string? attachmentFilePath = null, string? attachmentFileName = null,
-        IEnumerable<string>? attachedDownloads = null, CancellationToken cancellationToken = default)
+        IEnumerable<string>? attachedDownloads = null, IEnumerable<EmailAttachment>? attachedFiles = null,
+        CancellationToken cancellationToken = default)
 
     {
         var message = new MimeMessage();
@@ -118,6 +120,14 @@ public class EmailSender : IEmailSender
                 };
                 builder.Attachments.Add(attachment);
             }
+
+        //files the email carries in itself; a stored content type that does not parse sends the file as binary
+        if (attachedFiles != null)
+            foreach (var file in attachedFiles)
+                builder.Attachments.Add(file.FileName, file.Content,
+                    ContentType.TryParse(file.ContentType, out var contentType)
+                        ? contentType
+                        : new ContentType("application", "octet-stream"));
 
         message.Body = builder.ToMessageBody();
 

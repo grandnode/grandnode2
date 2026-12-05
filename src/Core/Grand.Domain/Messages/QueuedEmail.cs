@@ -85,6 +85,11 @@ public class QueuedEmail : BaseEntity
     public string? InvoiceDownloadId { get; set; }
 
     /// <summary>
+    ///     Gets or sets the files the email carries in itself; they go with the email
+    /// </summary>
+    public IList<EmailAttachment> AttachedFiles { get; set; } = new List<EmailAttachment>();
+
+    /// <summary>
     ///     Gets or sets the date and time in UTC before which this email should not be sent
     /// </summary>
     public DateTime? DontSendBeforeDateUtc { get; set; }

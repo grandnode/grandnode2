@@ -74,6 +74,25 @@ public class QueuedEmailService : IQueuedEmailService
     }
 
     /// <summary>
+    ///     Updates what a try of sending a queued email changes: its tries, sent date and next try date
+    /// </summary>
+    /// <param name="queuedEmail">Queued email</param>
+    public virtual async Task UpdateSendTry(QueuedEmail queuedEmail)
+    {
+        ArgumentNullException.ThrowIfNull(queuedEmail);
+
+        //only the fields a try changes: the body and the files of the email are not written again
+        await _queuedEmailRepository.UpdateOneAsync(x => x.Id == queuedEmail.Id,
+            UpdateBuilder<QueuedEmail>.Create()
+                .Set(x => x.SentTries, queuedEmail.SentTries)
+                .Set(x => x.SentOnUtc, queuedEmail.SentOnUtc)
+                .Set(x => x.DontSendBeforeDateUtc, queuedEmail.DontSendBeforeDateUtc));
+
+        //event notification
+        await _mediator.EntityUpdated(queuedEmail);
+    }
+
+    /// <summary>
     ///     Deleted a queued email and its invoice
     /// </summary>
     /// <param name="queuedEmail">Queued email</param>
