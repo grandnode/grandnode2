@@ -13,7 +13,7 @@ public class FacebookPixelConsentCookie : IConsentCookie
 
     public string SystemName => FacebookPixelDefaults.ConsentCookieSystemName;
 
-    public bool AllowToDisable => _facebookPixelSettings.AllowToDisableConsentCookie;
+    public bool AllowToDisable => true;
 
     public bool? DefaultState => _facebookPixelSettings.ConsentDefaultState;
 
