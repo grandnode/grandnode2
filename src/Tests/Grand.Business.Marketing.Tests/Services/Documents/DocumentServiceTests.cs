@@ -77,6 +77,41 @@ public class DocumentServiceTests
         Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _documentService.Update(null!), "document");
     }
 
+    [TestMethod]
+    public async Task GetAll_CustomerId_ReturnsOnlyDocumentsOfThatCustomer()
+    {
+        //Arrange
+        var service = new DocumentService(new MongoDBRepositoryTest<Document>(), _mediatorMock.Object,
+            new AccessControlConfig());
+        await service.Insert(new Document { Name = "first", CustomerId = "customer1" });
+        await service.Insert(new Document { Name = "second", CustomerId = "customer1" });
+        await service.Insert(new Document { Name = "other", CustomerId = "customer2" });
+        await service.Insert(new Document { Name = "none" });
+
+        //Act
+        var result = await service.GetAll(customerId: "customer1");
+
+        //Assert
+        Assert.HasCount(2, result);
+        Assert.IsTrue(result.All(x => x.CustomerId == "customer1"));
+    }
+
+    [TestMethod]
+    public async Task GetAll_CustomerIdWithoutDocuments_ReturnsEmptyList()
+    {
+        //Arrange
+        var service = new DocumentService(new MongoDBRepositoryTest<Document>(), _mediatorMock.Object,
+            new AccessControlConfig());
+        await service.Insert(new Document { Name = "other", CustomerId = "customer2" });
+        await service.Insert(new Document { Name = "none" });
+
+        //Act
+        var result = await service.GetAll(customerId: "customer1");
+
+        //Assert
+        Assert.IsEmpty(result);
+    }
+
     private static async Task<DocumentService> ServiceWith(params Document[] documents)
     {
         var repository = new MongoDBRepositoryTest<Document>();
