@@ -65,6 +65,12 @@ public partial class InstallationService
                 TimeInterval = 1440
             },
             new ScheduleTask {
+                ScheduleTaskName = "Personal data retention",
+                Enabled = true,
+                StopOnError = false,
+                TimeInterval = 1440
+            },
+            new ScheduleTask {
                 ScheduleTaskName = "Inventory batch expiry notification",
                 Enabled = true,
                 StopOnError = false,

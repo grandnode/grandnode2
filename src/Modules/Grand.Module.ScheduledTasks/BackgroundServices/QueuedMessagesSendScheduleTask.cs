@@ -11,9 +11,6 @@ namespace Grand.Module.ScheduledTasks.BackgroundServices;
 /// </summary>
 public class QueuedMessagesSendScheduleTask : IScheduleTask
 {
-    //the pause after each failed try, so the tries cover a few hours of an SMTP outage, not a few minutes
-    private static readonly int[] DefaultRetryDelayMinutes = [1, 5, 15, 30, 60, 120];
-
     private readonly IEmailAccountService _emailAccountService;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<QueuedMessagesSendScheduleTask> _logger;
@@ -29,9 +26,8 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
         _emailSender = emailSender;
         _logger = logger;
         _emailAccountService = emailAccountService;
-        _retryDelayMinutes = queuedEmailConfig.RetryDelayMinutes is { Length: > 0 } retryDelayMinutes
-            ? retryDelayMinutes
-            : DefaultRetryDelayMinutes;
+        //the pause after each failed try, so the tries cover a few hours of an SMTP outage, not a few minutes
+        _retryDelayMinutes = queuedEmailConfig.GetRetryDelayMinutes();
     }
 
     /// <summary>

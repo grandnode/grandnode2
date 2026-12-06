@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Marketing.Services.Contacts;
 using Grand.Data;
+using Grand.Data.Tests.LiteDb;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Messages;
 using Grand.Mediator;
@@ -97,5 +98,40 @@ public class ContactUsServiceTests
 
         //Assert
         Assert.IsNotEmpty(_repository.Table);
+    }
+
+    [TestMethod]
+    public async Task DeleteOlderThan_RemovesOnlyOlder()
+    {
+        await DeleteOlderThan_RemovesOnlyOlder(_repository, _contactUsService);
+    }
+
+    [TestMethod]
+    public async Task DeleteOlderThan_LiteDb_RemovesOnlyOlder()
+    {
+        var repository = new LiteDBRepositoryMock<ContactUs>();
+
+        await DeleteOlderThan_RemovesOnlyOlder(repository, new ContactUsService(repository, _mediatorMock.Object));
+    }
+
+    private static async Task DeleteOlderThan_RemovesOnlyOlder(IRepository<ContactUs> repository,
+        ContactUsService service)
+    {
+        await repository.ClearAsync();
+        await Add(repository, "old", new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        await Add(repository, "new", new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        await service.DeleteOlderThan(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        Assert.AreEqual("new", repository.Table.Single().FullName);
+    }
+
+    private static async Task Add(IRepository<ContactUs> repository, string fullName, DateTime createdOnUtc)
+    {
+        var contactUs = new ContactUs { FullName = fullName, Email = "anna@shop.com", Enquiry = "enquiry" };
+        await repository.InsertAsync(contactUs);
+        //the repository stamps the insert date, so the date is set afterwards
+        contactUs.CreatedOnUtc = createdOnUtc;
+        await repository.UpdateAsync(contactUs);
     }
 }
