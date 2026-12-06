@@ -94,6 +94,7 @@ public partial class InstallationService : IInstallationService
         IRepository<Collection> collectionRepository,
         IRepository<Product> productRepository,
         IRepository<ProductReservation> productReservationRepository,
+        IRepository<ProductPriceHistory> productPriceHistoryRepository,
         IRepository<ProductAlsoPurchased> productalsopurchasedRepository,
         IRepository<EntityUrl> entityUrlRepository,
         IRepository<EmailAccount> emailAccountRepository,
@@ -194,6 +195,7 @@ public partial class InstallationService : IInstallationService
         _collectionRepository = collectionRepository;
         _productRepository = productRepository;
         _productReservationRepository = productReservationRepository;
+        _productPriceHistoryRepository = productPriceHistoryRepository;
         _productalsopurchasedRepository = productalsopurchasedRepository;
         _entityUrlRepository = entityUrlRepository;
         _emailAccountRepository = emailAccountRepository;
@@ -371,6 +373,7 @@ public partial class InstallationService : IInstallationService
     private readonly IRepository<Collection> _collectionRepository;
     private readonly IRepository<Product> _productRepository;
     private readonly IRepository<ProductReservation> _productReservationRepository;
+    private readonly IRepository<ProductPriceHistory> _productPriceHistoryRepository;
     private readonly IRepository<ProductAlsoPurchased> _productalsopurchasedRepository;
     private readonly IRepository<EntityUrl> _entityUrlRepository;
     private readonly IRepository<EmailAccount> _emailAccountRepository;
@@ -764,6 +767,11 @@ public partial class InstallationService : IInstallationService
             "ProductReservation");
         await dbContext.CreateIndex(_productReservationRepository,
             OrderBuilder<ProductReservation>.Create().Ascending(x => x.Date), "Date");
+
+        //product price history - the changes of a product within the lowest price period
+        await dbContext.CreateIndex(_productPriceHistoryRepository,
+            OrderBuilder<ProductPriceHistory>.Create().Ascending(x => x.ProductId).Ascending(x => x.CreatedOnUtc),
+            "ProductId_CreatedOnUtc");
 
         //bid
         await dbContext.CreateIndex(_bidRepository,

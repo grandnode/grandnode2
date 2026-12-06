@@ -114,4 +114,17 @@ public static partial class CacheKey
     ///     Key pattern to clear cache
     /// </summary>
     public static string PRODUCTTAG_PATTERN_KEY => "Grand.producttag.";
+
+    /// <summary>
+    ///     Key for caching the recent base price changes of a product
+    /// </summary>
+    /// <remarks>
+    ///     {0} : product ID
+    /// </remarks>
+    public static string PRODUCTPRICEHISTORY_BY_PRODUCT_KEY => "Grand.productpricehistory.product-{0}";
+
+    /// <summary>
+    ///     Key pattern to clear cache
+    /// </summary>
+    public static string PRODUCTPRICEHISTORY_PATTERN_KEY => "Grand.productpricehistory.";
 }

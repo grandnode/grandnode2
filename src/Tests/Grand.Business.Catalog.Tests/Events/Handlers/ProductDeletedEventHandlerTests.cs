@@ -21,6 +21,7 @@ public class ProductDeletedEventHandlerTests
     private IRepository<EntityUrl> _entityUrlRepository;
     private ProductDeletedEventHandler _handler;
     private IRepository<ProductDeleted> _productDeletedRepository;
+    private IRepository<ProductPriceHistory> _productPriceHistoryRepository;
     private IRepository<ProductReservation> _productReservationRepository;
     private IRepository<ProductReview> _productReviewRepository;
     private IRepository<ProductTag> _productTagRepository;
@@ -38,11 +39,13 @@ public class ProductDeletedEventHandlerTests
         _productReviewRepository = new MongoDBRepositoryTest<ProductReview>();
         _productDeletedRepository = new MongoDBRepositoryTest<ProductDeleted>();
         _productReservationRepository = new MongoDBRepositoryTest<ProductReservation>();
+        _productPriceHistoryRepository = new MongoDBRepositoryTest<ProductPriceHistory>();
         _productTagService = new Mock<IProductTagService>();
         _cacheMock = new Mock<ICacheBase>();
         _handler = new ProductDeletedEventHandler(_repository, _customerGroupProductRepository,
             _customerRepository, _entityUrlRepository, _productTagRepository, _productReviewRepository,
-            _productDeletedRepository, _productReservationRepository, _cacheMock.Object);
+            _productDeletedRepository, _productReservationRepository, _productPriceHistoryRepository,
+            _cacheMock.Object);
     }
 
 
@@ -87,5 +90,21 @@ public class ProductDeletedEventHandlerTests
         //Assert
         var left = _productReservationRepository.Table.Select(x => x.Id).OrderBy(x => x).ToList();
         CollectionAssert.AreEqual(new[] { "booked", "other" }, left);
+    }
+
+    [TestMethod]
+    public async Task Handle_DeletesThePriceHistoryOfTheProductOnly()
+    {
+        //Arrange
+        await _productPriceHistoryRepository.InsertAsync(new ProductPriceHistory { Id = "own", ProductId = "1" });
+        await _productPriceHistoryRepository.InsertAsync(new ProductPriceHistory { Id = "other", ProductId = "2" });
+
+        //Act
+        await _handler.Handle(new EntityDeleted<Product>(new Product { Id = "1" }), CancellationToken.None);
+
+        //Assert
+        CollectionAssert.AreEqual(new[] { "other" }, _productPriceHistoryRepository.Table.Select(x => x.Id).ToList());
+        _cacheMock.Verify(c => c.RemoveAsync(string.Format(CacheKey.PRODUCTPRICEHISTORY_BY_PRODUCT_KEY, "1"), true),
+            Times.Once);
     }
 }

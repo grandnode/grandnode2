@@ -51,6 +51,7 @@ public class StartupApplication : IStartupApplication
         serviceCollection.AddScoped<IProductAttributeFormatter, ProductAttributeFormatter>();
         serviceCollection.AddScoped<IProductAttributeService, ProductAttributeService>();
         serviceCollection.AddScoped<IProductService, ProductService>();
+        serviceCollection.AddScoped<IProductPriceHistoryService, ProductPriceHistoryService>();
         serviceCollection.AddScoped<StockSideEffects>();
         serviceCollection.AddScoped<StockUnits>();
         serviceCollection.AddScoped<IProductUnitService, ProductUnitService>();

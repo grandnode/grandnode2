@@ -34,10 +34,12 @@ public class ProductService : IProductService
         IAclService aclService,
         IResourceLock resourceLock,
         StockLedger stockLedger,
-        IProductUnitService productUnitService
+        IProductUnitService productUnitService,
+        IProductPriceHistoryService productPriceHistoryService
     )
     {
         _productUnitService = productUnitService;
+        _productPriceHistoryService = productPriceHistoryService;
         _cacheBase = cacheBase;
         _productRepository = productRepository;
         _mediator = mediator;
@@ -59,6 +61,7 @@ public class ProductService : IProductService
     private readonly IResourceLock _resourceLock;
     private readonly StockLedger _stockLedger;
     private readonly IProductUnitService _productUnitService;
+    private readonly IProductPriceHistoryService _productPriceHistoryService;
 
     #endregion
 
@@ -362,6 +365,10 @@ public class ProductService : IProductService
 
         await _productRepository.UpdateOneAsync(x => x.Id == product.Id, update);
 
+        //the stored price is the one that applied until now
+        if (!oldProduct.Price.Equals(product.Price))
+            await _productPriceHistoryService.InsertPriceChange(product.Id, oldProduct.Price, product.Price);
+
         //another inventory method, warehouse mode or warehouse puts the stock in other buckets: their history starts
         //again
         var reopened = oldProduct.ManageInventoryMethodId != product.ManageInventoryMethodId ||
@@ -422,8 +429,19 @@ public class ProductService : IProductService
     {
         ArgumentNullException.ThrowIfNull(product);
 
+        //a change of the base price is recorded against the stored one: the passed product may already carry the new
+        var previousPrice = expression.Body is MemberExpression
+                            {
+                                Member.Name: nameof(Product.Price), Expression: ParameterExpression
+                            } && value is double
+            ? (await _productRepository.GetByIdAsync(product.Id))?.Price
+            : null;
+
         //update field
         await _productRepository.UpdateField(product.Id, expression, value);
+
+        if (previousPrice.HasValue && value is double price)
+            await _productPriceHistoryService.InsertPriceChange(product.Id, previousPrice.Value, price);
 
         await _mediator.Publish(new ProductChangedEvent(product.Id, listsChanged: true));
 
