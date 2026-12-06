@@ -260,12 +260,14 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
 
                         result.PlacedOrder = await SaveOrderDetails(details, orderHeader, orderItems);
                     }
-                    catch (Exception exc) when (paymentResult.PaidAmount > 0 ||
-                                                paymentResult.NewPaymentTransactionStatus is TransactionStatus.Paid
-                                                    or TransactionStatus.Authorized)
+                    catch (Exception exc) when (PaymentTaken(details, paymentResult))
                     {
+                        //an order can be written and still end in an exception, thrown by a handler of its inserted event
+                        if (await OrderSaved(details.OrderId))
+                            throw;
+
                         //the buyer's money is taken and the order is not saved: the store has to settle it by hand
-                        await RecordPaidWithoutOrder(paymentTransaction, exc);
+                        await RecordPaidWithoutOrder(paymentTransaction, paymentResult, exc);
                         result.AddError(PaidWithoutOrderMessage(paymentTransaction, command.Language));
                         return result;
                     }
@@ -315,10 +317,18 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             }
             finally
             {
-                //without an inserted order nothing holds what was claimed; an order can be written and still end
-                //in an exception, thrown by a handler of its inserted event
-                if (!orderInserted && await _orderService.GetOrderById(details.OrderId) == null)
-                    await _checkoutClaimService.Release(claim);
+                try
+                {
+                    //without an inserted order nothing holds what was claimed; an order can be written and still end
+                    //in an exception, thrown by a handler of its inserted event
+                    if (!orderInserted && await _orderService.GetOrderById(details.OrderId) == null)
+                        await _checkoutClaimService.Release(claim);
+                }
+                catch (Exception exc)
+                {
+                    //a failed release must not replace what the customer is told
+                    _logger.LogError(exc, "Could not release what the checkout {OrderCode} claimed", orderCode);
+                }
             }
         }
         catch (Exception exc)
@@ -404,15 +414,10 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         if (!string.IsNullOrEmpty(paymentTransactionId))
         {
             paymentTransaction = await _paymentTransactionService.GetById(paymentTransactionId);
-            if (paymentTransaction != null)
-            {
-                //a transaction that already holds a payment is never taken again: a second charge would overwrite
-                //the record of the first one
-                if (paymentTransaction.PaidAmount > 0 ||
-                    paymentTransaction.TransactionStatus is TransactionStatus.Paid or TransactionStatus.Authorized)
-                    throw new GrandException(PaidWithoutOrderMessage(paymentTransaction, details.WorkingLanguage));
+            //only a transaction no payment was taken on is taken again; one that was paid, authorized, voided or
+            //refunded keeps its record, and the checkout gets a new one
+            if (paymentTransaction is { TransactionStatus: TransactionStatus.Pending, PaidAmount: 0 })
                 update = true;
-            }
             else
                 paymentTransaction = new PaymentTransaction();
         }
@@ -441,14 +446,42 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         return paymentTransaction;
     }
 
-    private async Task RecordPaidWithoutOrder(PaymentTransaction paymentTransaction, Exception exception)
+    //a free order is marked as paid with no money taken
+    private static bool PaymentTaken(PlaceOrderContainer details, ProcessPaymentResult paymentResult)
+    {
+        return details.OrderTotal > 0 &&
+               (paymentResult.PaidAmount > 0 ||
+                paymentResult.NewPaymentTransactionStatus is TransactionStatus.Paid or TransactionStatus.Authorized);
+    }
+
+    private async Task<bool> OrderSaved(string? orderId)
+    {
+        try
+        {
+            return await _orderService.GetOrderById(orderId) != null;
+        }
+        catch (Exception exc)
+        {
+            //with the database unreachable the order is taken as not saved, so the customer is told to contact the store
+            _logger.LogError(exc, "Could not check whether the order {OrderId} was saved", orderId);
+            return false;
+        }
+    }
+
+    private async Task RecordPaidWithoutOrder(PaymentTransaction paymentTransaction,
+        ProcessPaymentResult paymentResult, Exception exception)
     {
         _logger.LogCritical(exception,
             "The payment transaction {PaymentTransactionId} (order code {OrderCode}) was paid, but the order could not be saved",
             paymentTransaction.Id, paymentTransaction.OrderCode);
         try
         {
-            await _paymentTransactionService.SetError(paymentTransaction.Id, [exception.Message]);
+            //the payment is written with the error: a transaction left pending would be taken and charged again
+            paymentTransaction.PaidAmount = paymentResult.PaidAmount;
+            paymentTransaction.TransactionStatus = paymentResult.NewPaymentTransactionStatus;
+            paymentTransaction.Temp = false;
+            paymentTransaction.Errors = [exception.Message];
+            await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
         }
         catch (Exception exc)
         {
