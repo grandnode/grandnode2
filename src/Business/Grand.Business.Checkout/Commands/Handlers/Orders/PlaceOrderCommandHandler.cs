@@ -20,6 +20,7 @@ using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
+using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
@@ -249,13 +250,26 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 {
                     #region Save order details
 
-                    var orderHeader = PrepareOrderHeader(paymentTransaction, paymentResult, details);
+                    try
+                    {
+                        var orderHeader = PrepareOrderHeader(paymentTransaction, paymentResult, details);
 
-                    //the payment is recorded before the order is written: if saving the order fails, the transaction
-                    //still shows what the gateway did and is no longer taken for an abandoned checkout
-                    await UpdatePaymentTransaction(paymentTransaction, orderHeader, paymentResult);
+                        //the payment is recorded before the order is written: if saving the order fails, the
+                        //transaction still shows what the gateway did and is no longer taken for an abandoned checkout
+                        await UpdatePaymentTransaction(paymentTransaction, orderHeader, paymentResult);
 
-                    result.PlacedOrder = await SaveOrderDetails(details, orderHeader, orderItems);
+                        result.PlacedOrder = await SaveOrderDetails(details, orderHeader, orderItems);
+                    }
+                    catch (Exception exc) when (paymentResult.PaidAmount > 0 ||
+                                                paymentResult.NewPaymentTransactionStatus is TransactionStatus.Paid
+                                                    or TransactionStatus.Authorized)
+                    {
+                        //the buyer's money is taken and the order is not saved: the store has to settle it by hand
+                        await RecordPaidWithoutOrder(paymentTransaction, exc);
+                        result.AddError(PaidWithoutOrderMessage(paymentTransaction, command.Language));
+                        return result;
+                    }
+
                     //from here on what was claimed belongs to the order
                     orderInserted = true;
                     await CompleteOrderDetails(details, result.PlacedOrder);
@@ -394,7 +408,14 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         {
             paymentTransaction = await _paymentTransactionService.GetById(paymentTransactionId);
             if (paymentTransaction != null)
+            {
+                //a transaction that already holds a payment is never taken again: a second charge would overwrite
+                //the record of the first one
+                if (paymentTransaction.PaidAmount > 0 ||
+                    paymentTransaction.TransactionStatus is TransactionStatus.Paid or TransactionStatus.Authorized)
+                    throw new GrandException(PaidWithoutOrderMessage(paymentTransaction, details.WorkingLanguage));
                 update = true;
+            }
             else
                 paymentTransaction = new PaymentTransaction();
         }
@@ -421,6 +442,29 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             await _paymentTransactionService.InsertPaymentTransaction(paymentTransaction);
 
         return paymentTransaction;
+    }
+
+    private async Task RecordPaidWithoutOrder(PaymentTransaction paymentTransaction, Exception exception)
+    {
+        _logger.LogCritical(exception,
+            "The payment transaction {PaymentTransactionId} (order code {OrderCode}) was paid, but the order could not be saved",
+            paymentTransaction.Id, paymentTransaction.OrderCode);
+        try
+        {
+            await _paymentTransactionService.SetError(paymentTransaction.Id, [exception.Message]);
+        }
+        catch (Exception exc)
+        {
+            //the critical entry above is what the store owner settles it from
+            _logger.LogError(exc, "Could not record the error on the payment transaction {PaymentTransactionId}",
+                paymentTransaction.Id);
+        }
+    }
+
+    private string PaidWithoutOrderMessage(PaymentTransaction paymentTransaction, Language language)
+    {
+        return string.Format(_translationService.GetResource("Checkout.PaidWithoutOrder", language.Id),
+            paymentTransaction.OrderCode);
     }
 
     private async Task UpdatePaymentTransaction(PaymentTransaction paymentTransaction, Order order,
