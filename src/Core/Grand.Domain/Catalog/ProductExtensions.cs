@@ -450,6 +450,20 @@ public static class ProductExtensions
     }
 
     /// <summary>
+    ///     Get a value indicating whether a product can be a component of a bundle. Stock, reservation and
+    ///     shipment of a bundle handle one level of simple products sold at the bundle's price.
+    /// </summary>
+    /// <param name="product">Product</param>
+    /// <returns>Result</returns>
+    public static bool CanBeBundleComponent(this Product product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        return product.ProductTypeId == ProductType.SimpleProduct && !product.IsGiftVoucher &&
+               !product.IsRecurring && !product.EnteredPrice;
+    }
+
+    /// <summary>
     ///     Get a value indicating whether the bidding of an auction has reached its buy-it-now price
     /// </summary>
     /// <param name="product">Product</param>

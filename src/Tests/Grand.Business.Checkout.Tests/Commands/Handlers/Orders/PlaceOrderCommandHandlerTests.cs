@@ -143,6 +143,7 @@ public class PlaceOrderCommandHandlerTests
 
     private Mock<IPaymentTransactionService>? _paymentTransactions;
     private Mock<IPaymentTransactionHistoryService>? _history;
+    private Mock<IProductService>? _products;
     private Mock<IProductReservationService>? _reservations;
     private Mock<ITranslationService>? _translation;
     private Mock<ILogger<PlaceOrderCommandHandler>>? _logger;
@@ -186,6 +187,7 @@ public class PlaceOrderCommandHandlerTests
         var customers = new Mock<ICustomerService>();
         var products = new Mock<IProductService>();
         products.Setup(x => x.GetProductById("p1", false)).ReturnsAsync(new Product { Id = "p1" });
+        _products = products;
         var reservations = new Mock<IProductReservationService>();
         _reservations = reservations;
         var placement = new Mock<IOrderPlacementService>();
@@ -334,6 +336,65 @@ public class PlaceOrderCommandHandlerTests
         Assert.IsNotNull(_paymentTransactions);
         _paymentTransactions.Verify(x => x.UpdatePaymentTransaction(It.Is<PaymentTransaction>(t =>
             t.Id == "tx" && !t.Temp && t.TransactionAmount == details.OrderTotal)), Times.Once);
+    }
+
+    //a gift voucher product bought twice: its vouchers are written with the order items, before the order
+    private List<GiftVoucher> GiftVoucherSetup(Mock<IGiftVoucherService> giftVouchers, PlaceOrderContainer details)
+    {
+        details.Cart[0].Quantity = 2;
+        Assert.IsNotNull(_products);
+        _products.Setup(x => x.GetProductById("p1", false))
+            .ReturnsAsync(new Product { Id = "p1", IsGiftVoucher = true });
+        var written = new List<GiftVoucher>();
+        giftVouchers.Setup(x => x.InsertGiftVoucher(It.IsAny<GiftVoucher>())).Callback<GiftVoucher>(written.Add);
+        giftVouchers.Setup(x => x.GetGiftVouchersByPurchasedWithOrderItemId(It.IsAny<string>()))
+            .ReturnsAsync((string id) => written.Where(g => g.PurchasedWithOrderItem?.Id == id).ToList());
+        return written;
+    }
+
+    [TestMethod]
+    public async Task Handle_OrderInsertFails_DeletesItsGiftVouchers()
+    {
+        var (handler, _, orders, _, giftVouchers, _, details, _) = ClaimSetup();
+        var written = GiftVoucherSetup(giftVouchers, details);
+        orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).ThrowsAsync(new Exception("database down"));
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.Contains(result.Errors.ToList(), "database down");
+        Assert.HasCount(2, written);
+        foreach (var giftVoucher in written)
+            giftVouchers.Verify(x => x.DeleteGiftVoucher(giftVoucher), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_OrderInsertedButItsNotificationThrows_KeepsGiftVouchers()
+    {
+        var (handler, _, orders, _, giftVouchers, _, details, _) = ClaimSetup();
+        var written = GiftVoucherSetup(giftVouchers, details);
+        Order? inserted = null;
+        orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).Callback<Order>(o => inserted = o)
+            .ThrowsAsync(new Exception("handler failed"));
+        orders.Setup(x => x.GetOrderById(It.IsAny<string>()))
+            .ReturnsAsync((string id) => inserted?.Id == id ? inserted : null);
+
+        await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.HasCount(2, written);
+        giftVouchers.Verify(x => x.DeleteGiftVoucher(It.IsAny<GiftVoucher>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_OrderPlaced_KeepsGiftVouchers()
+    {
+        var (handler, _, _, _, giftVouchers, _, details, _) = ClaimSetup();
+        var written = GiftVoucherSetup(giftVouchers, details);
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.IsEmpty(result.Errors);
+        Assert.HasCount(2, written);
+        giftVouchers.Verify(x => x.DeleteGiftVoucher(It.IsAny<GiftVoucher>()), Times.Never);
     }
 
     [TestMethod]

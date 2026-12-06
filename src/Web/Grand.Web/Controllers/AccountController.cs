@@ -117,6 +117,7 @@ public class AccountController : BasePublicController
 
         var model = await _mediator.Send(new GetDocuments {
             Customer = _contextAccessor.WorkContext.CurrentCustomer,
+            Store = _contextAccessor.StoreContext.CurrentStore,
             Language = _contextAccessor.WorkContext.WorkingLanguage,
             Command = command
         });

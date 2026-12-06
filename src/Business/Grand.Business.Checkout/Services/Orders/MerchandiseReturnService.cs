@@ -7,6 +7,7 @@ using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using Grand.SharedKernel;
 
 namespace Grand.Business.Checkout.Services.Orders;
 
@@ -45,7 +46,10 @@ public class MerchandiseReturnService : IMerchandiseReturnService
 
     #region Fields
 
-    private static readonly Lock Locker = new();
+    /// <summary>
+    ///     How many times a merchandise return insert is retried when another insert took the same return number
+    /// </summary>
+    private const int ReturnNumberAttempts = 5;
 
     private readonly IRepository<MerchandiseReturn> _merchandiseReturnRepository;
     private readonly IRepository<MerchandiseReturnAction> _merchandiseReturnActionRepository;
@@ -159,16 +163,24 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     {
         ArgumentNullException.ThrowIfNull(merchandiseReturn);
 
-        lock (Locker)
+        //the return number is taken from the collection itself, so two concurrent inserts can read the same
+        //value - the unique index on ReturnNumber rejects the loser and the number is read again
+        var query = _merchandiseReturnRepository.Table.OrderByDescending(x => x.ReturnNumber)
+            .Select(x => x.ReturnNumber);
+        for (var attempt = 1;; attempt++)
         {
-            var requestExists = _merchandiseReturnRepository.Table.FirstOrDefault();
-            var requestNumber = requestExists != null
-                ? _merchandiseReturnRepository.Table.Max(x => x.ReturnNumber) + 1
-                : 1;
-            merchandiseReturn.ReturnNumber = requestNumber;
-        }
+            var lastReturnNumber = await _merchandiseReturnRepository.FirstOrDefaultAsync(query);
+            merchandiseReturn.ReturnNumber = lastReturnNumber + 1;
 
-        await _merchandiseReturnRepository.InsertAsync(merchandiseReturn);
+            try
+            {
+                await _merchandiseReturnRepository.InsertAsync(merchandiseReturn);
+                break;
+            }
+            catch (DuplicateKeyGrandException) when (attempt < ReturnNumberAttempts)
+            {
+            }
+        }
 
         //event notification
         await _mediator.EntityInserted(merchandiseReturn);

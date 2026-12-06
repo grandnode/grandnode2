@@ -3105,4 +3105,16 @@
 	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
 		<Value>{0} (deleted)</Value>
 	</Resource>
+	<Resource Name="Account.Documents.Amount" Area="Front">
+		<Value>Total amount</Value>
+	</Resource>
+	<Resource Name="Account.Documents.OutstandAmount" Area="Front">
+		<Value>Outstanding amount</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Type" Area="Front">
+		<Value>Type</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Link" Area="Front">
+		<Value>Link</Value>
+	</Resource>
 </Language>

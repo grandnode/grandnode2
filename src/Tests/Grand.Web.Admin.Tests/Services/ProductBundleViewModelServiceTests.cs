@@ -74,30 +74,67 @@ public class ProductBundleViewModelServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateBundleProductModel_DeletedProduct_ReplacedByOwnedProduct()
+    public async Task UpdateBundleProductModel_PostedProductId_DoesNotChangeProductOfRow()
     {
         var bundle = BundleWithDeletedProduct();
         SetupOwnershipForInsertTests(new Product { Id = "owned" }, new Product { Id = "not-owned" });
 
         await _productBundleViewModelService.UpdateBundleProductModel(new ProductModel.BundleProductModel {
-            Id = "row", ProductBundleId = "main", ProductId = "owned", Quantity = 1
+            Id = "row", ProductBundleId = "main", ProductId = "owned", Quantity = 2, DisplayOrder = 4
         });
 
-        Assert.AreEqual("owned", bundle.BundleProducts.Single().ProductId);
+        var row = bundle.BundleProducts.Single();
+        Assert.AreEqual("deleted", row.ProductId);
+        Assert.AreEqual(2, row.Quantity);
+        Assert.AreEqual(4, row.DisplayOrder);
     }
 
     [TestMethod]
-    public async Task UpdateBundleProductModel_ReplacementNotOwned_Throws()
+    [DataRow(ProductType.GroupedProduct, false, false, false)]
+    [DataRow(ProductType.Reservation, false, false, false)]
+    [DataRow(ProductType.BundledProduct, false, false, false)]
+    [DataRow(ProductType.Auction, false, false, false)]
+    [DataRow(ProductType.SimpleProduct, true, false, false)]
+    [DataRow(ProductType.SimpleProduct, false, true, false)]
+    [DataRow(ProductType.SimpleProduct, false, false, true)]
+    public async Task InsertBundleProductModel_ProductOtherThanSimple_NotInserted(ProductType productType,
+        bool isGiftVoucher, bool isRecurring, bool enteredPrice)
     {
-        var bundle = BundleWithDeletedProduct();
-        SetupOwnershipForInsertTests(new Product { Id = "owned" }, new Product { Id = "not-owned" });
+        var bundle = new Product { Id = "main" };
+        _productServiceMock.Setup(p => p.GetProductById("main", It.IsAny<bool>())).ReturnsAsync(bundle);
+        SetupOwnershipForInsertTests(
+            new Product {
+                Id = "owned", ProductTypeId = productType, IsGiftVoucher = isGiftVoucher, IsRecurring = isRecurring,
+                EnteredPrice = enteredPrice
+            },
+            new Product { Id = "not-owned" });
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
-            _productBundleViewModelService.UpdateBundleProductModel(new ProductModel.BundleProductModel {
-                Id = "row", ProductBundleId = "main", ProductId = "not-owned", Quantity = 1
-            }));
+        await _productBundleViewModelService.InsertBundleProductModel(new ProductModel.AddBundleProductModel {
+            ProductId = "main", SelectedProductIds = ["owned"]
+        });
 
-        Assert.AreEqual("deleted", bundle.BundleProducts.Single().ProductId);
-        _productServiceMock.Verify(p => p.UpdateBundleProduct(It.IsAny<BundleProduct>(), It.IsAny<string>()), Times.Never);
+        Assert.IsEmpty(bundle.BundleProducts);
+        _productServiceMock.Verify(p => p.InsertBundleProduct(It.IsAny<BundleProduct>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task InsertBundleProductModel_NewRowsGoAfterTheLast()
+    {
+        var bundle = new Product { Id = "main" };
+        bundle.BundleProducts.Add(new BundleProduct { Id = "row", ProductId = "existing", DisplayOrder = 5 });
+        _productServiceMock.Setup(p => p.GetProductById("main", It.IsAny<bool>())).ReturnsAsync(bundle);
+        foreach (var id in new[] { "first", "second" })
+        {
+            var product = new Product { Id = id };
+            _productServiceMock.Setup(p => p.GetProductById(id, It.IsAny<bool>())).ReturnsAsync(product);
+            _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        }
+
+        await _productBundleViewModelService.InsertBundleProductModel(new ProductModel.AddBundleProductModel {
+            ProductId = "main", SelectedProductIds = ["first", "second"]
+        });
+
+        Assert.AreEqual(6, bundle.BundleProducts.Single(x => x.ProductId == "first").DisplayOrder);
+        Assert.AreEqual(7, bundle.BundleProducts.Single(x => x.ProductId == "second").DisplayOrder);
     }
 }
