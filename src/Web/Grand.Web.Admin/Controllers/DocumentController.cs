@@ -1,5 +1,4 @@
-﻿using Grand.Business.Core.Interfaces.Customers;
-using Grand.Business.Core.Interfaces.Marketing.Documents;
+﻿using Grand.Business.Core.Interfaces.Marketing.Documents;
 using Grand.Domain.Permissions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Interfaces;
@@ -15,7 +14,6 @@ namespace Grand.Web.Admin.Controllers;
 [PermissionAuthorize(PermissionSystemName.Documents)]
 public class DocumentController : BaseAdminController
 {
-    private readonly ICustomerService _customerService;
     private readonly IDocumentService _documentService;
     private readonly IDocumentTypeService _documentTypeService;
     private readonly IDocumentViewModelService _documentViewModelService;
@@ -24,14 +22,12 @@ public class DocumentController : BaseAdminController
     public DocumentController(IDocumentViewModelService documentViewModelService,
         IDocumentService documentService,
         IDocumentTypeService documentTypeService,
-        IRequestTranslationService translationService,
-        ICustomerService customerService)
+        IRequestTranslationService translationService)
     {
         _documentViewModelService = documentViewModelService;
         _documentService = documentService;
         _documentTypeService = documentTypeService;
         _translationService = translationService;
-        _customerService = customerService;
     }
 
     public IActionResult Index()
@@ -47,9 +43,6 @@ public class DocumentController : BaseAdminController
     [PermissionAuthorizeAction(PermissionActionName.List)]
     public async Task<IActionResult> ListDocuments(DataSourceRequest command, DocumentListModel model)
     {
-        if (!string.IsNullOrEmpty(model.CustomerId))
-            model.SearchEmail = (await _customerService.GetCustomerById(model.CustomerId))?.Email;
-
         if (model.Reference > 0 && string.IsNullOrEmpty(model.ObjectId))
             return Json(new DataSourceResult {
                 Data = Enumerable.Empty<DocumentModel>(),
