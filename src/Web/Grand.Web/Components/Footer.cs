@@ -6,6 +6,7 @@ using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Knowledgebase;
 using Grand.Domain.News;
+using Grand.Domain.Orders;
 using Grand.Domain.Stores;
 using Grand.Domain.Tax;
 using Grand.Domain.Vendors;
@@ -25,6 +26,7 @@ public class FooterViewComponent : BaseViewComponent
     private readonly CommonSettings _commonSettings;
     private readonly KnowledgebaseSettings _knowledgebaseSettings;
     private readonly NewsSettings _newsSettings;
+    private readonly OrderSettings _orderSettings;
     private readonly IPageService _pageService;
     private readonly IRequestPermissionService _permissionService;
 
@@ -42,7 +44,8 @@ public class FooterViewComponent : BaseViewComponent
         KnowledgebaseSettings knowledgebaseSettings,
         NewsSettings newsSettings,
         VendorSettings vendorSettings,
-        CommonSettings commonSettings)
+        CommonSettings commonSettings,
+        OrderSettings orderSettings)
     {
         _contextAccessor = contextAccessor;
         _pageService = pageService;
@@ -55,6 +58,7 @@ public class FooterViewComponent : BaseViewComponent
         _newsSettings = newsSettings;
         _vendorSettings = vendorSettings;
         _commonSettings = commonSettings;
+        _orderSettings = orderSettings;
     }
 
     public async Task<IViewComponentResult> InvokeAsync()
@@ -108,6 +112,7 @@ public class FooterViewComponent : BaseViewComponent
             NewProductsEnabled = _catalogSettings.NewProductsEnabled,
             InclTax = _contextAccessor.WorkContext.TaxDisplayType == TaxDisplayType.IncludingTax,
             AllowCustomersToApplyForVendorAccount = _vendorSettings.AllowCustomersToApplyForVendorAccount,
+            ContractWithdrawalEnabled = _orderSettings.MerchandiseReturnsEnabled,
             Pages = pageModel
         };
 

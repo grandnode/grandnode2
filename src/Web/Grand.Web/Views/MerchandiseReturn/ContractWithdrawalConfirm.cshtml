@@ -1,0 +1,42 @@
+@model ContractWithdrawalModel
+@inject IPageHeadBuilder pagebuilder
+@{
+    Layout = "_SingleColumn";
+
+    //title
+    pagebuilder.AddTitleParts(Loc["MerchandiseReturns.Withdrawal"]);
+}
+@* the withdrawal from the contract, step two: the summary to confirm, then the acknowledgement.
+   The fields go back with the confirmation and the order is looked up again from them *@
+<div class="page contract-withdrawal-page">
+    <h1 class="generalTitle h2">@Loc["MerchandiseReturns.Withdrawal"]</h1>
+    @if (!string.IsNullOrEmpty(Model.Result))
+    {
+        <div class="result alert alert-info mt-3">
+            @Model.Result
+        </div>
+    }
+    else
+    {
+        <form asp-route="ContractWithdrawalConfirm" method="post">
+            <h2 class="h5">@Loc["MerchandiseReturns.Withdrawal.Summary"]</h2>
+            <dl class="row contract-withdrawal-summary">
+                <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.OrderNumber"]</dt>
+                <dd class="col-sm-8">@Model.OrderNumber</dd>
+                <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.Email"]</dt>
+                <dd class="col-sm-8">@Model.Email</dd>
+                <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.Name"]</dt>
+                <dd class="col-sm-8">@Model.Name</dd>
+            </dl>
+            <p>@Loc["MerchandiseReturns.Withdrawal.Summary.Text", Model.OrderNumber ?? "", Model.Quantity]</p>
+            <input type="hidden" asp-for="OrderNumber"/>
+            <input type="hidden" asp-for="Email"/>
+            <input type="hidden" asp-for="Name"/>
+            <div class="row text-xs-center mt-3">
+                <div class="col-12">
+                    <button type="submit" class="btn btn-primary contract-withdrawal-confirm-button">@Loc["MerchandiseReturns.Withdrawal.Confirm"]</button>
+                </div>
+            </div>
+        </form>
+    }
+</div>

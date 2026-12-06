@@ -15,6 +15,7 @@ using Grand.SharedKernel.Attributes;
 using Grand.Web.Commands.Models.Orders;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
+using Grand.Web.Common.Startup;
 using Grand.Web.Extensions;
 using Grand.Web.Services;
 using Grand.Web.Features.Models.Common;
@@ -24,8 +25,10 @@ using Grand.Web.Models.Orders;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Grand.Web.Common.Localization;
+using System.Globalization;
 
 namespace Grand.Web.Controllers;
 
@@ -188,6 +191,22 @@ public class MerchandiseReturnController : BasePublicController
 
         var guest = await GrantedGuest(order);
         return guest != null ? (merchandiseReturn, order, guest) : (null, null, null);
+    }
+
+    /// <summary>
+    ///     The order of the current store a withdrawal names by its number and e-mail address; null, with the same
+    ///     error whatever did not match, otherwise
+    /// </summary>
+    private async Task<Order?> WithdrawalOrder(ContractWithdrawalModel model)
+    {
+        var order = await _mediator.Send(new GetContractWithdrawalOrder {
+            OrderNumber = model.OrderNumber,
+            Email = model.Email,
+            StoreId = _contextAccessor.StoreContext.CurrentStore.Id
+        });
+        if (order == null)
+            ModelState.AddModelError("", _translationService.GetResource("MerchandiseReturns.Withdrawal.NotFound"));
+        return order;
     }
 
     /// <summary>
@@ -546,6 +565,91 @@ public class MerchandiseReturnController : BasePublicController
             Error(_translationService.GetResource(error));
 
         return RedirectToRoute("MerchandiseReturnDetails", new { merchandiseReturnId = merchandiseReturn.Id });
+    }
+
+    /// <summary>
+    ///     The withdrawal from the contract: the order's number, the e-mail address it was placed with and the
+    ///     customer's name. A customer who comes from one of their orders finds it filled in
+    /// </summary>
+    [HttpGet]
+    public virtual async Task<IActionResult> ContractWithdrawal(string? orderId)
+    {
+        if (!_orderSettings.MerchandiseReturnsEnabled)
+            return RedirectToRoute("HomePage");
+
+        var model = new ContractWithdrawalModel();
+        if (string.IsNullOrEmpty(orderId))
+            return View(model);
+
+        //only an order the visitor may open already: another's stays empty, as when no order was named
+        var (order, customer) = await CustomerOrder(orderId);
+        if (order == null || customer == null)
+            return View(model);
+
+        model.OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture);
+        model.Email = string.IsNullOrEmpty(order.BillingAddress?.Email)
+            ? order.CustomerEmail
+            : order.BillingAddress.Email;
+        var billingName = $"{order.BillingAddress?.FirstName} {order.BillingAddress?.LastName}".Trim();
+        model.Name = string.IsNullOrEmpty(billingName) ? customer.GetFullName() : billingName;
+        return View(model);
+    }
+
+    /// <summary>
+    ///     The first step of the withdrawal: the order named is looked up, and the summary to confirm is shown. A
+    ///     wrong number, a wrong address and another store's order get the same answer from the validator
+    /// </summary>
+    [HttpPost]
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
+    public virtual async Task<IActionResult> ContractWithdrawal(ContractWithdrawalModel model)
+    {
+        if (!_orderSettings.MerchandiseReturnsEnabled)
+            //with a body: an empty 404 of a POST is re-executed as a POST of the not-found page
+            return NotFound("The page was not found.");
+
+        var order = ModelState.IsValid ? await WithdrawalOrder(model) : null;
+        if (order == null)
+            return View(model);
+
+        model.OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture);
+        model.Quantity = (await _mediator.Send(new GetReturnableQuantitiesQuery { Order = order })).Values.Sum();
+        return View("ContractWithdrawalConfirm", model);
+    }
+
+    /// <summary>
+    ///     The second step of the withdrawal: the order is looked up again from the fields of the summary, and one
+    ///     return of everything still returnable is saved and acknowledged by e-mail
+    /// </summary>
+    [HttpPost]
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
+    public virtual async Task<IActionResult> ContractWithdrawalConfirm(ContractWithdrawalModel model)
+    {
+        if (!_orderSettings.MerchandiseReturnsEnabled)
+            return NotFound("The page was not found.");
+
+        var order = ModelState.IsValid ? await WithdrawalOrder(model) : null;
+        if (order == null)
+            return View("ContractWithdrawal", model);
+
+        var result = await _mediator.Send(new ContractWithdrawalCommand {
+            Order = order,
+            Name = model.Name!.Trim(),
+            Email = model.Email!.Trim(),
+            LanguageId = _contextAccessor.WorkContext.WorkingLanguage.Id,
+            Host = _contextAccessor.StoreContext.CurrentHost
+        });
+        if (result.Error != null || result.MerchandiseReturns.Count == 0)
+        {
+            //e.g. another return took the quantity since the summary was shown
+            ModelState.AddModelError("",
+                _translationService.GetResource(result.Error ?? MerchandiseReturnErrors.SubmitNothingToReturn));
+            return View("ContractWithdrawal", model);
+        }
+
+        model.OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture);
+        model.Result = string.Format(_translationService.GetResource("MerchandiseReturns.Withdrawal.Done"),
+            model.OrderNumber);
+        return View("ContractWithdrawalConfirm", model);
     }
 
     /// <summary>

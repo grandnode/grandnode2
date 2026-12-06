@@ -27,7 +27,9 @@ public class StorefrontFormRateLimitTests
         [typeof(NewsController), nameof(NewsController.NewsCommentAdd)],
         [typeof(NewsletterController), nameof(NewsletterController.SubscribeNewsletter)],
         [typeof(AccountController), nameof(AccountController.PasswordRecovery)],
-        [typeof(ShoppingCartController), nameof(ShoppingCartController.UploadFileCheckoutAttribute)]
+        [typeof(ShoppingCartController), nameof(ShoppingCartController.UploadFileCheckoutAttribute)],
+        [typeof(MerchandiseReturnController), nameof(MerchandiseReturnController.ContractWithdrawal)],
+        [typeof(MerchandiseReturnController), nameof(MerchandiseReturnController.ContractWithdrawalConfirm)]
     ];
 
     [TestMethod]

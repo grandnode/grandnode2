@@ -763,6 +763,15 @@ public class EndpointProvider : IEndpointProvider
         endpointRouteBuilder.MapControllerRoute("MerchandiseReturnInStorePoints",
             pattern + "merchandisereturninstorepoints",
             new { controller = "MerchandiseReturn", action = "InStoreReturnPoints" });
+
+        //the withdrawal from the contract, open to every visitor: the form, then the summary to confirm
+        endpointRouteBuilder.MapControllerRoute("ContractWithdrawal",
+            pattern + "withdrawal",
+            new { controller = "MerchandiseReturn", action = "ContractWithdrawal" });
+
+        endpointRouteBuilder.MapControllerRoute("ContractWithdrawalConfirm",
+            pattern + "withdrawal/confirm",
+            new { controller = "MerchandiseReturn", action = "ContractWithdrawalConfirm" });
     }
 
     private void RegisterDownloadRoute(IEndpointRouteBuilder endpointRouteBuilder, string pattern)

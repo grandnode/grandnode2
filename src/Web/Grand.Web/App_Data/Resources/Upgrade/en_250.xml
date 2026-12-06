@@ -3102,6 +3102,57 @@
 	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
 		<Value>{0} (deleted)</Value>
 	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal" Area="Front">
+		<Value>Withdraw from contract</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Comments" Area="Front">
+		<Value>Withdrawal from the contract, declared online by {0} ({1}).</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Confirm" Area="Front">
+		<Value>Confirm withdrawal</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Continue" Area="Front">
+		<Value>Continue</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Done" Area="Front">
+		<Value>We have received your withdrawal from the contract of order {0}. A confirmation is on its way to the e-mail address of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email" Area="Front">
+		<Value>E-mail address of the order</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email.Required" Area="Front">
+		<Value>Enter the e-mail address of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Intro" Area="Front">
+		<Value>Withdraw from the contract of your order within the withdrawal period. You do not have to give a reason. Enter the order number, the e-mail address the order was placed with and your name, then confirm the withdrawal in the next step.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name" Area="Front">
+		<Value>Your name</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.Required" Area="Front">
+		<Value>Enter your name.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.TooLong" Area="Front">
+		<Value>The name is too long.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.NotAvailable" Area="Front">
+		<Value>Nothing in this order can be withdrawn from now: the withdrawal period has ended, or the items have not been delivered yet, were returned already or cannot be returned.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.NotFound" Area="Front">
+		<Value>No order matches this order number and e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber" Area="Front">
+		<Value>Order number</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber.Required" Area="Front">
+		<Value>Enter the order number.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary" Area="Front">
+		<Value>Confirm your withdrawal</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Text" Area="Front">
+		<Value>You are withdrawing from the contract of order {0}. The withdrawal covers {1} item(s) that can still be returned. A confirmation is sent to the e-mail address of the order, and the store tells you how to send the items back.</Value>
+	</Resource>
 	<Resource Name="Account.Documents.Amount" Area="Front">
 		<Value>Total amount</Value>
 	</Resource>

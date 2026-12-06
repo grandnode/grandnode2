@@ -701,6 +701,7 @@
                             @if (Model.IsMerchandiseReturnAllowed)
                             {
                                 <input type="button" value="@Loc["Order.ReturnItems"]" class="btn btn-outline-info return-items-button" onclick="location = ('@Url.RouteUrl("MerchandiseReturn", new { orderId = Model.Id })    ')"/>
+                                <a class="btn btn-outline-info contract-withdrawal-button" href="@Url.RouteUrl("ContractWithdrawal", new { orderId = Model.Id })">@Loc["MerchandiseReturns.Withdrawal"]</a>
                             }
                             @if (Model.HasMerchandiseReturns)
                             {

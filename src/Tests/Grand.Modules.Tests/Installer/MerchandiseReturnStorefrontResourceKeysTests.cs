@@ -32,7 +32,16 @@ public class MerchandiseReturnStorefrontResourceKeysTests
         "PDFMerchandiseReturn.ProductName", "PDFMerchandiseReturn.Quantity", "PDFMerchandiseReturn.Reason",
         "PDFMerchandiseReturn.Method", "PDFMerchandiseReturn.SendTo", "PDFMerchandiseReturn.DropOffPoint",
         "PDFMerchandiseReturn.ReturnCode", "PDFMerchandiseReturn.Company", "PDFMerchandiseReturn.Name",
-        "PDFMerchandiseReturn.Phone", "PDFMerchandiseReturn.Address"
+        "PDFMerchandiseReturn.Phone", "PDFMerchandiseReturn.Address",
+        "MerchandiseReturns.Withdrawal", "MerchandiseReturns.Withdrawal.Comments",
+        "MerchandiseReturns.Withdrawal.Confirm", "MerchandiseReturns.Withdrawal.Continue",
+        "MerchandiseReturns.Withdrawal.Done", "MerchandiseReturns.Withdrawal.Email",
+        "MerchandiseReturns.Withdrawal.Email.Required", "MerchandiseReturns.Withdrawal.Intro",
+        "MerchandiseReturns.Withdrawal.Name", "MerchandiseReturns.Withdrawal.Name.Required",
+        "MerchandiseReturns.Withdrawal.Name.TooLong", "MerchandiseReturns.Withdrawal.NotAvailable",
+        "MerchandiseReturns.Withdrawal.NotFound", "MerchandiseReturns.Withdrawal.OrderNumber",
+        "MerchandiseReturns.Withdrawal.OrderNumber.Required", "MerchandiseReturns.Withdrawal.Summary",
+        "MerchandiseReturns.Withdrawal.Summary.Text"
     ];
 
     private static string Resources =>
