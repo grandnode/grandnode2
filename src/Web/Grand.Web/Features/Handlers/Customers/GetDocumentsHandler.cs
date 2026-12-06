@@ -34,11 +34,10 @@ public class GetDocumentsHandler : IRequestHandler<GetDocuments, DocumentsModel>
         var model = new DocumentsModel {
             CustomerId = request.Customer.Id
         };
-        var documents = await _documentService.GetAll(email: request.Customer.Email,
-            pageIndex: request.Command.PageNumber - 1,
-            pageSize: request.Command.PageSize);
+        var documents = await _documentService.GetByCustomer(request.Customer, request.Store.Id,
+            request.Command.PageNumber - 1, request.Command.PageSize);
         model.PagingContext.LoadPagedList(documents);
-        foreach (var item in documents.Where(x => x.Published).OrderBy(x => x.DisplayOrder))
+        foreach (var item in documents)
         {
             var doc = new Document {
                 Id = item.Id,

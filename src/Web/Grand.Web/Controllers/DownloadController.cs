@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Marketing.Documents;
 using Grand.Business.Core.Interfaces.Storage;
@@ -456,17 +457,25 @@ public class DownloadController : BasePublicController
 
     [HttpGet]
     public virtual async Task<IActionResult> GetDocumentFile(string documentId,
-        [FromServices] IDocumentService documentService)
+        [FromServices] IDocumentService documentService,
+        [FromServices] IAclService aclService)
     {
         if (string.IsNullOrEmpty(documentId))
             return Content("Download is not available.");
 
+        var customer = _contextAccessor.WorkContext.CurrentCustomer;
+        if (customer == null || !await _groupService.IsRegistered(customer))
+            return Challenge();
+
+        //a document of another customer answers the same as a missing one
         var document = await documentService.GetById(documentId);
-        if (document is not { Published: true })
+        if (document is not { Published: true } || document.CustomerId != customer.Id)
             return NotFound();
 
-        if (_contextAccessor.WorkContext.CurrentCustomer == null || document.CustomerId != _contextAccessor.WorkContext.CurrentCustomer.Id)
-            return Challenge();
+        //ACL (access control list) and store access
+        if (!aclService.Authorize(document, customer) ||
+            !aclService.Authorize(document, _contextAccessor.StoreContext.CurrentStore.Id))
+            return NotFound();
 
         var download = await _downloadService.GetDownloadById(document.DownloadId);
         if (download == null)

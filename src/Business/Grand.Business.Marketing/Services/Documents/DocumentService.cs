@@ -2,7 +2,9 @@
 using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Common;
+using Grand.Domain.Customers;
 using Grand.Domain.Documents;
+using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
 
@@ -10,13 +12,16 @@ namespace Grand.Business.Marketing.Services.Documents;
 
 public class DocumentService : IDocumentService
 {
+    private readonly AccessControlConfig _accessControlConfig;
     private readonly IRepository<Document> _documentRepository;
     private readonly IMediator _mediator;
 
-    public DocumentService(IRepository<Document> documentRepository, IMediator mediator)
+    public DocumentService(IRepository<Document> documentRepository, IMediator mediator,
+        AccessControlConfig accessControlConfig)
     {
         _documentRepository = documentRepository;
         _mediator = mediator;
+        _accessControlConfig = accessControlConfig;
     }
 
     public virtual async Task Delete(Document document)
@@ -91,5 +96,33 @@ public class DocumentService : IDocumentService
 
         //event notification
         await _mediator.EntityUpdated(document);
+    }
+
+    public virtual async Task<IPagedList<Document>> GetByCustomer(Customer customer, string storeId,
+        int pageIndex = 0, int pageSize = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        ArgumentException.ThrowIfNullOrEmpty(customer.Id);
+
+        var query = from d in _documentRepository.Table
+            where d.CustomerId == customer.Id && d.Published
+            select d;
+
+        if (!_accessControlConfig.IgnoreAcl)
+        {
+            var allowedCustomerGroupsIds = customer.GetCustomerGroupIds();
+            query = from d in query
+                where !d.LimitedToGroups || allowedCustomerGroupsIds.Any(x => d.CustomerGroups.Contains(x))
+                select d;
+        }
+
+        //Store acl
+        if (!string.IsNullOrEmpty(storeId) && !_accessControlConfig.IgnoreStoreLimitations)
+            query = from d in query
+                where !d.LimitedToStores || d.Stores.Contains(storeId)
+                select d;
+
+        query = query.OrderBy(d => d.DisplayOrder).ThenBy(d => d.Id);
+        return await _documentRepository.PagedAsync(query, pageIndex, pageSize);
     }
 }
