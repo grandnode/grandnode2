@@ -50,9 +50,10 @@ public class ProductPriceHistoryService : IProductPriceHistoryService
         var change = new ProductPriceHistory { ProductId = productId, Price = price, PreviousPrice = previousPrice };
         await _productPriceHistoryRepository.InsertAsync(change);
 
-        //a change older than the period decides no lowest price any more: the previous price of the first change
-        //within the period is the price at its start; one day more covers a store that reads dates as local time
-        var obsoleteBeforeUtc = DateTime.UtcNow.AddDays(-(LowestPriceDays + 1));
+        //the period reaches back from this change at most, so an older change decides no lowest price any more: the
+        //previous price of the first change within the period is the price at its start; one day more covers a store
+        //that reads dates as local time
+        var obsoleteBeforeUtc = change.CreatedOnUtc.ToUniversalTime().AddDays(-(LowestPriceDays + 1));
         await _productPriceHistoryRepository.DeleteManyAsync(x =>
             x.ProductId == productId && x.CreatedOnUtc < obsoleteBeforeUtc);
 
@@ -61,9 +62,7 @@ public class ProductPriceHistoryService : IProductPriceHistoryService
     }
 
     /// <summary>
-    ///     Gets the lowest base price of each product in the last 30 days: the price in effect at the start of that
-    ///     period, every price set within it, and the current price. A product without recorded changes in that period
-    ///     gets its current price
+    ///     Gets the lowest base price of each product in the 30 days before its price reduction - see LowestPrice
     /// </summary>
     /// <param name="products">Products</param>
     /// <returns>The lowest base price by product identifier, in the primary store currency, as Product.Price is</returns>
@@ -94,24 +93,39 @@ public class ProductPriceHistoryService : IProductPriceHistoryService
                     () => Task.FromResult<IList<ProductPriceHistory>>(loaded[id].ToList()));
         }
 
-        var sinceUtc = DateTime.UtcNow.AddDays(-LowestPriceDays);
-        return distinctProducts.ToDictionary(x => x.Id, x => LowestPrice(x.Price, changes[x.Id], sinceUtc));
+        var nowUtc = DateTime.UtcNow;
+        return distinctProducts.ToDictionary(x => x.Id, x => LowestPrice(x.Price, changes[x.Id], nowUtc));
     }
 
     /// <summary>
-    ///     The lowest base price since a moment: the current price, and the price set and the price replaced by every
-    ///     change since then - the price replaced by the first of them is the one in effect at the start
+    ///     The lowest base price of the 30 days before the price reduction (Directive 98/6/EC, art. 6a). When the current
+    ///     price came from a decrease, the period is the 30 days before that decrease, however long ago it was, and the
+    ///     reduced price itself does not count. Otherwise - no history, or the last change was not a decrease, as with a
+    ///     discount on an unchanged price - it is the 30 days before now, the current price included. Within the period
+    ///     count the price set and the price replaced by every change: the price replaced by the first of them is the
+    ///     one in effect at its start
     /// </summary>
     /// <param name="currentPrice">The current base price</param>
     /// <param name="changes">The recorded changes of the product, in any order</param>
-    /// <param name="sinceUtc">The start of the period</param>
-    public static double LowestPrice(double currentPrice, IEnumerable<ProductPriceHistory> changes, DateTime sinceUtc)
+    /// <param name="nowUtc">The current moment</param>
+    public static double LowestPrice(double currentPrice, IEnumerable<ProductPriceHistory> changes, DateTime nowUtc)
     {
-        var lowest = currentPrice;
         //a store that reads dates as local time returns them as such
-        foreach (var change in changes.Where(x => x.CreatedOnUtc.ToUniversalTime() >= sinceUtc))
-            lowest = Math.Min(lowest, Math.Min(change.Price, change.PreviousPrice));
+        var ordered = changes.Select(x => (Change: x, DateUtc: x.CreatedOnUtc.ToUniversalTime()))
+            .OrderBy(x => x.DateUtc).ToList();
 
-        return lowest;
+        //the current price came from a decrease when the last change lowered the price to it
+        if (ordered.Count > 0 && ordered[^1] is var (last, lastUtc) && last.Price < last.PreviousPrice &&
+            last.Price.Equals(currentPrice))
+        {
+            var startUtc = lastUtc.AddDays(-LowestPriceDays);
+            return ordered.Take(ordered.Count - 1).Where(x => x.DateUtc >= startUtc)
+                .Aggregate(last.PreviousPrice,
+                    (lowest, x) => Math.Min(lowest, Math.Min(x.Change.Price, x.Change.PreviousPrice)));
+        }
+
+        var sinceUtc = nowUtc.AddDays(-LowestPriceDays);
+        return ordered.Where(x => x.DateUtc >= sinceUtc)
+            .Aggregate(currentPrice, (lowest, x) => Math.Min(lowest, Math.Min(x.Change.Price, x.Change.PreviousPrice)));
     }
 }

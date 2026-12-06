@@ -116,6 +116,18 @@ public class ProductPriceHistoryServiceTests
     }
 
     [TestMethod]
+    public async Task GetLowestPrices_DecreasedLongAgo_ReturnsThePriceBeforeTheDecrease()
+    {
+        var product = new Product { Id = Guid.NewGuid().ToString("N"), Price = 80 };
+        await InsertChange(product.Id, 120, 100, 55);
+        await InsertChange(product.Id, 100, 80, 40);
+
+        var result = await _service.GetLowestPrices([product]);
+
+        Assert.AreEqual(100, result[product.Id]);
+    }
+
+    [TestMethod]
     public async Task GetLowestPrices_SeveralProducts_ReadsEachOnesOwnChanges()
     {
         var raised = new Product { Id = Guid.NewGuid().ToString("N"), Price = 50 };
@@ -165,57 +177,84 @@ public class ProductPriceHistoryServiceTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    private static ProductPriceHistory Change(double previousPrice, double price, double daysAgo) =>
+        new() { PreviousPrice = previousPrice, Price = price, CreatedOnUtc = DateTime.UtcNow.AddDays(-daysAgo) };
+
     [TestMethod]
-    public void LowestPrice_NoChanges_IsTheCurrentPrice()
+    public void LowestPrice_NoHistory_IsTheCurrentPrice()
     {
-        Assert.AreEqual(25, ProductPriceHistoryService.LowestPrice(25, [], DateTime.UtcNow.AddDays(-30)));
+        Assert.AreEqual(25, ProductPriceHistoryService.LowestPrice(25, [], DateTime.UtcNow));
     }
 
     [TestMethod]
-    public void LowestPrice_ChangesWithinThePeriod_IsTheLowestOfThemAndThePriceAtTheStart()
+    public void LowestPrice_DecreasedToday_IsThePriceBeforeTheDecrease()
     {
-        var since = DateTime.UtcNow.AddDays(-30);
-        //100 at the start of the period, then 70, then 120
-        ProductPriceHistory[] changes = [
-            new() { PreviousPrice = 70, Price = 120, CreatedOnUtc = DateTime.UtcNow.AddDays(-2) },
-            new() { PreviousPrice = 100, Price = 70, CreatedOnUtc = DateTime.UtcNow.AddDays(-20) }
-        ];
+        //100 for weeks, then 80 today
+        ProductPriceHistory[] changes = [Change(90, 100, 50), Change(100, 80, 0)];
 
-        Assert.AreEqual(70, ProductPriceHistoryService.LowestPrice(120, changes, since));
+        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow));
     }
 
     [TestMethod]
-    public void LowestPrice_PriceBeforeThePeriodWasLower_IsNotCounted()
+    public void LowestPrice_DecreasedLongAgo_IsStillThePriceBeforeTheDecrease()
     {
-        var since = DateTime.UtcNow.AddDays(-30);
-        //60 until 45 days ago, then 90, then 80 ten days ago
-        ProductPriceHistory[] changes = [
-            new() { PreviousPrice = 60, Price = 90, CreatedOnUtc = DateTime.UtcNow.AddDays(-45) },
-            new() { PreviousPrice = 90, Price = 80, CreatedOnUtc = DateTime.UtcNow.AddDays(-10) }
-        ];
+        //100 -> 80 forty days ago, nothing since
+        ProductPriceHistory[] changes = [Change(100, 80, 40)];
 
-        Assert.AreEqual(80, ProductPriceHistoryService.LowestPrice(80, changes, since));
+        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow));
     }
 
     [TestMethod]
-    public void LowestPrice_PriceAtTheStartWasLowest_IsThePriceTheFirstChangeReplaced()
+    public void LowestPrice_TwoDecreases_IsTheLowestOfTheMonthBeforeTheLastOne()
     {
-        var since = DateTime.UtcNow.AddDays(-30);
-        ProductPriceHistory[] changes = [
-            new() { PreviousPrice = 50, Price = 90, CreatedOnUtc = DateTime.UtcNow.AddDays(-10) }
-        ];
+        //100 -> 90 ten days ago, 90 -> 80 today
+        ProductPriceHistory[] changes = [Change(100, 90, 10), Change(90, 80, 0)];
 
-        Assert.AreEqual(50, ProductPriceHistoryService.LowestPrice(90, changes, since));
+        Assert.AreEqual(90, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow));
+    }
+
+    [TestMethod]
+    public void LowestPrice_Decrease_CountsOnlyTheMonthBeforeIt()
+    {
+        //70 until 50 days ago, then 120; 120 -> 100 five days ago: 70 applied more than 30 days before the decrease
+        ProductPriceHistory[] changes = [Change(70, 120, 50), Change(120, 100, 5)];
+
+        Assert.AreEqual(120, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow));
+    }
+
+    [TestMethod]
+    public void LowestPrice_IncreasedWithinTheLastMonth_IsThePriceBeforeTheIncrease()
+    {
+        //80 -> 100 ten days ago; a discount on 100 shows a reduction from 100, and 80 applied within 30 days
+        ProductPriceHistory[] changes = [Change(80, 100, 10)];
+
+        Assert.AreEqual(80, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow));
+    }
+
+    [TestMethod]
+    public void LowestPrice_IncreasedBeforeTheLastMonth_IsTheCurrentPrice()
+    {
+        ProductPriceHistory[] changes = [Change(80, 100, 45)];
+
+        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow));
+    }
+
+    [TestMethod]
+    public void LowestPrice_LastDecreaseNotTheCurrentPrice_CountsTheLastMonthWithTheCurrentPrice()
+    {
+        //the price was changed without a record afterwards: the decrease does not describe the current price
+        ProductPriceHistory[] changes = [Change(100, 80, 5)];
+
+        Assert.AreEqual(60, ProductPriceHistoryService.LowestPrice(60, changes, DateTime.UtcNow));
     }
 
     [TestMethod]
     public void LowestPrice_DateReadAsLocalTime_IsComparedInUtc()
     {
-        var since = DateTime.UtcNow.AddDays(-30);
         ProductPriceHistory[] changes = [
             new() { PreviousPrice = 50, Price = 90, CreatedOnUtc = DateTime.UtcNow.AddDays(-10).ToLocalTime() }
         ];
 
-        Assert.AreEqual(50, ProductPriceHistoryService.LowestPrice(90, changes, since));
+        Assert.AreEqual(50, ProductPriceHistoryService.LowestPrice(90, changes, DateTime.UtcNow));
     }
 }

@@ -163,7 +163,7 @@ public class ProductDetailsModel : BaseEntityModel
         public string? PriceWithDiscount { get; set; }
 
         /// <summary>
-        ///     The lowest price of the last 30 days, set only when a price reduction is shown
+        ///     The lowest price of the 30 days before the price reduction, set only when a reduction is shown
         /// </summary>
         public string? LowestPrice30Days { get; set; }
 

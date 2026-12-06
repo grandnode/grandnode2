@@ -17,9 +17,9 @@ public interface IProductPriceHistoryService
     Task InsertPriceChange(string productId, double previousPrice, double price);
 
     /// <summary>
-    ///     Gets the lowest base price of each product in the last 30 days: the price in effect at the start of that
-    ///     period, every price set within it, and the current price. A product without recorded changes in that period
-    ///     gets its current price
+    ///     Gets the lowest base price of each product in the 30 days before its price reduction: before the decrease
+    ///     that set the current price, without the reduced price itself; when the current price did not come from a
+    ///     decrease, the last 30 days with the current price. A product without recorded changes gets its current price
     /// </summary>
     /// <param name="products">Products</param>
     /// <returns>The lowest base price by product identifier, in the primary store currency, as Product.Price is</returns>

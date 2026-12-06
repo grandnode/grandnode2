@@ -3103,7 +3103,7 @@
 		<Value>{0} (deleted)</Value>
 	</Resource>
 	<Resource Name="Products.Price.LowestPrice30Days" Area="Front">
-		<Value>Lowest price in the last 30 days</Value>
+		<Value>Lowest price in the 30 days before the reduction</Value>
 	</Resource>
 	<Resource Name="Account.Documents.Amount" Area="Front">
 		<Value>Total amount</Value>
