@@ -27,6 +27,12 @@ public class MerchandiseReturnSubmitRequest
     ///     How the customer sends the items back; null when no return shipping option was picked
     /// </summary>
     public ReturnShippingChoice? ReturnShipping { get; set; }
+
+    /// <summary>
+    ///     The customer is not asked how the items go back, e.g. when they withdraw from the contract: no return method
+    ///     is resolved, and the items are sent back as they are in a store that offers none
+    /// </summary>
+    public bool WithoutReturnShipping { get; set; }
 }
 
 /// <summary>
