@@ -16,6 +16,8 @@ public class ProductDto : BaseApiEntityModel
     [SanitizeHtml]
     public string? FullDescription { get; set; }
     [NoHtml]
+    public string? SafetyInformation { get; set; }
+    [NoHtml]
     public string? AdminComment { get; set; }
     public string? ProductLayoutId { get; set; }
     public string? BrandId { get; set; }

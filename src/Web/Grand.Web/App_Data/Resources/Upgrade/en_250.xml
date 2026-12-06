@@ -3102,6 +3102,57 @@
 	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
 		<Value>{0} (deleted)</Value>
 	</Resource>
+	<Resource Name="Admin.Catalog.Brands.ProductSafety" Area="Admin">
+		<Value>Product safety</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.PostalAddress" Area="Admin">
+		<Value>Postal address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.PostalAddress.Hint" Area="Admin">
+		<Value>The postal address of the manufacturer, shown on the page of every product of this brand (EU General Product Safety Regulation). One line per address line.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ElectronicAddress" Area="Admin">
+		<Value>Electronic address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ElectronicAddress.Hint" Area="Admin">
+		<Value>The e-mail address or contact page URL of the manufacturer, shown on the page of every product of this brand.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ResponsiblePersonName" Area="Admin">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ResponsiblePersonName.Hint" Area="Admin">
+		<Value>For a manufacturer established outside the EU: the name of the economic operator responsible for its products in the EU (importer, authorised representative or fulfilment service provider).</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ResponsiblePersonPostalAddress" Area="Admin">
+		<Value>Responsible person postal address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ResponsiblePersonPostalAddress.Hint" Area="Admin">
+		<Value>The postal address of the responsible person in the EU. One line per address line.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ResponsiblePersonElectronicAddress" Area="Admin">
+		<Value>Responsible person electronic address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.ResponsiblePersonElectronicAddress.Hint" Area="Admin">
+		<Value>The e-mail address or contact page URL of the responsible person in the EU.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation" Area="Admin">
+		<Value>Safety information</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation.Hint" Area="Admin">
+		<Value>Warnings and safety information shown on the product page, in the customer's language. Plain text: line breaks are kept, HTML is not allowed.</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety" Area="Front">
+		<Value>Product safety</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.Brand" Area="Front">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.ResponsiblePerson" Area="Front">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.SafetyInformation" Area="Front">
+		<Value>Warnings and safety information</Value>
+	</Resource>
 	<Resource Name="Account.Documents.Amount" Area="Front">
 		<Value>Total amount</Value>
 	</Resource>

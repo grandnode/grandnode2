@@ -1,15 +1,49 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Products;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Media;
 using Grand.SharedKernel;
+using Grand.Web.Models.Catalog;
 
 namespace Grand.Web.Extensions;
 
 public static class ProductExtensions
 {
+    /// <summary>
+    ///     The product safety section of a product page: the maker (the brand, published or not - a brand
+    ///     kept off the storefront still makes the product), the responsible person in the EU and the
+    ///     product's safety information. Null when none of them is filled in, so nothing is rendered.
+    /// </summary>
+    /// <param name="product">Product</param>
+    /// <param name="brand">The product's brand, already loaded; null when it has none</param>
+    /// <param name="languageId">Language the brand name and the safety information are shown in</param>
+    public static ProductDetailsModel.ProductSafetyModel? ToProductSafetyModel(this Product product, Brand? brand,
+        string languageId)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+
+        var model = new ProductDetailsModel.ProductSafetyModel {
+            SafetyInformation = product.GetTranslation(x => x.SafetyInformation, languageId)
+        };
+        if (brand != null)
+        {
+            model.BrandName = brand.GetTranslation(x => x.Name, languageId);
+            model.PostalAddress = brand.PostalAddress;
+            model.ElectronicAddress = brand.ElectronicAddress;
+            model.ResponsiblePersonName = brand.ResponsiblePersonName;
+            model.ResponsiblePersonPostalAddress = brand.ResponsiblePersonPostalAddress;
+            model.ResponsiblePersonElectronicAddress = brand.ResponsiblePersonElectronicAddress;
+        }
+
+        return model.HasBrandContact || model.HasResponsiblePerson ||
+               !string.IsNullOrWhiteSpace(model.SafetyInformation)
+            ? model
+            : null;
+    }
+
     /// <summary>
     ///     The schema.org ItemAvailability URL of an availability, for microdata and JSON-LD
     /// </summary>

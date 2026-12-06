@@ -31,6 +31,31 @@ public class Brand : BaseEntity, ITranslationEntity, ISlugEntity, IGroupLinkEnti
     public string? BottomDescription { get; set; }
 
     /// <summary>
+    ///     Gets or sets the postal address of the brand's maker (plain text, one line per address line)
+    /// </summary>
+    public string? PostalAddress { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the electronic address of the brand's maker: an e-mail address or a contact URL
+    /// </summary>
+    public string? ElectronicAddress { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the name of the responsible person in the EU, for a maker established outside the EU
+    /// </summary>
+    public string? ResponsiblePersonName { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the postal address of the responsible person in the EU (plain text)
+    /// </summary>
+    public string? ResponsiblePersonPostalAddress { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the electronic address of the responsible person in the EU: an e-mail address or a contact URL
+    /// </summary>
+    public string? ResponsiblePersonElectronicAddress { get; set; }
+
+    /// <summary>
     ///     Gets or sets a value of used brand layout identifier
     /// </summary>
     [AuditReference(typeof(BrandLayout))]

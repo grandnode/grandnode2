@@ -421,6 +421,9 @@
                 <admin-textarea asp-for="@Model.Locales[item].ShortDescription"></admin-textarea>
             </admin-field>
             <admin-field asp-for="@Model.Locales[item].FullDescription" asp-template="Editor"/>
+            <admin-field asp-for="@Model.Locales[item].SafetyInformation">
+                <admin-textarea asp-for="@Model.Locales[item].SafetyInformation"></admin-textarea>
+            </admin-field>
             <input asp-for="@Model.Locales[item].LanguageId" type="hidden"/>
         </div>;
 }
@@ -433,6 +436,9 @@
                 <admin-textarea asp-for="ShortDescription"></admin-textarea>
             </admin-field>
             <admin-field asp-for="FullDescription" asp-template="Editor"/>
+            <admin-field asp-for="SafetyInformation">
+                <admin-textarea asp-for="SafetyInformation"></admin-textarea>
+            </admin-field>
         </div>
     </localized-editor>
 </admin-card>

@@ -3,6 +3,7 @@
   Name: Laptop Pro,
   ShortDescription: High-performance laptop,
   FullDescription: Full description,
+  SafetyInformation: Do not cover the vents.,
   ShowOnHomePage: false,
   BestSeller: false,
   AllowCustomerReviews: false,

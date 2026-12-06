@@ -7,6 +7,7 @@
   Name: Laptop Pro,
   ShortDescription: High-performance laptop,
   FullDescription: A full description of the laptop,
+  SafetyInformation: Do not cover the vents.,
   AdminComment: Internal note,
   BrandId: brand-001,
   VendorId: vendor-001,

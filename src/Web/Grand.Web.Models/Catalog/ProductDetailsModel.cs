@@ -30,6 +30,13 @@ public class ProductDetailsModel : BaseEntityModel
     public bool ShowGtin { get; set; }
     public string? Gtin { get; set; }
     public BrandBriefInfoModel? BrandModel { get; set; }
+
+    /// <summary>
+    ///     Who makes the product, the responsible person in the EU and the safety information;
+    ///     null when none of it is filled in
+    /// </summary>
+    public ProductSafetyModel? ProductSafety { get; set; }
+
     public bool ShowVendor { get; set; }
     public VendorBriefInfoModel? VendorModel { get; set; }
     public bool HasSampleDownload { get; set; }
@@ -302,6 +309,25 @@ public class ProductDetailsModel : BaseEntityModel
         public int StockQuantity { get; set; }
         public int ReservedQuantity { get; set; }
         public bool Selected { get; set; }
+    }
+
+    public class ProductSafetyModel : BaseModel
+    {
+        public string? BrandName { get; set; }
+        public string? PostalAddress { get; set; }
+        public string? ElectronicAddress { get; set; }
+        public string? ResponsiblePersonName { get; set; }
+        public string? ResponsiblePersonPostalAddress { get; set; }
+        public string? ResponsiblePersonElectronicAddress { get; set; }
+        public string? SafetyInformation { get; set; }
+
+        public bool HasBrandContact =>
+            !string.IsNullOrWhiteSpace(PostalAddress) || !string.IsNullOrWhiteSpace(ElectronicAddress);
+
+        public bool HasResponsiblePerson =>
+            !string.IsNullOrWhiteSpace(ResponsiblePersonName) ||
+            !string.IsNullOrWhiteSpace(ResponsiblePersonPostalAddress) ||
+            !string.IsNullOrWhiteSpace(ResponsiblePersonElectronicAddress);
     }
 
     #endregion

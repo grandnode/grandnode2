@@ -141,6 +141,12 @@
                                 <partial name="Partials/ProductSpecifications" model="Model.ProductSpecifications"/>
                             </gn-tab>
                         }
+                        @if (Model.ProductSafety != null)
+                        {
+                            <gn-tab title="@Loc["Products.ProductSafety"]">
+                                <partial name="Partials/ProductSafety" model="Model.ProductSafety"/>
+                            </gn-tab>
+                        }
                         @if (Model.ProductReviewOverview.AllowCustomerReviews)
                         {
                             <gn-tab id="review-tab" title="@Loc["Products.Reviews"]">
@@ -178,6 +184,11 @@
                                             <partial name="Partials/Availability" model="variant"/>
                                             <!--Code products - SKU, MAN, GTIN, Vendor info -->
                                             <partial name="Partials/Codes" model="variant"/>
+                                            <!--product safety-->
+                                            @if (variant.ProductSafety != null)
+                                            {
+                                                <partial name="Partials/ProductSafety" model="variant.ProductSafety"/>
+                                            }
                                             <!--delivery-->
                                             @if ((variant.FreeShippingNotificationEnabled && Model.IsFreeShipping) || !string.IsNullOrWhiteSpace(variant.DeliveryDate)
                                                                                                                    || variant.NotReturnable || variant.AdditionalShippingCharge > 0)

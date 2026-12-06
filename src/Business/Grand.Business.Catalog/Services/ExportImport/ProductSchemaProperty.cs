@@ -29,6 +29,7 @@ public class ProductSchemaProperty : ISchemaProperty<Product>
             new PropertyByName<Product>("Name", p => p.Name),
             new PropertyByName<Product>("ShortDescription", p => p.ShortDescription),
             new PropertyByName<Product>("FullDescription", p => p.FullDescription),
+            new PropertyByName<Product>("SafetyInformation", p => p.SafetyInformation),
             new PropertyByName<Product>("Flag", p => p.Flag),
             new PropertyByName<Product>("BrandId", p => p.BrandId),
             new PropertyByName<Product>("VendorId", p => p.VendorId),
