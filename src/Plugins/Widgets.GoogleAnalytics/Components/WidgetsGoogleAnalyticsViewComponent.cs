@@ -5,6 +5,7 @@ using Grand.Business.Core.Interfaces.Cms;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Domain.Orders;
 using Grand.Infrastructure;
+using Grand.Web.Common.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using System.Globalization;
@@ -47,14 +48,12 @@ public class WidgetsGoogleAnalyticsViewComponent : ViewComponent
     {
         var globalScript = "";
 
-        if (_googleAnalyticsEcommerceSettings.AllowToDisableConsentCookie)
-        {
-            var enabled = await _cookiePreference.IsEnable(_contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore,
-                GoogleAnalyticDefaults.ConsentCookieSystemName);
-            if ((enabled.HasValue && !enabled.Value) ||
-                (!enabled.HasValue && !_googleAnalyticsEcommerceSettings.ConsentDefaultState))
-                return Content("");
-        }
+        //the visitor's own choice wins; without one, a Global Privacy Control signal is a refusal, otherwise the
+        //configured default applies
+        var consent = await _cookiePreference.IsEnable(_contextAccessor.WorkContext.CurrentCustomer,
+            _contextAccessor.StoreContext.CurrentStore, GoogleAnalyticDefaults.ConsentCookieSystemName);
+        if (!(consent ?? (!Request.HasGlobalPrivacyControl() && _googleAnalyticsEcommerceSettings.ConsentDefaultState)))
+            return Content("");
 
         var routeData = Url.ActionContext.RouteData;
         try
