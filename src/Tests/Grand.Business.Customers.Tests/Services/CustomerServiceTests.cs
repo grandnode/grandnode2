@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Common.Directory;
+﻿using Grand.Business.Core.Events.Customers;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Customers.Services;
 using Grand.Data;
 using Grand.Data.Tests.MongoDb;
@@ -465,6 +466,68 @@ public class CustomerServiceTests
         await _customerService.DeleteCustomer(customer, true);
         //Assert
         Assert.IsFalse(_repository.Table.Any());
+    }
+
+    [TestMethod]
+    public async Task DeleteCustomer_ClearsPersonalData()
+    {
+        //Arrange
+        var customer = new Customer {
+            Email = "email@email.com",
+            Username = "email@email.com",
+            Password = "secret",
+            PasswordSalt = "salt",
+            PasswordFormatId = PasswordFormat.Hashed,
+            AdminComment = "comment",
+            LastIpAddress = "127.0.0.1",
+            LastVisitedPage = "http://localhost/account",
+            Coordinates = new GeoCoordinates(1, 2),
+            BillingAddress = new Address { Email = "email@email.com" },
+            ShippingAddress = new Address { Email = "email@email.com" }
+        };
+        customer.Attributes.Add(new CustomAttribute { Key = "key", Value = "value" });
+        customer.Addresses.Add(new Address { Email = "email@email.com" });
+        customer.UserFields.Add(new UserField { Key = "FirstName", Value = "John", StoreId = "" });
+        customer.ShoppingCartItems.Add(new ShoppingCartItem());
+        customer.Groups.Add("group");
+        customer.CustomerTags.Add("tag");
+        await _repository.InsertAsync(customer);
+        //Act
+        await _customerService.DeleteCustomer(customer);
+        //Assert
+        var deleted = _repository.Table.First(x => x.Id == customer.Id);
+        Assert.IsTrue(deleted.Deleted);
+        StringAssert.StartsWith(deleted.Email, "DELETED_@");
+        Assert.AreEqual(deleted.Email, deleted.Username);
+        Assert.IsNull(deleted.Password);
+        Assert.IsNull(deleted.PasswordSalt);
+        Assert.AreEqual(PasswordFormat.Clear, deleted.PasswordFormatId);
+        Assert.IsNull(deleted.AdminComment);
+        Assert.IsNull(deleted.LastIpAddress);
+        Assert.IsNull(deleted.LastVisitedPage);
+        Assert.IsNull(deleted.Coordinates);
+        Assert.IsNull(deleted.BillingAddress);
+        Assert.IsNull(deleted.ShippingAddress);
+        Assert.IsEmpty(deleted.Attributes);
+        Assert.IsEmpty(deleted.Addresses);
+        Assert.IsEmpty(deleted.UserFields);
+        Assert.IsEmpty(deleted.ShoppingCartItems);
+        Assert.IsEmpty(deleted.Groups);
+        Assert.IsEmpty(deleted.CustomerTags);
+    }
+
+    [TestMethod]
+    public async Task DeleteCustomer_PublishesTheEmailTheAccountHad()
+    {
+        //Arrange
+        var customer = new Customer { Email = "email@email.com" };
+        await _repository.InsertAsync(customer);
+        //Act
+        await _customerService.DeleteCustomer(customer);
+        //Assert
+        _mediatorMock.Verify(m => m.Publish(
+            It.Is<CustomerDeletedEvent>(e => e.Customer == customer && e.Email == "email@email.com"),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

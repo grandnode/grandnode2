@@ -346,24 +346,15 @@ public class CustomerViewModelServiceTests
     }
 
     [TestMethod]
-    public async Task DeleteCustomer_RemovesNewsletterSubscriptions()
+    public async Task DeleteCustomer_LeavesNewsletterSubscriptionsToCustomerService()
     {
+        //the customer service removes the subscriptions of the e-mail the account had, in every store
         var customer = new Customer { Id = "c1", Email = "customer@example.com" };
-        var subscription = new NewsLetterSubscription { Id = "s1", Email = customer.Email, StoreId = "store-1" };
-        _storeServiceMock.Setup(s => s.GetAllStores())
-            .ReturnsAsync(new List<Grand.Domain.Stores.Store> { new() { Id = "store-1" } });
-        _newsLetterSubscriptionServiceMock
-            .Setup(n => n.GetNewsLetterSubscriptionByEmailAndStoreId(customer.Email, "store-1"))
-            .ReturnsAsync(subscription);
-        _newsLetterSubscriptionServiceMock
-            .Setup(n => n.DeleteNewsLetterSubscription(It.IsAny<NewsLetterSubscription>(), It.IsAny<bool>()))
-            .Returns(Task.CompletedTask);
 
         await _customerViewModelService.DeleteCustomer(customer);
 
         _customerServiceMock.Verify(c => c.DeleteCustomer(customer), Times.Once);
-        _newsLetterSubscriptionServiceMock.Verify(
-            n => n.DeleteNewsLetterSubscription(subscription, It.IsAny<bool>()), Times.Once);
+        _newsLetterSubscriptionServiceMock.VerifyNoOtherCalls();
     }
 
     [TestMethod]
