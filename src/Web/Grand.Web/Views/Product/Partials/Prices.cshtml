@@ -101,6 +101,14 @@
             }
         }
 
+        if (!string.IsNullOrEmpty(Model.LowestPrice30Days))
+        {
+            <div class="lowest-price col-12 px-0 small text-muted">
+                <span>@Loc["Products.Price.LowestPrice30Days"]:</span>
+                <span>@Model.LowestPrice30Days</span>
+            </div>
+        }
+
         if (!string.IsNullOrEmpty(Model.BasePricePAngV))
         {
             <div class="base-price-pangv ms-2">

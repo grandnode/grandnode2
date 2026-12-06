@@ -65,6 +65,14 @@ public class ProductOverviewModel : BaseEntityModel
     {
         public string? OldPrice { get; set; }
         public double OldPriceValue { get; set; }
+
+        /// <summary>
+        ///     The lowest price of the last 30 days, set only when a price reduction is shown
+        /// </summary>
+        public string? LowestPrice30Days { get; set; }
+
+        public double? LowestPrice30DaysValue { get; set; }
+
         public string? CatalogPrice { get; set; }
         public string? Price { get; set; }
         public bool CallForPrice { get; set; }
