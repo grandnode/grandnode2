@@ -37,7 +37,7 @@ public class CustomerRegisteredCommandHandlerTests
             new CustomerSettings { NewsletterEnabled = true }, new AddressSettings(), new LanguageSettings());
     }
 
-    private Task Register(bool newsletter)
+    private Task<bool> Register(bool newsletter)
     {
         return _handler.Handle(new CustomerRegisteredCommand {
             Customer = new Customer { Id = "c1", Email = "new@x.com" },
@@ -60,7 +60,9 @@ public class CustomerRegisteredCommandHandlerTests
     {
         SetSubscription(null);
 
-        await Register(true);
+        var activationSent = await Register(true);
+
+        Assert.IsTrue(activationSent);
 
         _newsLetterSubscriptionService.Verify(s => s.InsertNewsLetterSubscription(
             It.Is<NewsLetterSubscription>(n =>
@@ -77,8 +79,9 @@ public class CustomerRegisteredCommandHandlerTests
         var subscription = new NewsLetterSubscription { Id = "n1", Email = "new@x.com", StoreId = "s1" };
         SetSubscription(subscription);
 
-        await Register(true);
+        var activationSent = await Register(true);
 
+        Assert.IsTrue(activationSent);
         Assert.IsFalse(subscription.Active);
         _newsLetterSubscriptionService.Verify(s => s.UpdateNewsLetterSubscription(subscription, It.IsAny<bool>()),
             Times.Once);
@@ -92,8 +95,9 @@ public class CustomerRegisteredCommandHandlerTests
         var subscription = new NewsLetterSubscription { Id = "n1", Email = "new@x.com", StoreId = "s1", Active = true };
         SetSubscription(subscription);
 
-        await Register(true);
+        var activationSent = await Register(true);
 
+        Assert.IsFalse(activationSent);
         Assert.IsTrue(subscription.Active);
         _newsLetterSubscriptionService.Verify(s => s.InsertNewsLetterSubscription(It.IsAny<NewsLetterSubscription>(),
             It.IsAny<bool>()), Times.Never);
@@ -106,7 +110,9 @@ public class CustomerRegisteredCommandHandlerTests
     {
         SetSubscription(null);
 
-        await Register(false);
+        var activationSent = await Register(false);
+
+        Assert.IsFalse(activationSent);
 
         _newsLetterSubscriptionService.Verify(s => s.InsertNewsLetterSubscription(It.IsAny<NewsLetterSubscription>(),
             It.IsAny<bool>()), Times.Never);

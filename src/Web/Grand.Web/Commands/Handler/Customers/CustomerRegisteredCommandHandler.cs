@@ -114,6 +114,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
             await _customerService.UpdateUserField(request.Customer, SystemCustomerFieldNames.Fax, request.Model.Fax);
 
         //newsletter
+        var activationSent = false;
         if (_customerSettings.NewsletterEnabled)
         {
             var categories = request.Model.SelectedNewsletterCategory?.ToList();
@@ -131,8 +132,11 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
                 {
                     await _newsLetterSubscriptionService.UpdateNewsLetterSubscription(newsletter);
                     if (!newsletter.Active)
+                    {
                         await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(newsletter,
                             request.Language.Id, request.Host);
+                        activationSent = true;
+                    }
                 }
             }
             else
@@ -150,6 +154,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
                     await _newsLetterSubscriptionService.InsertNewsLetterSubscription(newsLetterSubscription);
                     await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(
                         newsLetterSubscription, request.Language.Id, request.Host);
+                    activationSent = true;
                 }
             }
         }
@@ -202,7 +207,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
         if (_customerSettings.RegistrationFreeShipping)
             await _customerService.UpdateCustomerField(request.Customer, x => x.FreeShipping, true);
 
-        return true;
+        return activationSent;
     }
 
     /// <summary>

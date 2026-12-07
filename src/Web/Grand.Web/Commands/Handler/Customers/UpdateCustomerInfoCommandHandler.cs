@@ -98,10 +98,10 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
         await UpdateUserFieldFields(request);
 
         //newsletter
-        if (_customerSettings.NewsletterEnabled) await UpdateNewsletter(request);
+        var activationSent = _customerSettings.NewsletterEnabled && await UpdateNewsletter(request);
         //save customer attributes
         await _customerService.UpdateCustomerField(request.Customer, x => x.Attributes, request.CustomerAttributes);
-        return true;
+        return activationSent;
     }
 
     private async Task UpdateTax(UpdateCustomerInfoCommand request)
@@ -160,7 +160,7 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
             await _customerService.UpdateUserField(request.Customer, SystemCustomerFieldNames.Fax, request.Model.Fax);
     }
 
-    private async Task UpdateNewsletter(UpdateCustomerInfoCommand request)
+    private async Task<bool> UpdateNewsletter(UpdateCustomerInfoCommand request)
     {
         //Handle has set the e-mail from the form, which requires it
         ArgumentException.ThrowIfNullOrEmpty(request.Customer.Email);
@@ -182,9 +182,11 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
                 newsletter.Active = false;
             await _newsLetterSubscriptionService.UpdateNewsLetterSubscription(newsletter);
 
-            if (request.Model.Newsletter && !newsletter.Active)
-                await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(newsletter,
-                    request.Language.Id, request.Host);
+            if (!request.Model.Newsletter || newsletter.Active)
+                return false;
+            await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(newsletter,
+                request.Language.Id, request.Host);
+            return true;
         }
         else
         {
@@ -201,7 +203,10 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
                 await _newsLetterSubscriptionService.InsertNewsLetterSubscription(newsLetterSubscription);
                 await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(
                     newsLetterSubscription, request.Language.Id, request.Host);
+                return true;
             }
         }
+
+        return false;
     }
 }
