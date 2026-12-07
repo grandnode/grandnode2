@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Cms;
 using Grand.Infrastructure;
+using Grand.Web.Common.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using System.Globalization;
 using System.Text.Json;
@@ -31,14 +32,12 @@ public class WidgetsFacebookPixelViewComponent : ViewComponent
 
     public async Task<IViewComponentResult> InvokeAsync(string widgetZone, object? additionalData = null)
     {
-        if (_facebookPixelSettings.AllowToDisableConsentCookie)
-        {
-            var enabled = await _cookiePreference.IsEnable(_contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore,
-                FacebookPixelDefaults.ConsentCookieSystemName);
-            if ((enabled.HasValue && !enabled.Value) ||
-                (!enabled.HasValue && !_facebookPixelSettings.ConsentDefaultState))
-                return Content("");
-        }
+        //the visitor's own choice wins; without one, a Global Privacy Control signal is a refusal, otherwise the
+        //configured default applies
+        var consent = await _cookiePreference.IsEnable(_contextAccessor.WorkContext.CurrentCustomer,
+            _contextAccessor.StoreContext.CurrentStore, FacebookPixelDefaults.ConsentCookieSystemName);
+        if (!(consent ?? (!Request.HasGlobalPrivacyControl() && _facebookPixelSettings.ConsentDefaultState)))
+            return Content("");
 
         //page
         if (widgetZone == FacebookPixelDefaults.Page) return View("Default", GetTrackingScript());

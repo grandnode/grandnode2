@@ -43,7 +43,9 @@ public class BrainTreePaymentProviderTests
         var services = new ServiceCollection();
         services.AddSingleton(_settings);
         services.AddSingleton(Mock.Of<ITranslationService>());
-        services.AddSingleton(Mock.Of<IRequestTranslationService>());
+        var translationService = new Mock<IRequestTranslationService>();
+        translationService.Setup(t => t.GetResource(It.IsAny<string>())).Returns((string name) => name);
+        services.AddSingleton(translationService.Object);
         _customerService = new Mock<ICustomerService>();
         services.AddSingleton(_customerService.Object);
         //the card form lives in the session, but no request is running here: HttpContext is null
@@ -84,17 +86,43 @@ public class BrainTreePaymentProviderTests
     }
 
     [TestMethod]
-    public async Task ProcessPayment_RemovesCardDataFromSession_EvenWhenPaymentFails()
+    public async Task SavePaymentInfo_KeepsOnlyTheCardNonceInSession()
+    {
+        var session = new TestSession();
+        _httpContextAccessor.HttpContext = new DefaultHttpContext { Session = session };
+        var provider = _scope.ServiceProvider.GetRequiredService<IPaymentProvider>();
+
+        await provider.SavePaymentInfo(new Dictionary<string, string> {
+            { "CardNonce", "nonce" }, { "CardholderName", "John" }, { "CardNumber", "4111111111111111" },
+            { "ExpireMonth", "12" }, { "ExpireYear", "2030" }, { "CardCode", "123" }
+        });
+
+        CollectionAssert.AreEquivalent(new[] { "CardNonce" }, session.Keys.ToList());
+    }
+
+    [TestMethod]
+    public async Task ValidatePaymentForm_RequiresCardNonce()
+    {
+        var provider = _scope.ServiceProvider.GetRequiredService<IPaymentProvider>();
+
+        var withoutNonce = await provider.ValidatePaymentForm(new Dictionary<string, string> {
+            { "CardNumber", "4111111111111111" }, { "ExpireMonth", "12" }, { "ExpireYear", "2030" }, { "CardCode", "123" }
+        });
+        var withNonce = await provider.ValidatePaymentForm(new Dictionary<string, string> { { "CardNonce", "nonce" } });
+
+        Assert.HasCount(1, withoutNonce);
+        Assert.IsEmpty(withNonce);
+    }
+
+    [TestMethod]
+    public async Task ProcessPayment_RemovesCardNonceFromSession_EvenWhenPaymentFails()
     {
         var session = new TestSession();
         _httpContextAccessor.HttpContext = new DefaultHttpContext { Session = session };
         _customerService.Setup(c => c.GetCustomerById("c1"))
             .ReturnsAsync(new Customer { BillingAddress = new Address() });
         var provider = _scope.ServiceProvider.GetRequiredService<IPaymentProvider>();
-        await provider.SavePaymentInfo(new Dictionary<string, string> {
-            { "CardholderName", "John" }, { "CardNumber", "4111111111111111" }, { "ExpireMonth", "12" },
-            { "ExpireYear", "2030" }, { "CardCode", "123" }
-        });
+        await provider.SavePaymentInfo(new Dictionary<string, string> { { "CardNonce", "nonce" } });
         Assert.IsNotEmpty(session.Keys);
 
         //no merchant is configured, so the gateway call fails

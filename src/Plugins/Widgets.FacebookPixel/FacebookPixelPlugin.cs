@@ -61,8 +61,6 @@ public class FacebookPixelPlugin(
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.FacebookPixel.DetailsOrderScript", "Facebook Event - Purchase");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.FacebookPixel.DetailsOrderScript.Hint",
             "Paste the event purchase pixel code. {AMOUNT} and {CURRENCY} will be dynamically replaced.");
-        await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.FacebookPixel.AllowToDisableConsentCookie", "Allow disabling consent cookie");
-        await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.FacebookPixel.AllowToDisableConsentCookie.Hint", "Get or set the value to disable consent cookie");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.FacebookPixel.ConsentDefaultState", "Consent default state");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.FacebookPixel.ConsentDefaultState.Hint", "Get or set the value to consent default state");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.FacebookPixel.ConsentName", "Consent cookie name");
@@ -90,8 +88,6 @@ public class FacebookPixelPlugin(
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.AddToCartScript.Hint");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.DetailsOrderScript");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.DetailsOrderScript.Hint");
-        await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.AllowToDisableConsentCookie");
-        await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.AllowToDisableConsentCookie.Hint");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.ConsentDefaultState");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.ConsentDefaultState.Hint");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.FacebookPixel.ConsentName");

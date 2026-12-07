@@ -13,7 +13,7 @@ public class GoogleAnalyticsConsentCookie : IConsentCookie
 
     public string SystemName => GoogleAnalyticDefaults.ConsentCookieSystemName;
 
-    public bool AllowToDisable => _googleAnalyticsEcommerceSettings.AllowToDisableConsentCookie;
+    public bool AllowToDisable => true;
 
     public bool? DefaultState => _googleAnalyticsEcommerceSettings.ConsentDefaultState;
 

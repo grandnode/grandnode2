@@ -292,7 +292,7 @@ public partial class InstallationService
             FaxEnabled = false,
             AcceptPrivacyPolicyEnabled = false,
             NewsletterEnabled = true,
-            NewsletterTickedByDefault = true,
+            NewsletterTickedByDefault = false,
             HideNewsletterBlock = false,
             RegistrationFreeShipping = false,
             NewsletterBlockAllowToUnsubscribe = false,
