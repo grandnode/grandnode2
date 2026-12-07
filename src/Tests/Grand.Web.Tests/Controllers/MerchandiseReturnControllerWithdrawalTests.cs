@@ -44,6 +44,7 @@ public class MerchandiseReturnControllerWithdrawalTests
     private ContractWithdrawalCommand? _command;
     private Order? _found;
     private MerchandiseReturnSubmitResult _result = new();
+    private Dictionary<string, int> _returnable = new() { ["a"] = 2, ["b"] = 0, ["c"] = 1 };
 
     public MerchandiseReturnControllerWithdrawalTests()
     {
@@ -72,7 +73,7 @@ public class MerchandiseReturnControllerWithdrawalTests
         _mediator.Setup(x => x.Send(It.IsAny<GetContractWithdrawalOrder>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _found);
         _mediator.Setup(x => x.Send(It.IsAny<GetReturnableQuantitiesQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, int> { ["a"] = 2, ["b"] = 0, ["c"] = 1 });
+            .ReturnsAsync(() => _returnable);
         _mediator.Setup(x => x.Send(It.IsAny<ContractWithdrawalCommand>(), It.IsAny<CancellationToken>()))
             .Callback<IRequest<MerchandiseReturnSubmitResult>, CancellationToken>((c, _) =>
                 _command = (ContractWithdrawalCommand)c)
@@ -190,6 +191,18 @@ public class MerchandiseReturnControllerWithdrawalTests
         _mediator.Verify(x => x.Send(It.Is<GetContractWithdrawalOrder>(q =>
                 q.OrderNumber == " 1042 " && q.Email == "BILLING@example.com" && q.StoreId == "s1"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Post_WindowEndedOrNothingLeft_FormAgainWithNotAvailable()
+    {
+        _returnable = new Dictionary<string, int> { ["a"] = 0 };
+
+        var result = await _controller.ContractWithdrawal(Model());
+
+        Assert.IsNull(((ViewResult)result).ViewName);
+        Assert.AreEqual("MerchandiseReturns.Withdrawal.NotAvailable",
+            _controller.ModelState[""]!.Errors.Single().ErrorMessage);
     }
 
     [TestMethod]

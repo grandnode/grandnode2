@@ -597,7 +597,7 @@ public class MerchandiseReturnController : BasePublicController
 
     /// <summary>
     ///     The first step of the withdrawal: the order named is looked up, and the summary to confirm is shown. A
-    ///     wrong number, a wrong address and another store's order get the same answer from the validator
+    ///     wrong number, a wrong address and another store's order get the same answer
     /// </summary>
     [HttpPost]
     [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
@@ -611,8 +611,15 @@ public class MerchandiseReturnController : BasePublicController
         if (order == null)
             return View(model);
 
-        model.OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture);
+        //only one who knows the order's number and address learns that nothing is left to withdraw from
         model.Quantity = (await _mediator.Send(new GetReturnableQuantitiesQuery { Order = order })).Values.Sum();
+        if (model.Quantity <= 0)
+        {
+            ModelState.AddModelError("", _translationService.GetResource("MerchandiseReturns.Withdrawal.NotAvailable"));
+            return View(model);
+        }
+
+        model.OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture);
         return View("ContractWithdrawalConfirm", model);
     }
 
