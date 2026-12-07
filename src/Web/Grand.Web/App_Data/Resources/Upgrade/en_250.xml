@@ -354,6 +354,9 @@
 	<Resource Name="Checkout.OrderApproval.SendButton" Area="Front">
 		<Value>Send for approval</Value>
 	</Resource>
+	<Resource Name="Checkout.PaidWithoutOrder" Area="Front">
+		<Value>Your payment has been accepted, but the order could not be saved. Please contact the store and quote the code {0}.</Value>
+	</Resource>
 	<Resource Name="Enums.Grand.Domain.Customers.SubAccountRole.Approver" Area="Common">
 		<Value>Approver</Value>
 	</Resource>
