@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Core.Interfaces.Catalog.Tax;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Marketing.Newsletters;
+using Grand.Business.Core.Interfaces.Messages;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Messages;
@@ -18,6 +19,7 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
     private readonly IVatService _checkVatService;
     private readonly ICustomerService _customerService;
     private readonly INewsLetterSubscriptionService _newsLetterSubscriptionService;
+    private readonly INewsletterMessageProviderService _newsletterMessageProviderService;
     private readonly CustomerSettings _customerSettings;
     private readonly TaxSettings _taxSettings;
     private readonly OidcLoginConfig _loginConfig;
@@ -26,6 +28,7 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
         IGrandAuthenticationService authenticationService,
         IVatService checkVatService,
         INewsLetterSubscriptionService newsLetterSubscriptionService,
+        INewsletterMessageProviderService newsletterMessageProviderService,
         ICustomerService customerService,
         CustomerSettings customerSettings,
         TaxSettings taxSettings,
@@ -34,6 +37,7 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
         _authenticationService = authenticationService;
         _checkVatService = checkVatService;
         _newsLetterSubscriptionService = newsLetterSubscriptionService;
+        _newsletterMessageProviderService = newsletterMessageProviderService;
         _customerService = customerService;
         _customerSettings = customerSettings;
         _taxSettings = taxSettings;
@@ -94,10 +98,10 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
         await UpdateUserFieldFields(request);
 
         //newsletter
-        if (_customerSettings.NewsletterEnabled) await UpdateNewsletter(request);
+        var activationSent = _customerSettings.NewsletterEnabled && await UpdateNewsletter(request);
         //save customer attributes
         await _customerService.UpdateCustomerField(request.Customer, x => x.Attributes, request.CustomerAttributes);
-        return true;
+        return activationSent;
     }
 
     private async Task UpdateTax(UpdateCustomerInfoCommand request)
@@ -156,7 +160,7 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
             await _customerService.UpdateUserField(request.Customer, SystemCustomerFieldNames.Fax, request.Model.Fax);
     }
 
-    private async Task UpdateNewsletter(UpdateCustomerInfoCommand request)
+    private async Task<bool> UpdateNewsletter(UpdateCustomerInfoCommand request)
     {
         //Handle has set the e-mail from the form, which requires it
         ArgumentException.ThrowIfNullOrEmpty(request.Customer.Email);
@@ -167,21 +171,22 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
             await _newsLetterSubscriptionService.GetNewsLetterSubscriptionByEmailAndStoreId(request.Customer.Email,
                 request.Store.Id);
 
+        //unticking unsubscribes at once; ticking subscribes only once it is confirmed from the e-mail,
+        //as in the newsletter block, and an active subscription was confirmed already
         if (newsletter != null)
         {
             newsletter.Categories.Clear();
             categories?.ForEach(x => newsletter.Categories.Add(x));
 
-            if (request.Model.Newsletter)
-            {
-                newsletter.Active = true;
-                await _newsLetterSubscriptionService.UpdateNewsLetterSubscription(newsletter);
-            }
-            else
-            {
+            if (!request.Model.Newsletter)
                 newsletter.Active = false;
-                await _newsLetterSubscriptionService.UpdateNewsLetterSubscription(newsletter);
-            }
+            await _newsLetterSubscriptionService.UpdateNewsLetterSubscription(newsletter);
+
+            if (!request.Model.Newsletter || newsletter.Active)
+                return false;
+            await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(newsletter,
+                request.Language.Id, request.Host);
+            return true;
         }
         else
         {
@@ -191,12 +196,17 @@ public class UpdateCustomerInfoCommandHandler : IRequestHandler<UpdateCustomerIn
                     NewsLetterSubscriptionGuid = Guid.NewGuid(),
                     Email = request.Customer.Email,
                     CustomerId = request.Customer.Id,
-                    Active = true,
+                    Active = false,
                     StoreId = request.Store.Id
                 };
                 categories?.ForEach(x => newsLetterSubscription.Categories.Add(x));
                 await _newsLetterSubscriptionService.InsertNewsLetterSubscription(newsLetterSubscription);
+                await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(
+                    newsLetterSubscription, request.Language.Id, request.Host);
+                return true;
             }
         }
+
+        return false;
     }
 }

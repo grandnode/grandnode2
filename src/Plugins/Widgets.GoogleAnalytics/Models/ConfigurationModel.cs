@@ -23,9 +23,6 @@ public class ConfigurationModel : BaseModel
     [GrandResourceDisplayName("Widgets.GoogleAnalytics.IncludingTax")]
     public bool IncludingTax { get; set; }
 
-    [GrandResourceDisplayName("Widgets.GoogleAnalytics.AllowToDisableConsentCookie")]
-    public bool AllowToDisableConsentCookie { get; set; }
-
     [GrandResourceDisplayName("Widgets.GoogleAnalytics.ConsentDefaultState")]
     public bool ConsentDefaultState { get; set; }
 

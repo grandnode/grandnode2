@@ -19,9 +19,6 @@ public class ConfigurationModel : BaseModel
     [GrandResourceDisplayName("Widgets.FacebookPixel.DetailsOrderScript")]
     public string? DetailsOrderScript { get; set; }
 
-    [GrandResourceDisplayName("Widgets.FacebookPixel.AllowToDisableConsentCookie")]
-    public bool AllowToDisableConsentCookie { get; set; }
-
     [GrandResourceDisplayName("Widgets.FacebookPixel.ConsentDefaultState")]
     public bool ConsentDefaultState { get; set; }
 
