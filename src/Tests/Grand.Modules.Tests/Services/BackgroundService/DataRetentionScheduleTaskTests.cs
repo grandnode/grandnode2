@@ -55,9 +55,21 @@ public class DataRetentionScheduleTaskTests
     }
 
     [TestMethod]
-    public async Task Execute_RetentionZero_KeepsEverything()
+    public async Task Execute_Defaults_KeepEmailsFor90DaysAndContactMessagesFor365()
     {
         var task = CreateTask(new DataRetentionConfig());
+
+        await task.Execute(CancellationToken.None);
+
+        _queuedEmailService.Verify(s => s.DeleteSentOrFailedOlderThan(It.Is<DateTime>(d => IsDaysAgo(d, 90)),
+            It.IsAny<int>()), Times.Once);
+        _contactUsService.Verify(s => s.DeleteOlderThan(It.Is<DateTime>(d => IsDaysAgo(d, 365))), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Execute_RetentionZero_KeepsEverything()
+    {
+        var task = CreateTask(new DataRetentionConfig { QueuedEmailDays = 0, ContactUsDays = 0 });
 
         await task.Execute(CancellationToken.None);
 

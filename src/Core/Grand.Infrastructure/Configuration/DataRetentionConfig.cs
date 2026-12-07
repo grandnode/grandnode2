@@ -10,10 +10,10 @@ public class DataRetentionConfig
     ///     Days a sent e-mail, or one that used all its tries, is kept in the queue; e-mails still waiting to be sent are
     ///     never deleted
     /// </summary>
-    public int QueuedEmailDays { get; set; } = 0;
+    public int QueuedEmailDays { get; set; } = 90;
 
     /// <summary>
     ///     Days a contact form message is kept
     /// </summary>
-    public int ContactUsDays { get; set; } = 0;
+    public int ContactUsDays { get; set; } = 365;
 }
