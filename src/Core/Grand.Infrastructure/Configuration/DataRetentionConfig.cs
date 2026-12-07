@@ -2,7 +2,8 @@ namespace Grand.Infrastructure.Configuration;
 
 /// <summary>
 ///     Represents how long personal data is kept (bound from the "DataRetention" section of appsettings.json). The
-///     daily "Personal data retention" task deletes what is older; 0 or less keeps the data forever.
+///     daily "Personal data retention" task, disabled until an administrator enables it, deletes what is older; 0 or
+///     less keeps the data forever.
 /// </summary>
 public class DataRetentionConfig
 {

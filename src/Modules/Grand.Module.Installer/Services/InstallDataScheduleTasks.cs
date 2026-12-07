@@ -66,7 +66,7 @@ public partial class InstallationService
             },
             new ScheduleTask {
                 ScheduleTaskName = "Personal data retention",
-                Enabled = true,
+                Enabled = false,
                 StopOnError = false,
                 TimeInterval = 1440
             },
