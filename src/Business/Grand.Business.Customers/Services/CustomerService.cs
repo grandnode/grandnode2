@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Common.Directory;
+﻿using Grand.Business.Core.Events.Customers;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Queries.Customers;
 using Grand.Data;
@@ -479,10 +480,22 @@ public class CustomerService : ICustomerService
             throw new GrandException(
                 $"System customer account ({(string.IsNullOrEmpty(customer.SystemName) ? customer.Email : customer.SystemName)}) could not be deleted");
 
+        //the e-mail the account had, for the handlers that erase data kept under it
+        var email = customer.Email;
+
         customer.Deleted = true;
         customer.Email = $"DELETED_@{DateTime.UtcNow.Ticks}.COM";
         customer.Username = customer.Email;
 
+        //erase the personal data the account holds
+        customer.Password = null;
+        customer.PasswordSalt = null;
+        customer.PasswordFormatId = PasswordFormat.Clear;
+        customer.AdminComment = null;
+        customer.LastIpAddress = null;
+        customer.LastVisitedPage = null;
+        customer.Coordinates = null;
+        customer.Attributes.Clear();
         //delete address
         customer.Addresses.Clear();
         customer.BillingAddress = null;
@@ -503,6 +516,7 @@ public class CustomerService : ICustomerService
 
         //event notification
         await _mediator.EntityDeleted(customer);
+        await _mediator.Publish(new CustomerDeletedEvent(customer, email));
     }
 
     /// <summary>
