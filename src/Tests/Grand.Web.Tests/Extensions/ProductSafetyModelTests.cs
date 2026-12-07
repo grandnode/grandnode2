@@ -27,28 +27,48 @@ public class ProductSafetyModelTests
     public void WhitespaceOnly_NoSection()
     {
         var product = new Product { Name = "Kettle", SafetyInformation = "  \r\n " };
-        var brand = new Brand { Name = "Acme", PostalAddress = " ", ResponsiblePersonName = "" };
+        var brand = new Brand {
+            Name = "Acme", Manufacturer = new SafetyContact { PostalAddress = " " },
+            ResponsiblePerson = new SafetyContact { Name = "" }
+        };
 
         Assert.IsNull(product.ToProductSafetyModel(brand, "en"));
     }
 
     [TestMethod]
-    public void BrandContact_FillsTheMaker()
+    public void ManufacturerContact_NamedAfterTheBrand()
     {
         var product = new Product { Name = "Kettle" };
         var brand = new Brand {
-            Name = "Acme", PostalAddress = "1 Main St\nSpringfield", ElectronicAddress = "safety@acme.example"
+            Name = "Acme",
+            Manufacturer = new SafetyContact {
+                PostalAddress = "1 Main St\nSpringfield", ElectronicAddress = "safety@acme.example"
+            }
         };
 
         var model = product.ToProductSafetyModel(brand, "en");
 
         Assert.IsNotNull(model);
-        Assert.AreEqual("Acme", model.BrandName);
-        Assert.AreEqual("1 Main St\nSpringfield", model.PostalAddress);
-        Assert.AreEqual("safety@acme.example", model.ElectronicAddress);
-        Assert.IsTrue(model.HasBrandContact);
-        Assert.IsFalse(model.HasResponsiblePerson);
+        Assert.IsNotNull(model.Manufacturer);
+        Assert.AreEqual("Acme", model.Manufacturer.Name);
+        Assert.AreEqual("1 Main St\nSpringfield", model.Manufacturer.PostalAddress);
+        Assert.AreEqual("safety@acme.example", model.Manufacturer.ElectronicAddress);
+        Assert.IsNull(model.ResponsiblePerson);
         Assert.IsNull(model.SafetyInformation);
+    }
+
+    [TestMethod]
+    public void ManufacturerName_OverridesTheBrandName()
+    {
+        var product = new Product { Name = "Kettle" };
+        var brand = new Brand {
+            Name = "Acme", Manufacturer = new SafetyContact { Name = "Acme Appliances Ltd", PostalAddress = "1 Main St" }
+        };
+
+        var model = product.ToProductSafetyModel(brand, "en");
+
+        Assert.IsNotNull(model?.Manufacturer);
+        Assert.AreEqual("Acme Appliances Ltd", model.Manufacturer.Name);
     }
 
     [TestMethod]
@@ -56,31 +76,37 @@ public class ProductSafetyModelTests
     {
         var product = new Product { Name = "Kettle" };
         var brand = new Brand {
-            Name = "Acme", ResponsiblePersonName = "EU Rep GmbH",
-            ResponsiblePersonPostalAddress = "Hauptstr. 1\nBerlin",
-            ResponsiblePersonElectronicAddress = "https://eurep.example/contact"
+            Name = "Acme",
+            ResponsiblePerson = new SafetyContact {
+                Name = "EU Rep GmbH", PostalAddress = "Hauptstr. 1\nBerlin",
+                ElectronicAddress = "https://eurep.example/contact"
+            }
         };
 
         var model = product.ToProductSafetyModel(brand, "en");
 
         Assert.IsNotNull(model);
-        Assert.IsTrue(model.HasResponsiblePerson);
-        Assert.IsFalse(model.HasBrandContact);
-        Assert.AreEqual("EU Rep GmbH", model.ResponsiblePersonName);
-        Assert.AreEqual("Hauptstr. 1\nBerlin", model.ResponsiblePersonPostalAddress);
-        Assert.AreEqual("https://eurep.example/contact", model.ResponsiblePersonElectronicAddress);
+        Assert.IsNotNull(model.ResponsiblePerson);
+        Assert.AreEqual("EU Rep GmbH", model.ResponsiblePerson.Name);
+        Assert.AreEqual("Hauptstr. 1\nBerlin", model.ResponsiblePerson.PostalAddress);
+        Assert.AreEqual("https://eurep.example/contact", model.ResponsiblePerson.ElectronicAddress);
+        Assert.IsNotNull(model.Manufacturer);
+        Assert.AreEqual("Acme", model.Manufacturer.Name);
+        Assert.IsNull(model.Manufacturer.PostalAddress);
     }
 
     [TestMethod]
-    public void UnpublishedBrand_StillNamesTheMaker()
+    public void UnpublishedBrand_StillNamesTheManufacturer()
     {
         var product = new Product { Name = "Kettle" };
-        var brand = new Brand { Name = "Acme", Published = false, PostalAddress = "1 Main St" };
+        var brand = new Brand {
+            Name = "Acme", Published = false, Manufacturer = new SafetyContact { PostalAddress = "1 Main St" }
+        };
 
         var model = product.ToProductSafetyModel(brand, "en");
 
-        Assert.IsNotNull(model);
-        Assert.AreEqual("Acme", model.BrandName);
+        Assert.IsNotNull(model?.Manufacturer);
+        Assert.AreEqual("Acme", model.Manufacturer.Name);
     }
 
     [TestMethod]
@@ -97,7 +123,7 @@ public class ProductSafetyModelTests
 
         Assert.IsNotNull(german);
         Assert.AreEqual("Heiße Oberfläche.", german.SafetyInformation);
-        Assert.IsNull(german.BrandName);
+        Assert.IsNull(german.Manufacturer);
         Assert.IsNotNull(english);
         Assert.AreEqual("Hot surface.", english.SafetyInformation);
     }

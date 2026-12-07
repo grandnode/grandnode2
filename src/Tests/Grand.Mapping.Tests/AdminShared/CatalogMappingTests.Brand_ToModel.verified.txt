@@ -2,11 +2,15 @@
   Name: Apple,
   Description: Apple brand,
   BottomDescription: Bottom,
-  PostalAddress: 1 Infinite Loop, Cupertino,
-  ElectronicAddress: safety@apple.example,
-  ResponsiblePersonName: Apple EU Rep,
-  ResponsiblePersonPostalAddress: Hollyhill, Cork,
-  ResponsiblePersonElectronicAddress: https://eu-rep.example/contact,
+  Manufacturer: {
+    PostalAddress: 1 Infinite Loop, Cupertino,
+    ElectronicAddress: safety@apple.example
+  },
+  ResponsiblePerson: {
+    Name: Apple EU Rep,
+    PostalAddress: Hollyhill, Cork,
+    ElectronicAddress: https://eu-rep.example/contact
+  },
   BrandLayoutId: layout-001,
   MetaKeywords: apple,
   MetaDescription: Apple products,

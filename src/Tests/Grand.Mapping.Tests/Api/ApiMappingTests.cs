@@ -87,11 +87,11 @@ public class ApiMappingTests : VerifyBase
             Name = "Nike",
             SeName = "nike",
             Description = "Sports brand",
-            PostalAddress = "One Bowerman Drive, Beaverton",
-            ElectronicAddress = "safety@nike.example",
-            ResponsiblePersonName = "Nike EU Rep",
-            ResponsiblePersonPostalAddress = "Colosseum 1, Hilversum",
-            ResponsiblePersonElectronicAddress = "https://eu-rep.example/contact",
+            Manufacturer = new SafetyContactDto { PostalAddress = "One Bowerman Drive, Beaverton", ElectronicAddress = "safety@nike.example" },
+            ResponsiblePerson = new SafetyContactDto {
+                Name = "Nike EU Rep", PostalAddress = "Colosseum 1, Hilversum",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             MetaTitle = "Nike",
             PageSize = 12,
             AllowCustomersToSelectPageSize = true,
@@ -111,11 +111,11 @@ public class ApiMappingTests : VerifyBase
             Name = "Nike",
             SeName = "nike",
             Description = "Sports brand",
-            PostalAddress = "One Bowerman Drive, Beaverton",
-            ElectronicAddress = "safety@nike.example",
-            ResponsiblePersonName = "Nike EU Rep",
-            ResponsiblePersonPostalAddress = "Colosseum 1, Hilversum",
-            ResponsiblePersonElectronicAddress = "https://eu-rep.example/contact",
+            Manufacturer = new SafetyContact { PostalAddress = "One Bowerman Drive, Beaverton", ElectronicAddress = "safety@nike.example" },
+            ResponsiblePerson = new SafetyContact {
+                Name = "Nike EU Rep", PostalAddress = "Colosseum 1, Hilversum",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             MetaTitle = "Nike",
             PageSize = 12,
             AllowCustomersToSelectPageSize = true,

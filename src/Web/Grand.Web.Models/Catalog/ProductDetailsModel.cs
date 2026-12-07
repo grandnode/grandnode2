@@ -313,21 +313,24 @@ public class ProductDetailsModel : BaseEntityModel
 
     public class ProductSafetyModel : BaseModel
     {
-        public string? BrandName { get; set; }
+        /// <summary>
+        ///     The manufacturer; null when the product has no brand
+        /// </summary>
+        public SafetyContactModel? Manufacturer { get; set; }
+
+        /// <summary>
+        ///     The responsible person in the EU; null when the brand names none
+        /// </summary>
+        public SafetyContactModel? ResponsiblePerson { get; set; }
+
+        public string? SafetyInformation { get; set; }
+    }
+
+    public class SafetyContactModel : BaseModel
+    {
+        public string? Name { get; set; }
         public string? PostalAddress { get; set; }
         public string? ElectronicAddress { get; set; }
-        public string? ResponsiblePersonName { get; set; }
-        public string? ResponsiblePersonPostalAddress { get; set; }
-        public string? ResponsiblePersonElectronicAddress { get; set; }
-        public string? SafetyInformation { get; set; }
-
-        public bool HasBrandContact =>
-            !string.IsNullOrWhiteSpace(PostalAddress) || !string.IsNullOrWhiteSpace(ElectronicAddress);
-
-        public bool HasResponsiblePerson =>
-            !string.IsNullOrWhiteSpace(ResponsiblePersonName) ||
-            !string.IsNullOrWhiteSpace(ResponsiblePersonPostalAddress) ||
-            !string.IsNullOrWhiteSpace(ResponsiblePersonElectronicAddress);
     }
 
     #endregion

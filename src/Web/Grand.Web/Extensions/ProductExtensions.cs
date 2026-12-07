@@ -13,9 +13,10 @@ namespace Grand.Web.Extensions;
 public static class ProductExtensions
 {
     /// <summary>
-    ///     The product safety section of a product page: the maker (the brand, published or not - a brand
-    ///     kept off the storefront still makes the product), the responsible person in the EU and the
-    ///     product's safety information. Null when none of them is filled in, so nothing is rendered.
+    ///     The product safety section of a product page: the manufacturer (named after the brand, published
+    ///     or not - a brand kept off the storefront still makes the product - unless the brand gives another
+    ///     name), the responsible person in the EU and the product's safety information. Null when none of
+    ///     them is filled in, so nothing is rendered.
     /// </summary>
     /// <param name="product">Product</param>
     /// <param name="brand">The product's brand, already loaded; null when it has none</param>
@@ -25,23 +26,39 @@ public static class ProductExtensions
     {
         ArgumentNullException.ThrowIfNull(product);
 
-        var model = new ProductDetailsModel.ProductSafetyModel {
-            SafetyInformation = product.GetTranslation(x => x.SafetyInformation, languageId)
-        };
-        if (brand != null)
-        {
-            model.BrandName = brand.GetTranslation(x => x.Name, languageId);
-            model.PostalAddress = brand.PostalAddress;
-            model.ElectronicAddress = brand.ElectronicAddress;
-            model.ResponsiblePersonName = brand.ResponsiblePersonName;
-            model.ResponsiblePersonPostalAddress = brand.ResponsiblePersonPostalAddress;
-            model.ResponsiblePersonElectronicAddress = brand.ResponsiblePersonElectronicAddress;
-        }
+        var safetyInformation = product.GetTranslation(x => x.SafetyInformation, languageId);
+        var manufacturer = brand?.Manufacturer;
+        var responsiblePerson = brand?.ResponsiblePerson;
+        if (!IsFilledIn(manufacturer) && !IsFilledIn(responsiblePerson) &&
+            string.IsNullOrWhiteSpace(safetyInformation))
+            return null;
 
-        return model.HasBrandContact || model.HasResponsiblePerson ||
-               !string.IsNullOrWhiteSpace(model.SafetyInformation)
-            ? model
-            : null;
+        return new ProductDetailsModel.ProductSafetyModel {
+            Manufacturer = brand == null
+                ? null
+                : new ProductDetailsModel.SafetyContactModel {
+                    Name = string.IsNullOrWhiteSpace(manufacturer?.Name)
+                        ? brand.GetTranslation(x => x.Name, languageId)
+                        : manufacturer.Name,
+                    PostalAddress = manufacturer?.PostalAddress,
+                    ElectronicAddress = manufacturer?.ElectronicAddress
+                },
+            ResponsiblePerson = IsFilledIn(responsiblePerson)
+                ? new ProductDetailsModel.SafetyContactModel {
+                    Name = responsiblePerson!.Name,
+                    PostalAddress = responsiblePerson.PostalAddress,
+                    ElectronicAddress = responsiblePerson.ElectronicAddress
+                }
+                : null,
+            SafetyInformation = safetyInformation
+        };
+    }
+
+    private static bool IsFilledIn(SafetyContact? contact)
+    {
+        return contact != null && (!string.IsNullOrWhiteSpace(contact.Name) ||
+                                   !string.IsNullOrWhiteSpace(contact.PostalAddress) ||
+                                   !string.IsNullOrWhiteSpace(contact.ElectronicAddress));
     }
 
     /// <summary>

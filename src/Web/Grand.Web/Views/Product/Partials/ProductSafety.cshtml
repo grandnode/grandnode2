@@ -3,44 +3,18 @@
    (each value sits on the same line as its element, or the indentation would show as blank lines).
    v-pre: it lands inside the #app template, where Vue would compile any {{ }} it contains. *@
 <div class="product-safety" v-pre>
-    @if (!string.IsNullOrWhiteSpace(Model.BrandName) || Model.HasBrandContact)
+    @if (Model.Manufacturer != null)
     {
         <div class="product-safety-brand mb-3">
             <h3 class="h6 fw-bold">@Loc["Products.ProductSafety.Brand"]</h3>
-            <address class="mb-0">
-                @if (!string.IsNullOrWhiteSpace(Model.BrandName))
-                {
-                    <div class="name">@Model.BrandName</div>
-                }
-                @if (!string.IsNullOrWhiteSpace(Model.PostalAddress))
-                {
-                    <div class="postal-address" style="white-space: pre-line">@Model.PostalAddress</div>
-                }
-                @if (!string.IsNullOrWhiteSpace(Model.ElectronicAddress))
-                {
-                    <div class="electronic-address">@Model.ElectronicAddress</div>
-                }
-            </address>
+            @{ SafetyContact(Model.Manufacturer); }
         </div>
     }
-    @if (Model.HasResponsiblePerson)
+    @if (Model.ResponsiblePerson != null)
     {
         <div class="product-safety-responsible-person mb-3">
             <h3 class="h6 fw-bold">@Loc["Products.ProductSafety.ResponsiblePerson"]</h3>
-            <address class="mb-0">
-                @if (!string.IsNullOrWhiteSpace(Model.ResponsiblePersonName))
-                {
-                    <div class="name">@Model.ResponsiblePersonName</div>
-                }
-                @if (!string.IsNullOrWhiteSpace(Model.ResponsiblePersonPostalAddress))
-                {
-                    <div class="postal-address" style="white-space: pre-line">@Model.ResponsiblePersonPostalAddress</div>
-                }
-                @if (!string.IsNullOrWhiteSpace(Model.ResponsiblePersonElectronicAddress))
-                {
-                    <div class="electronic-address">@Model.ResponsiblePersonElectronicAddress</div>
-                }
-            </address>
+            @{ SafetyContact(Model.ResponsiblePerson); }
         </div>
     }
     @if (!string.IsNullOrWhiteSpace(Model.SafetyInformation))
@@ -51,3 +25,23 @@
         </div>
     }
 </div>
+
+@functions {
+    private void SafetyContact(ProductDetailsModel.SafetyContactModel contact)
+    {
+        <address class="mb-0">
+            @if (!string.IsNullOrWhiteSpace(contact.Name))
+            {
+                <div class="name">@contact.Name</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(contact.PostalAddress))
+            {
+                <div class="postal-address" style="white-space: pre-line">@contact.PostalAddress</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(contact.ElectronicAddress))
+            {
+                <div class="electronic-address">@contact.ElectronicAddress</div>
+            }
+        </address>
+    }
+}

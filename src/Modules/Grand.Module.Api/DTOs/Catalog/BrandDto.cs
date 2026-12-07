@@ -11,16 +11,8 @@ public class BrandDto : BaseApiEntityModel
     public string? Description { get; set; }
     [SanitizeHtml]
     public string? BottomDescription { get; set; }
-    [NoHtml]
-    public string? PostalAddress { get; set; }
-    [NoHtml]
-    public string? ElectronicAddress { get; set; }
-    [NoHtml]
-    public string? ResponsiblePersonName { get; set; }
-    [NoHtml]
-    public string? ResponsiblePersonPostalAddress { get; set; }
-    [NoHtml]
-    public string? ResponsiblePersonElectronicAddress { get; set; }
+    public SafetyContactDto? Manufacturer { get; set; }
+    public SafetyContactDto? ResponsiblePerson { get; set; }
     public string? BrandLayoutId { get; set; }
     [NoHtml]
     public string? MetaKeywords { get; set; }

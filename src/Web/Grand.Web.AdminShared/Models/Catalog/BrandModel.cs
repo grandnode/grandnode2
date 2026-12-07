@@ -27,25 +27,9 @@ public class BrandModel : BaseEntityModel, ILocalizedModel<BrandLocalizedModel>,
     [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.BottomDescription")]
     public string? BottomDescription { get; set; }
 
-    [NoHtml]
-    [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.PostalAddress")]
-    public string? PostalAddress { get; set; }
+    public SafetyContactModel Manufacturer { get; set; } = new();
 
-    [NoHtml]
-    [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.ElectronicAddress")]
-    public string? ElectronicAddress { get; set; }
-
-    [NoHtml]
-    [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.ResponsiblePersonName")]
-    public string? ResponsiblePersonName { get; set; }
-
-    [NoHtml]
-    [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.ResponsiblePersonPostalAddress")]
-    public string? ResponsiblePersonPostalAddress { get; set; }
-
-    [NoHtml]
-    [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.ResponsiblePersonElectronicAddress")]
-    public string? ResponsiblePersonElectronicAddress { get; set; }
+    public SafetyContactModel ResponsiblePerson { get; set; } = new();
 
     [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.BrandLayout")]
     public string? BrandLayoutId { get; set; }
