@@ -88,7 +88,7 @@ public class ProductPriceHistoryServiceTests
     {
         var product = new Product { Id = Guid.NewGuid().ToString("N"), Price = 99 };
 
-        var result = await _service.GetLowestPrices([product]);
+        var result = await _service.GetLowestPrices([product], false);
 
         Assert.AreEqual(99, result[product.Id]);
     }
@@ -99,7 +99,7 @@ public class ProductPriceHistoryServiceTests
         var product = new Product { Id = Guid.NewGuid().ToString("N"), Price = 100 };
         await InsertChange(product.Id, 80, 100, 5);
 
-        var result = await _service.GetLowestPrices([product]);
+        var result = await _service.GetLowestPrices([product], false);
 
         Assert.AreEqual(80, result[product.Id]);
     }
@@ -110,7 +110,7 @@ public class ProductPriceHistoryServiceTests
         var product = new Product { Id = Guid.NewGuid().ToString("N"), Price = 100 };
         await InsertChange(product.Id, 80, 100, 40);
 
-        var result = await _service.GetLowestPrices([product]);
+        var result = await _service.GetLowestPrices([product], false);
 
         Assert.AreEqual(100, result[product.Id]);
     }
@@ -122,9 +122,21 @@ public class ProductPriceHistoryServiceTests
         await InsertChange(product.Id, 120, 100, 55);
         await InsertChange(product.Id, 100, 80, 40);
 
-        var result = await _service.GetLowestPrices([product]);
+        var result = await _service.GetLowestPrices([product], false);
 
         Assert.AreEqual(100, result[product.Id]);
+    }
+
+    [TestMethod]
+    public async Task GetLowestPrices_DecreasedLongAgoThenDiscounted_ReturnsTheCurrentPrice()
+    {
+        var product = new Product { Id = Guid.NewGuid().ToString("N"), Price = 80 };
+        await InsertChange(product.Id, 120, 100, 55);
+        await InsertChange(product.Id, 100, 80, 40);
+
+        var result = await _service.GetLowestPrices([product], true);
+
+        Assert.AreEqual(80, result[product.Id]);
     }
 
     [TestMethod]
@@ -134,7 +146,7 @@ public class ProductPriceHistoryServiceTests
         var untouched = new Product { Id = Guid.NewGuid().ToString("N"), Price = 30 };
         await InsertChange(raised.Id, 45, 50, 3);
 
-        var result = await _service.GetLowestPrices([raised, untouched]);
+        var result = await _service.GetLowestPrices([raised, untouched], false);
 
         Assert.AreEqual(45, result[raised.Id]);
         Assert.AreEqual(30, result[untouched.Id]);
@@ -154,8 +166,8 @@ public class ProductPriceHistoryServiceTests
         var service = new ProductPriceHistoryService(repositoryMock.Object, _cacheBase, _mediatorMock.Object);
         Product[] products = [new() { Id = "p1", Price = 10 }, new() { Id = "p2", Price = 20 }];
 
-        var first = await service.GetLowestPrices(products);
-        var second = await service.GetLowestPrices(products);
+        var first = await service.GetLowestPrices(products, false);
+        var second = await service.GetLowestPrices(products, false);
 
         Assert.AreEqual(8, first["p1"]);
         Assert.AreEqual(20, first["p2"]);
@@ -170,7 +182,7 @@ public class ProductPriceHistoryServiceTests
         var repositoryMock = new Mock<IRepository<ProductPriceHistory>>();
         var service = new ProductPriceHistoryService(repositoryMock.Object, _cacheBase, _mediatorMock.Object);
 
-        var result = await service.GetLowestPrices([]);
+        var result = await service.GetLowestPrices([], false);
 
         Assert.IsEmpty(result);
         repositoryMock.Verify(x => x.ToListAsync(It.IsAny<IQueryable<ProductPriceHistory>>(),
@@ -183,7 +195,7 @@ public class ProductPriceHistoryServiceTests
     [TestMethod]
     public void LowestPrice_NoHistory_IsTheCurrentPrice()
     {
-        Assert.AreEqual(25, ProductPriceHistoryService.LowestPrice(25, [], DateTime.UtcNow));
+        Assert.AreEqual(25, ProductPriceHistoryService.LowestPrice(25, [], DateTime.UtcNow, false));
     }
 
     [TestMethod]
@@ -192,7 +204,7 @@ public class ProductPriceHistoryServiceTests
         //100 for weeks, then 80 today
         ProductPriceHistory[] changes = [Change(90, 100, 50), Change(100, 80, 0)];
 
-        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow));
+        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow, false));
     }
 
     [TestMethod]
@@ -201,7 +213,25 @@ public class ProductPriceHistoryServiceTests
         //100 -> 80 forty days ago, nothing since
         ProductPriceHistory[] changes = [Change(100, 80, 40)];
 
-        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow));
+        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow, false));
+    }
+
+    [TestMethod]
+    public void LowestPrice_DecreasedThenDiscounted_IsTheReducedPrice()
+    {
+        //100 for weeks, 100 -> 80 two days ago, then a discount on 80: the reduction shown is the discount
+        ProductPriceHistory[] changes = [Change(90, 100, 50), Change(100, 80, 2)];
+
+        Assert.AreEqual(80, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow, true));
+    }
+
+    [TestMethod]
+    public void LowestPrice_LoweredWithinTheLastMonthThenDiscounted_IsTheLowestOfTheLastMonth()
+    {
+        //70 -> 100 twenty days ago, 100 -> 90 two days ago, then a discount on 90: 70 applied within 30 days
+        ProductPriceHistory[] changes = [Change(70, 100, 20), Change(100, 90, 2)];
+
+        Assert.AreEqual(70, ProductPriceHistoryService.LowestPrice(90, changes, DateTime.UtcNow, true));
     }
 
     [TestMethod]
@@ -210,7 +240,7 @@ public class ProductPriceHistoryServiceTests
         //100 -> 90 ten days ago, 90 -> 80 today
         ProductPriceHistory[] changes = [Change(100, 90, 10), Change(90, 80, 0)];
 
-        Assert.AreEqual(90, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow));
+        Assert.AreEqual(90, ProductPriceHistoryService.LowestPrice(80, changes, DateTime.UtcNow, false));
     }
 
     [TestMethod]
@@ -219,7 +249,7 @@ public class ProductPriceHistoryServiceTests
         //70 until 50 days ago, then 120; 120 -> 100 five days ago: 70 applied more than 30 days before the decrease
         ProductPriceHistory[] changes = [Change(70, 120, 50), Change(120, 100, 5)];
 
-        Assert.AreEqual(120, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow));
+        Assert.AreEqual(120, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow, false));
     }
 
     [TestMethod]
@@ -228,7 +258,7 @@ public class ProductPriceHistoryServiceTests
         //80 -> 100 ten days ago; a discount on 100 shows a reduction from 100, and 80 applied within 30 days
         ProductPriceHistory[] changes = [Change(80, 100, 10)];
 
-        Assert.AreEqual(80, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow));
+        Assert.AreEqual(80, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow, false));
     }
 
     [TestMethod]
@@ -236,7 +266,7 @@ public class ProductPriceHistoryServiceTests
     {
         ProductPriceHistory[] changes = [Change(80, 100, 45)];
 
-        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow));
+        Assert.AreEqual(100, ProductPriceHistoryService.LowestPrice(100, changes, DateTime.UtcNow, false));
     }
 
     [TestMethod]
@@ -245,7 +275,7 @@ public class ProductPriceHistoryServiceTests
         //the price was changed without a record afterwards: the decrease does not describe the current price
         ProductPriceHistory[] changes = [Change(100, 80, 5)];
 
-        Assert.AreEqual(60, ProductPriceHistoryService.LowestPrice(60, changes, DateTime.UtcNow));
+        Assert.AreEqual(60, ProductPriceHistoryService.LowestPrice(60, changes, DateTime.UtcNow, false));
     }
 
     [TestMethod]
@@ -255,6 +285,6 @@ public class ProductPriceHistoryServiceTests
             new() { PreviousPrice = 50, Price = 90, CreatedOnUtc = DateTime.UtcNow.AddDays(-10).ToLocalTime() }
         ];
 
-        Assert.AreEqual(50, ProductPriceHistoryService.LowestPrice(90, changes, DateTime.UtcNow));
+        Assert.AreEqual(50, ProductPriceHistoryService.LowestPrice(90, changes, DateTime.UtcNow, false));
     }
 }

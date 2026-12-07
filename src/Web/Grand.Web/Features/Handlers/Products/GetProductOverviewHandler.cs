@@ -93,7 +93,8 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
 
         //a box shows the lowest price of the last 30 days only next to an old price: one read for the whole list
         var lowestPrices = request.PreparePriceModel && displayPrices
-            ? await _productPriceHistoryService.GetLowestPrices(request.Products.Where(x => x.OldPrice > 0))
+            ? await _productPriceHistoryService.GetLowestPrices(request.Products.Where(x => x.OldPrice > 0),
+                reducedByDiscount: false)
             : new Dictionary<string, double>();
 
         var tasks = new List<Task<ProductOverviewModel>>();

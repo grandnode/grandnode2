@@ -65,8 +65,10 @@ public class ProductPriceHistoryService : IProductPriceHistoryService
     ///     Gets the lowest base price of each product in the 30 days before its price reduction - see LowestPrice
     /// </summary>
     /// <param name="products">Products</param>
+    /// <param name="reducedByDiscount">Whether the shown reduction is a discount on the current price</param>
     /// <returns>The lowest base price by product identifier, in the primary store currency, as Product.Price is</returns>
-    public virtual async Task<IDictionary<string, double>> GetLowestPrices(IEnumerable<Product> products)
+    public virtual async Task<IDictionary<string, double>> GetLowestPrices(IEnumerable<Product> products,
+        bool reducedByDiscount)
     {
         ArgumentNullException.ThrowIfNull(products);
 
@@ -94,29 +96,33 @@ public class ProductPriceHistoryService : IProductPriceHistoryService
         }
 
         var nowUtc = DateTime.UtcNow;
-        return distinctProducts.ToDictionary(x => x.Id, x => LowestPrice(x.Price, changes[x.Id], nowUtc));
+        return distinctProducts.ToDictionary(x => x.Id,
+            x => LowestPrice(x.Price, changes[x.Id], nowUtc, reducedByDiscount));
     }
 
     /// <summary>
     ///     The lowest base price of the 30 days before the price reduction (Directive 98/6/EC, art. 6a). When the current
-    ///     price came from a decrease, the period is the 30 days before that decrease, however long ago it was, and the
-    ///     reduced price itself does not count. Otherwise - no history, or the last change was not a decrease, as with a
-    ///     discount on an unchanged price - it is the 30 days before now, the current price included. Within the period
-    ///     count the price set and the price replaced by every change: the price replaced by the first of them is the
-    ///     one in effect at its start
+    ///     price came from a decrease and that decrease is the shown reduction, the period is the 30 days before it,
+    ///     however long ago it was, and the reduced price itself does not count. Otherwise - no history, the last change
+    ///     was not a decrease, or the shown reduction is a discount on the current price - it is the 30 days before now,
+    ///     the current price included. Within the period count the price set and the price replaced by every change: the
+    ///     price replaced by the first of them is the one in effect at its start
     /// </summary>
     /// <param name="currentPrice">The current base price</param>
     /// <param name="changes">The recorded changes of the product, in any order</param>
     /// <param name="nowUtc">The current moment</param>
-    public static double LowestPrice(double currentPrice, IEnumerable<ProductPriceHistory> changes, DateTime nowUtc)
+    /// <param name="reducedByDiscount">Whether the shown reduction is a discount on the current price</param>
+    public static double LowestPrice(double currentPrice, IEnumerable<ProductPriceHistory> changes, DateTime nowUtc,
+        bool reducedByDiscount)
     {
         //a store that reads dates as local time returns them as such
         var ordered = changes.Select(x => (Change: x, DateUtc: x.CreatedOnUtc.ToUniversalTime()))
             .OrderBy(x => x.DateUtc).ToList();
 
-        //the current price came from a decrease when the last change lowered the price to it
-        if (ordered.Count > 0 && ordered[^1] is var (last, lastUtc) && last.Price < last.PreviousPrice &&
-            last.Price.Equals(currentPrice))
+        //the current price came from a decrease when the last change lowered the price to it; a discount reduces the
+        //current price, so the decrease is then part of the period before the reduction
+        if (!reducedByDiscount && ordered.Count > 0 && ordered[^1] is var (last, lastUtc) &&
+            last.Price < last.PreviousPrice && last.Price.Equals(currentPrice))
         {
             var startUtc = lastUtc.AddDays(-LowestPriceDays);
             return ordered.Take(ordered.Count - 1).Where(x => x.DateUtc >= startUtc)

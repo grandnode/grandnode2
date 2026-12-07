@@ -84,7 +84,7 @@ public class GetProductOverviewHandlerTests
     public async Task Handle_OldPriceShown_ShowsTheLowestPriceTaxedAndConvertedAsTheOldPrice()
     {
         var product = new Product { Id = "p1", Price = 10, OldPrice = 15 };
-        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()))
+        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>(), false))
             .ReturnsAsync(new Dictionary<string, double> { ["p1"] = 9 });
 
         var price = await PriceOf(product);
@@ -100,7 +100,7 @@ public class GetProductOverviewHandlerTests
         //the history is of the base price only, so it says nothing of a price set for the currency
         var product = new Product { Id = "p1", Price = 10, OldPrice = 15 };
         product.ProductPrices.Add(new ProductPrice { ProductId = "p1", CurrencyCode = "EUR", Price = 8 });
-        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()))
+        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>(), false))
             .ReturnsAsync(new Dictionary<string, double> { ["p1"] = 9 });
 
         var price = await PriceOf(product);
@@ -114,7 +114,7 @@ public class GetProductOverviewHandlerTests
     public async Task Handle_NoOldPrice_ShowsNoLowestPriceAndReadsNoHistory()
     {
         var product = new Product { Id = "p1", Price = 10 };
-        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()))
+        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>(), false))
             .ReturnsAsync(new Dictionary<string, double>());
 
         var price = await PriceOf(product);
@@ -122,7 +122,7 @@ public class GetProductOverviewHandlerTests
         Assert.IsNull(price.OldPrice);
         Assert.IsNull(price.LowestPrice30Days);
         _productPriceHistoryServiceMock.Verify(x => x.GetLowestPrices(
-            It.Is<IEnumerable<Product>>(products => products.Any())), Times.Never);
+            It.Is<IEnumerable<Product>>(products => products.Any()), false), Times.Never);
     }
 
     [TestMethod]
@@ -130,7 +130,7 @@ public class GetProductOverviewHandlerTests
     {
         //no reduction is shown when the old price is what the product costs anyway
         var product = new Product { Id = "p1", Price = 10, OldPrice = 10 };
-        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()))
+        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>(), false))
             .ReturnsAsync(new Dictionary<string, double> { ["p1"] = 9 });
 
         var price = await PriceOf(product);
@@ -149,7 +149,7 @@ public class GetProductOverviewHandlerTests
         var price = await PriceOf(product);
 
         Assert.IsNull(price.LowestPrice30Days);
-        _productPriceHistoryServiceMock.Verify(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()),
+        _productPriceHistoryServiceMock.Verify(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>(), false),
             Times.Never);
     }
 
@@ -157,8 +157,8 @@ public class GetProductOverviewHandlerTests
     public async Task Handle_SeveralProducts_ReadsTheHistoryOnceForThoseWithAnOldPrice()
     {
         IEnumerable<Product>? asked = null;
-        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()))
-            .Callback((IEnumerable<Product> products) => asked = products.ToList())
+        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>(), false))
+            .Callback((IEnumerable<Product> products, bool _) => asked = products.ToList())
             .ReturnsAsync(new Dictionary<string, double> { ["p1"] = 9 });
 
         await _handler.Handle(new GetProductOverview {
@@ -168,7 +168,7 @@ public class GetProductOverviewHandlerTests
             ]
         }, CancellationToken.None);
 
-        _productPriceHistoryServiceMock.Verify(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()),
+        _productPriceHistoryServiceMock.Verify(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>(), false),
             Times.Once);
         CollectionAssert.AreEqual(new[] { "p1", "p3" }, asked!.Select(x => x.Id).ToArray());
     }

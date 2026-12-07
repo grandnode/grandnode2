@@ -744,10 +744,11 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                             _contextAccessor.WorkContext.WorkingCurrency);
 
                     //a shown price reduction goes with the lowest price of the last 30 days, taxed and converted as
-                    //the old price is
+                    //the old price is; without an old price the shown reduction is the discount on the current price
                     if (model.OldPrice != null || model.PriceWithDiscount != null)
                     {
-                        var lowestPrices = await _productPriceHistoryService.GetLowestPrices([product]);
+                        var lowestPrices = await _productPriceHistoryService.GetLowestPrices([product],
+                            reducedByDiscount: model.OldPrice == null);
                         var lowestPrice = lowestPrices.TryGetValue(product.Id, out var lowestBasePrice)
                             ? await product.GetLowestPrice30Days(lowestBasePrice,
                                 _contextAccessor.WorkContext.WorkingCurrency,
