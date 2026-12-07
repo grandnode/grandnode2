@@ -7,7 +7,7 @@
     pagebuilder.AddTitleParts(Loc["MerchandiseReturns.Withdrawal"]);
 }
 @* the withdrawal from the contract, step two: the summary to confirm, then the acknowledgement.
-   The fields go back with the confirmation and the order is looked up again from them *@
+   Only the token goes back with the confirmation: the order, the name and the address come from it *@
 <div class="page contract-withdrawal-page">
     <h1 class="generalTitle h2">@Loc["MerchandiseReturns.Withdrawal"]</h1>
     @if (!string.IsNullOrEmpty(Model.Result))
@@ -30,9 +30,7 @@
                 <dd class="col-sm-8">@Model.Name</dd>
             </dl>
             <p>@Loc["MerchandiseReturns.Withdrawal.Summary.Text", Model.OrderNumber ?? "", Model.Quantity]</p>
-            <input type="hidden" asp-for="OrderNumber"/>
-            <input type="hidden" asp-for="Email"/>
-            <input type="hidden" asp-for="Name"/>
+            <input type="hidden" name="token" value="@Model.Token"/>
             <div class="row text-xs-center mt-3">
                 <div class="col-12">
                     <button type="submit" class="btn btn-primary contract-withdrawal-confirm-button">@Loc["MerchandiseReturns.Withdrawal.Confirm"]</button>

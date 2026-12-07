@@ -23,7 +23,14 @@ public class ContractWithdrawalModel : BaseModel
     [BindNever]
     public int Quantity { get; set; }
 
-    /// <summary>Set by the server only: the confirmation shown once the withdrawal is saved</summary>
+    /// <summary>
+    ///     Set by the server only: the token of the summary, which the confirmation posts. The order, the name and the
+    ///     address come from it, never from fields the visitor could change
+    /// </summary>
+    [BindNever]
+    public string? Token { get; set; }
+
+    /// <summary>Set by the server only: the answer shown once the form is sent or the withdrawal is saved</summary>
     [BindNever]
     public string? Result { get; set; }
 }

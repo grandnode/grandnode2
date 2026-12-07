@@ -2256,6 +2256,12 @@
 	<Resource Name="Admin.Settings.Order.AllowGuestOrderAccess.Hint" Area="Admin">
 		<Value>Check to let a guest who ordered without an account ask for a link, sent to the order's e-mail, that opens the order and its returns.</Value>
 	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled" Area="Admin">
+		<Value>Offer the withdrawal from the contract</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled.Hint" Area="Admin">
+		<Value>Check to show the 'Withdraw from contract' link in the footer and on orders, and the form that withdraws from an order without a reason. Works whether merchandise returns are enabled or not; the return period and products that cannot be returned still apply.</Value>
+	</Resource>
 	<Resource Name="Admin.Settings.GeneralCommon.CaptchaShowOnGuestOrderPage" Area="Admin">
 		<Value>Show on the guest order page</Value>
 	</Resource>
@@ -3115,7 +3121,7 @@
 		<Value>Continue</Value>
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.Done" Area="Front">
-		<Value>We have received your withdrawal from the contract of order {0}. A confirmation is on its way to the e-mail address of the order.</Value>
+		<Value>We have received your withdrawal from the contract of order {0}. A confirmation is on its way to your e-mail address.</Value>
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.Email" Area="Front">
 		<Value>E-mail address of the order</Value>
@@ -3124,7 +3130,13 @@
 		<Value>Enter the e-mail address of the order.</Value>
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.Intro" Area="Front">
-		<Value>Withdraw from the contract of your order within the withdrawal period. You do not have to give a reason. Enter the order number, the e-mail address the order was placed with and your name, then confirm the withdrawal in the next step.</Value>
+		<Value>Withdraw from the contract of your order within the withdrawal period. You do not have to give a reason. Enter the order number, the e-mail address the order was placed with and your name. Signed in, you confirm the withdrawal in the next step; otherwise a link to confirm it is sent to the order's e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.InvalidLink" Area="Front">
+		<Value>The link to confirm the withdrawal has expired or is not valid. Fill in the form again to get a new one.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.LinkSent" Area="Front">
+		<Value>If the order number and e-mail address match an order, a link to confirm the withdrawal is on its way to that address. The link is valid for 24 hours.</Value>
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.Name" Area="Front">
 		<Value>Your name</Value>
@@ -3137,9 +3149,6 @@
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.NotAvailable" Area="Front">
 		<Value>Nothing in this order can be withdrawn from now: the withdrawal period has ended, or the items have not been delivered yet, were returned already or cannot be returned.</Value>
-	</Resource>
-	<Resource Name="MerchandiseReturns.Withdrawal.NotFound" Area="Front">
-		<Value>No order matches this order number and e-mail address.</Value>
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber" Area="Front">
 		<Value>Order number</Value>

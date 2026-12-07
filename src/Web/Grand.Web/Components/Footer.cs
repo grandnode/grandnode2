@@ -112,7 +112,7 @@ public class FooterViewComponent : BaseViewComponent
             NewProductsEnabled = _catalogSettings.NewProductsEnabled,
             InclTax = _contextAccessor.WorkContext.TaxDisplayType == TaxDisplayType.IncludingTax,
             AllowCustomersToApplyForVendorAccount = _vendorSettings.AllowCustomersToApplyForVendorAccount,
-            ContractWithdrawalEnabled = _orderSettings.MerchandiseReturnsEnabled,
+            ContractWithdrawalEnabled = _orderSettings.ContractWithdrawalEnabled,
             Pages = pageModel
         };
 

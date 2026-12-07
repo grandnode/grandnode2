@@ -114,8 +114,11 @@ public class ContractWithdrawalCommandHandlerTests
         Assert.AreSame(_result, result);
         _messages.Verify(x => x.SendNewMerchandiseReturnStoreOwnerMessage(merchandiseReturn, _order,
             "admin-language", _host), Times.Once);
-        _messages.Verify(x => x.SendNewMerchandiseReturnCustomerMessage(merchandiseReturn, _order,
-            "customer-language", _host), Times.Once);
+        //the acknowledgement of the withdrawal, not the generic return message, to the address the withdrawal named
+        _messages.Verify(x => x.SendContractWithdrawalCustomerMessage(merchandiseReturn, _order,
+            "ann@example.com", "customer-language", _host), Times.Once);
+        _messages.Verify(x => x.SendNewMerchandiseReturnCustomerMessage(It.IsAny<MerchandiseReturn>(),
+            It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<DomainHost>()), Times.Never);
     }
 
     [TestMethod]
@@ -126,8 +129,8 @@ public class ContractWithdrawalCommandHandlerTests
         var result = await _handler.Handle(Command(), CancellationToken.None);
 
         Assert.AreEqual(MerchandiseReturnErrors.SubmitQuantityExceeded, result.Error);
-        _messages.Verify(x => x.SendNewMerchandiseReturnCustomerMessage(It.IsAny<MerchandiseReturn>(),
-            It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<DomainHost>()), Times.Never);
+        _messages.Verify(x => x.SendContractWithdrawalCustomerMessage(It.IsAny<MerchandiseReturn>(),
+            It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DomainHost>()), Times.Never);
         _messages.Verify(x => x.SendNewMerchandiseReturnStoreOwnerMessage(It.IsAny<MerchandiseReturn>(),
             It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<DomainHost>()), Times.Never);
     }

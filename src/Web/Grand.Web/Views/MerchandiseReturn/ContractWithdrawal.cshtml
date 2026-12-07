@@ -6,10 +6,17 @@
     //title
     pagebuilder.AddTitleParts(Loc["MerchandiseReturns.Withdrawal"]);
 }
-@* the withdrawal from the contract, step one: the order is named by its number and e-mail address;
-   a wrong number and a wrong address get the same answer *@
+@* the withdrawal from the contract, step one: the order is named by its number and e-mail address.
+   A visitor who may not open the order already gets the link to the summary by e-mail, and the same
+   answer whether an order matched or not *@
 <div class="page contract-withdrawal-page">
     <h1 class="generalTitle h2">@Loc["MerchandiseReturns.Withdrawal"]</h1>
+    @if (!string.IsNullOrEmpty(Model.Result))
+    {
+        <div class="result alert alert-info mt-3">
+            @Model.Result
+        </div>
+    }
     <form asp-route="ContractWithdrawal" method="post">
         <div asp-validation-summary="All" class="message-error"></div>
         <p>@Loc["MerchandiseReturns.Withdrawal.Intro"]</p>

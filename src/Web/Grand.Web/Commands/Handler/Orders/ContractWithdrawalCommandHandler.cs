@@ -54,9 +54,9 @@ public class ContractWithdrawalCommandHandler(
         {
             await merchandiseReturnMessageProviderService.SendNewMerchandiseReturnStoreOwnerMessage(merchandiseReturn,
                 order, languageSettings.DefaultAdminLanguageId, request.Host);
-            //the acknowledgement of the withdrawal
-            await merchandiseReturnMessageProviderService.SendNewMerchandiseReturnCustomerMessage(merchandiseReturn,
-                order, order.CustomerLanguageId, request.Host);
+            //the acknowledgement of the withdrawal, with the items it covers, to the address it named
+            await merchandiseReturnMessageProviderService.SendContractWithdrawalCustomerMessage(merchandiseReturn,
+                order, request.Email, order.CustomerLanguageId, request.Host);
         }
 
         return result;

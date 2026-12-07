@@ -76,6 +76,11 @@ public class MerchandiseReturnController : BasePublicController
 
     private const int MaxTrackingNumberLength = 100;
 
+    /// <summary>
+    ///     The acknowledgement of a saved withdrawal, carried over the redirect to the page that shows it
+    /// </summary>
+    private const string WithdrawalResultKey = "grand.withdrawal.result";
+
     private readonly IMerchandiseReturnService _merchandiseReturnService;
     private readonly IPickupPointService _pickupPointService;
     private readonly IOrderService _orderService;
@@ -194,19 +199,52 @@ public class MerchandiseReturnController : BasePublicController
     }
 
     /// <summary>
-    ///     The order of the current store a withdrawal names by its number and e-mail address; null, with the same
-    ///     error whatever did not match, otherwise
+    ///     The customer acting on an order of the current store who may withdraw from it without a link: the visitor
+    ///     when it is theirs, the order's guest under a grant; null otherwise. Not bound to merchandise returns being
+    ///     enabled
     /// </summary>
-    private async Task<Order?> WithdrawalOrder(ContractWithdrawalModel model)
+    private async Task<Customer?> WithdrawalCustomer(Order? order)
     {
-        var order = await _mediator.Send(new GetContractWithdrawalOrder {
-            OrderNumber = model.OrderNumber,
-            Email = model.Email,
-            StoreId = _contextAccessor.StoreContext.CurrentStore.Id
+        if (order == null || order.Deleted || !OfCurrentStore(order))
+            return null;
+
+        var (customer, _) = await _guestOrderGrantService.OrderCustomer(order,
+            _contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore.Id);
+        return customer;
+    }
+
+    /// <summary>
+    ///     The withdrawal a token carries and its order of the current store; nulls when the token is not valid or the
+    ///     order is gone
+    /// </summary>
+    private async Task<(Order? Order, ContractWithdrawalLink? Link)> WithdrawalOfToken(string? token,
+        IContractWithdrawalLinkService contractWithdrawalLinkService)
+    {
+        var link = contractWithdrawalLinkService.Read(token, _contextAccessor.StoreContext.CurrentStore.Id);
+        var order = link != null ? await _orderService.GetOrderById(link.OrderId) : null;
+        return order == null || order.Deleted || !OfCurrentStore(order) ? (null, null) : (order, link);
+    }
+
+    /// <summary>
+    ///     The summary to confirm: what the withdrawal covers, with the token the confirmation posts. The form again,
+    ///     with the reason, when nothing is left to withdraw from
+    /// </summary>
+    private async Task<IActionResult> WithdrawalSummary(Order order, string name, string email, string token)
+    {
+        var quantity = (await _mediator.Send(new GetReturnableQuantitiesQuery { Order = order })).Values.Sum();
+        if (quantity <= 0)
+        {
+            Error(_translationService.GetResource("MerchandiseReturns.Withdrawal.NotAvailable"));
+            return RedirectToRoute("ContractWithdrawal");
+        }
+
+        return View("ContractWithdrawalConfirm", new ContractWithdrawalModel {
+            OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture),
+            Email = email,
+            Name = name,
+            Quantity = quantity,
+            Token = token
         });
-        if (order == null)
-            ModelState.AddModelError("", _translationService.GetResource("MerchandiseReturns.Withdrawal.NotFound"));
-        return order;
     }
 
     /// <summary>
@@ -574,7 +612,7 @@ public class MerchandiseReturnController : BasePublicController
     [HttpGet]
     public virtual async Task<IActionResult> ContractWithdrawal(string? orderId)
     {
-        if (!_orderSettings.MerchandiseReturnsEnabled)
+        if (!_orderSettings.ContractWithdrawalEnabled)
             return RedirectToRoute("HomePage");
 
         var model = new ContractWithdrawalModel();
@@ -582,7 +620,8 @@ public class MerchandiseReturnController : BasePublicController
             return View(model);
 
         //only an order the visitor may open already: another's stays empty, as when no order was named
-        var (order, customer) = await CustomerOrder(orderId);
+        var order = await _orderService.GetOrderById(orderId);
+        var customer = await WithdrawalCustomer(order);
         if (order == null || customer == null)
             return View(model);
 
@@ -596,67 +635,120 @@ public class MerchandiseReturnController : BasePublicController
     }
 
     /// <summary>
-    ///     The first step of the withdrawal: the order named is looked up, and the summary to confirm is shown. A
-    ///     wrong number, a wrong address and another store's order get the same answer
+    ///     The first step of the withdrawal: the order named is looked up. The visitor who may open it already sees the
+    ///     summary to confirm; anyone else gets the link to it in the order's mailbox, and the same answer whether an
+    ///     order matched or not. Shares the guest order page's limit: both guess an order's number and address
     /// </summary>
     [HttpPost]
-    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
-    public virtual async Task<IActionResult> ContractWithdrawal(ContractWithdrawalModel model)
+    [EnableRateLimiting(GrandCommonStartup.GuestOrderRateLimitPolicy)]
+    public virtual async Task<IActionResult> ContractWithdrawal(ContractWithdrawalModel model,
+        [FromServices] IContractWithdrawalLinkService contractWithdrawalLinkService)
     {
-        if (!_orderSettings.MerchandiseReturnsEnabled)
+        if (!_orderSettings.ContractWithdrawalEnabled)
             //with a body: an empty 404 of a POST is re-executed as a POST of the not-found page
             return NotFound("The page was not found.");
 
-        var order = ModelState.IsValid ? await WithdrawalOrder(model) : null;
-        if (order == null)
+        if (!ModelState.IsValid)
             return View(model);
 
-        //only one who knows the order's number and address learns that nothing is left to withdraw from
-        model.Quantity = (await _mediator.Send(new GetReturnableQuantitiesQuery { Order = order })).Values.Sum();
-        if (model.Quantity <= 0)
-        {
-            ModelState.AddModelError("", _translationService.GetResource("MerchandiseReturns.Withdrawal.NotAvailable"));
-            return View(model);
-        }
+        var name = model.Name!.Trim();
+        var email = model.Email!.Trim();
+        var order = await _mediator.Send(new GetContractWithdrawalOrder {
+            OrderNumber = model.OrderNumber,
+            Email = email,
+            StoreId = _contextAccessor.StoreContext.CurrentStore.Id
+        });
+        if (order != null && await WithdrawalCustomer(order) != null)
+            return await WithdrawalSummary(order, name, email, contractWithdrawalLinkService.Token(order, name, email));
 
-        model.OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture);
-        return View("ContractWithdrawalConfirm", model);
+        if (order != null)
+            await _mediator.Send(new SendContractWithdrawalLinkCommand {
+                Order = order,
+                Name = name,
+                Email = email,
+                Host = _contextAccessor.StoreContext.CurrentHost
+            });
+
+        model.Result = _translationService.GetResource("MerchandiseReturns.Withdrawal.LinkSent");
+        //the fields render what was posted unless the posted values are dropped as well
+        ModelState.Clear();
+        model.OrderNumber = null;
+        model.Email = null;
+        model.Name = null;
+        return View(model);
     }
 
     /// <summary>
-    ///     The second step of the withdrawal: the order is looked up again from the fields of the summary, and one
-    ///     return of everything still returnable is saved and acknowledged by e-mail
+    ///     The link of the e-mail: the summary of the withdrawal it carries, to confirm
+    /// </summary>
+    [HttpGet]
+    public virtual async Task<IActionResult> ContractWithdrawalConfirm(string? token,
+        [FromServices] IContractWithdrawalLinkService contractWithdrawalLinkService)
+    {
+        if (!_orderSettings.ContractWithdrawalEnabled)
+            return RedirectToRoute("HomePage");
+
+        var (order, link) = await WithdrawalOfToken(token, contractWithdrawalLinkService);
+        if (order == null || link == null)
+        {
+            Error(_translationService.GetResource("MerchandiseReturns.Withdrawal.InvalidLink"));
+            return RedirectToRoute("ContractWithdrawal");
+        }
+
+        return await WithdrawalSummary(order, link.Name, link.Email, token!);
+    }
+
+    /// <summary>
+    ///     The second step of the withdrawal: the order, the name and the address come from the token of the summary,
+    ///     and one return of everything still returnable is saved and acknowledged by e-mail. The result is a redirect,
+    ///     so reloading the page does not withdraw again
     /// </summary>
     [HttpPost]
-    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
-    public virtual async Task<IActionResult> ContractWithdrawalConfirm(ContractWithdrawalModel model)
+    [ActionName("ContractWithdrawalConfirm")]
+    [EnableRateLimiting(GrandCommonStartup.GuestOrderRateLimitPolicy)]
+    public virtual async Task<IActionResult> ContractWithdrawalConfirmSubmit([FromForm] string? token,
+        [FromServices] IContractWithdrawalLinkService contractWithdrawalLinkService)
     {
-        if (!_orderSettings.MerchandiseReturnsEnabled)
+        if (!_orderSettings.ContractWithdrawalEnabled)
             return NotFound("The page was not found.");
 
-        var order = ModelState.IsValid ? await WithdrawalOrder(model) : null;
-        if (order == null)
-            return View("ContractWithdrawal", model);
+        var (order, link) = await WithdrawalOfToken(token, contractWithdrawalLinkService);
+        if (order == null || link == null)
+        {
+            Error(_translationService.GetResource("MerchandiseReturns.Withdrawal.InvalidLink"));
+            return RedirectToRoute("ContractWithdrawal");
+        }
 
         var result = await _mediator.Send(new ContractWithdrawalCommand {
             Order = order,
-            Name = model.Name!.Trim(),
-            Email = model.Email!.Trim(),
+            Name = link.Name,
+            Email = link.Email,
             LanguageId = _contextAccessor.WorkContext.WorkingLanguage.Id,
             Host = _contextAccessor.StoreContext.CurrentHost
         });
         if (result.Error != null || result.MerchandiseReturns.Count == 0)
         {
             //e.g. another return took the quantity since the summary was shown
-            ModelState.AddModelError("",
-                _translationService.GetResource(result.Error ?? MerchandiseReturnErrors.SubmitNothingToReturn));
-            return View("ContractWithdrawal", model);
+            Error(_translationService.GetResource(result.Error ?? MerchandiseReturnErrors.SubmitNothingToReturn));
+            return RedirectToRoute("ContractWithdrawal");
         }
 
-        model.OrderNumber = order.OrderNumber.ToString(CultureInfo.InvariantCulture);
-        model.Result = string.Format(_translationService.GetResource("MerchandiseReturns.Withdrawal.Done"),
-            model.OrderNumber);
-        return View("ContractWithdrawalConfirm", model);
+        TempData[WithdrawalResultKey] = string.Format(
+            _translationService.GetResource("MerchandiseReturns.Withdrawal.Done"),
+            order.OrderNumber.ToString(CultureInfo.InvariantCulture));
+        return RedirectToRoute("ContractWithdrawalDone");
+    }
+
+    /// <summary>
+    ///     The acknowledgement shown once the withdrawal is saved; reloading it shows it again
+    /// </summary>
+    [HttpGet]
+    public virtual IActionResult ContractWithdrawalDone()
+    {
+        if (TempData.Peek(WithdrawalResultKey) is not string result)
+            return RedirectToRoute("ContractWithdrawal");
+
+        return View("ContractWithdrawalConfirm", new ContractWithdrawalModel { Result = result });
     }
 
     /// <summary>
