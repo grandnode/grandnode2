@@ -33,6 +33,11 @@ public class MerchandiseReturnSubmitRequest
     ///     is resolved, and the items are sent back as they are in a store that offers none
     /// </summary>
     public bool WithoutReturnShipping { get; set; }
+
+    /// <summary>
+    ///     The returns are a withdrawal from the contract the customer declared online, marked as such for the staff
+    /// </summary>
+    public bool ContractWithdrawal { get; set; }
 }
 
 /// <summary>

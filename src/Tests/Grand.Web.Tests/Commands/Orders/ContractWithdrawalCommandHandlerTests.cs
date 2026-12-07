@@ -24,6 +24,7 @@ public class ContractWithdrawalCommandHandlerTests
     private readonly DomainHost _host = new() { HostName = "store.example" };
     private readonly Mock<IMerchandiseReturnMessageProviderService> _messages = new();
     private readonly Order _order;
+    private readonly Mock<IOrderService> _orders = new();
     private readonly MerchandiseReturnSubmitResult _result = new();
     private readonly Mock<IMerchandiseReturnWorkflowService> _workflow = new();
     private MerchandiseReturnSubmitRequest? _request;
@@ -57,7 +58,7 @@ public class ContractWithdrawalCommandHandlerTests
             .Returns("Withdrawal by {0} ({1})");
 
         _handler = new ContractWithdrawalCommandHandler(mediator.Object, _workflow.Object, _messages.Object,
-            customerService.Object, groupService.Object, translation.Object,
+            _orders.Object, customerService.Object, groupService.Object, translation.Object,
             new LanguageSettings { DefaultAdminLanguageId = "admin-language" });
     }
 
@@ -87,6 +88,30 @@ public class ContractWithdrawalCommandHandlerTests
         Assert.IsTrue(_request.Items.All(x => x.ReasonId == null && x.ActionId == null));
         Assert.IsTrue(_request.WithoutReturnShipping);
         Assert.IsNull(_request.ReturnShipping);
+        //marked for the staff, apart from the returns customers ask for
+        Assert.IsTrue(_request.ContractWithdrawal);
+    }
+
+    [TestMethod]
+    public async Task Handle_Saved_StaffNoteOnTheOrderForEachReturn()
+    {
+        _result.MerchandiseReturns.Add(new MerchandiseReturn { Id = "r1", ReturnNumber = 7 });
+
+        await _handler.Handle(Command(), CancellationToken.None);
+
+        _orders.Verify(x => x.InsertOrderNote(It.Is<OrderNote>(n =>
+            n.OrderId == "o1" && !n.DisplayToCustomer &&
+            n.Note == "Withdrawal from the contract declared online - merchandise return #7")), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_Refused_NoOrderNote()
+    {
+        _result.Error = MerchandiseReturnErrors.SubmitQuantityExceeded;
+
+        await _handler.Handle(Command(), CancellationToken.None);
+
+        _orders.Verify(x => x.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
     }
 
     [TestMethod]

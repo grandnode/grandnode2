@@ -704,7 +704,7 @@
                             }
                             @if (Model.IsContractWithdrawalAllowed)
                             {
-                                <a class="btn btn-outline-info contract-withdrawal-button" href="@Url.RouteUrl("ContractWithdrawal", new { orderId = Model.Id })">@Loc["MerchandiseReturns.Withdrawal"]</a>
+                                <a class="btn btn-outline-info contract-withdrawal-button" href="@Url.RouteUrl("ContractWithdrawal", new { orderId = Model.Id })">@Loc["MerchandiseReturns.Withdrawal.Link"]</a>
                             }
                             @if (Model.HasMerchandiseReturns)
                             {

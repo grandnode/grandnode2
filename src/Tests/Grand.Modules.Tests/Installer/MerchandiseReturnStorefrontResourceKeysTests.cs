@@ -43,7 +43,12 @@ public class MerchandiseReturnStorefrontResourceKeysTests
         "MerchandiseReturns.Withdrawal.OrderNumber",
         "MerchandiseReturns.Withdrawal.OrderNumber.Required", "MerchandiseReturns.Withdrawal.Summary",
         "MerchandiseReturns.Withdrawal.Summary.Text",
-        "Admin.Settings.Order.ContractWithdrawalEnabled", "Admin.Settings.Order.ContractWithdrawalEnabled.Hint"
+        "Admin.Settings.Order.ContractWithdrawalEnabled", "Admin.Settings.Order.ContractWithdrawalEnabled.Hint",
+        "MerchandiseReturns.Withdrawal.Link",
+        "Admin.Orders.MerchandiseReturns.List.ContractWithdrawalOnly",
+        "Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal",
+        "Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal.Value",
+        "Vendor.Orders.MerchandiseReturns.Fields.ContractWithdrawal"
     ];
 
     private static string Resources =>

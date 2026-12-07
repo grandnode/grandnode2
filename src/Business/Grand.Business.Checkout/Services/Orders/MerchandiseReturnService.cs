@@ -102,7 +102,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
         string orderItemId = "", string vendorId = "", string ownerId = "", MerchandiseReturnStatus? rs = null,
         int pageIndex = 0, int pageSize = int.MaxValue, DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         string orderId = "", string returnShippingProvider = "", string reasonId = "", bool openOnly = false,
-        string salesEmployeeId = "")
+        string salesEmployeeId = "", bool contractWithdrawalOnly = false)
     {
         var model = new GetMerchandiseReturnQuery {
             CreatedFromUtc = createdFromUtc,
@@ -119,7 +119,8 @@ public class MerchandiseReturnService : IMerchandiseReturnService
             ReturnShippingProvider = returnShippingProvider,
             ReasonId = reasonId,
             OpenOnly = openOnly,
-            SalesEmployeeId = salesEmployeeId
+            SalesEmployeeId = salesEmployeeId,
+            ContractWithdrawalOnly = contractWithdrawalOnly
         };
 
         return await _mediator.Send(model);

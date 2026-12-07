@@ -6,6 +6,7 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Localization;
+using Grand.Domain.Orders;
 using Grand.Mediator;
 using Grand.Web.Commands.Models.Orders;
 
@@ -15,6 +16,7 @@ public class ContractWithdrawalCommandHandler(
     IMediator mediator,
     IMerchandiseReturnWorkflowService merchandiseReturnWorkflowService,
     IMerchandiseReturnMessageProviderService merchandiseReturnMessageProviderService,
+    IOrderService orderService,
     ICustomerService customerService,
     IGroupService groupService,
     ITranslationService translationService,
@@ -47,11 +49,18 @@ public class ContractWithdrawalCommandHandler(
                 request.Name, request.Email),
             Items = items,
             //no reason is asked for, and no return method: the store tells the customer how to send the items back
-            WithoutReturnShipping = true
+            WithoutReturnShipping = true,
+            ContractWithdrawal = true
         });
 
         foreach (var merchandiseReturn in result.MerchandiseReturns)
         {
+            //the staff find the declaration on the order as well, with the return to handle it by
+            await orderService.InsertOrderNote(new OrderNote {
+                Note = $"Withdrawal from the contract declared online - merchandise return #{merchandiseReturn.ReturnNumber}",
+                DisplayToCustomer = false,
+                OrderId = order.Id
+            });
             await merchandiseReturnMessageProviderService.SendNewMerchandiseReturnStoreOwnerMessage(merchandiseReturn,
                 order, languageSettings.DefaultAdminLanguageId, request.Host);
             //the acknowledgement of the withdrawal, with the items it covers, to the address it named
