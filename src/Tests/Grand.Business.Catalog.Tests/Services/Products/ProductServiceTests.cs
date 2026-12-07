@@ -1226,31 +1226,6 @@ public class ProductServiceTests
     }
 
     [TestMethod]
-    public async Task UpdateProductField_Price_RecordsTheStoredPriceAndTheNewOne()
-    {
-        var product = new Product { Price = 10 };
-        await _productRepository.InsertAsync(product);
-
-        product.Price = 7;
-        await _productService.UpdateProductField(product, x => x.Price, product.Price);
-
-        Assert.AreEqual(7, _productRepository.Table.First(x => x.Id == product.Id).Price);
-        _productPriceHistoryServiceMock.Verify(x => x.InsertPriceChange(product.Id, 10, 7), Times.Once);
-    }
-
-    [TestMethod]
-    public async Task UpdateProductField_OtherField_RecordsNothing()
-    {
-        var product = new Product { Price = 10 };
-        await _productRepository.InsertAsync(product);
-
-        await _productService.UpdateProductField(product, x => x.OldPrice, 15d);
-
-        _productPriceHistoryServiceMock.Verify(
-            x => x.InsertPriceChange(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>()), Times.Never);
-    }
-
-    [TestMethod]
     public async Task InsertProduct_RecordsNothing()
     {
         await _productService.InsertProduct(new Product { Price = 10 });

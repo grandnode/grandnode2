@@ -429,19 +429,8 @@ public class ProductService : IProductService
     {
         ArgumentNullException.ThrowIfNull(product);
 
-        //a change of the base price is recorded against the stored one: the passed product may already carry the new
-        var previousPrice = expression.Body is MemberExpression
-                            {
-                                Member.Name: nameof(Product.Price), Expression: ParameterExpression
-                            } && value is double
-            ? (await _productRepository.GetByIdAsync(product.Id))?.Price
-            : null;
-
         //update field
         await _productRepository.UpdateField(product.Id, expression, value);
-
-        if (previousPrice.HasValue && value is double price)
-            await _productPriceHistoryService.InsertPriceChange(product.Id, previousPrice.Value, price);
 
         await _mediator.Publish(new ProductChangedEvent(product.Id, listsChanged: true));
 
