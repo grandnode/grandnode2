@@ -65,9 +65,6 @@ public class GoogleAnalyticPlugin(
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.GoogleAnalytics.IncludingTax", "Include tax");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.GoogleAnalytics.IncludingTax.Hint",
             "Check to include tax when generating tracking code for {ECOMMERCE} part.");
-        await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.GoogleAnalytics.AllowToDisableConsentCookie", "Allow disabling consent cookie");
-        await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.GoogleAnalytics.AllowToDisableConsentCookie.Hint",
-            "Get or set the value to disable consent cookie");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.GoogleAnalytics.ConsentDefaultState", "Consent default state");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.GoogleAnalytics.ConsentDefaultState.Hint", "Get or set the value to consent default state");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Widgets.GoogleAnalytics.ConsentName", "Consent cookie name");
@@ -97,8 +94,6 @@ public class GoogleAnalyticPlugin(
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.EcommerceDetailScript.Hint");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.IncludingTax");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.IncludingTax.Hint");
-        await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.AllowToDisableConsentCookie");
-        await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.AllowToDisableConsentCookie.Hint");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.ConsentDefaultState");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.ConsentDefaultState.Hint");
         await pluginTranslateResource.DeletePluginTranslationResource("Widgets.GoogleAnalytics.ConsentName");
