@@ -20,9 +20,10 @@ public interface IContactUsService
     Task ClearTable();
 
     /// <summary>
-    ///     Deletes the contactus items created before the date, and the files uploaded with them
+    ///     Deletes the contactus items created before the date, the files uploaded with them, and the files uploaded
+    ///     before the date through a contact form that was never sent
     /// </summary>
-    /// <param name="createdBeforeUtc">Date (UTC) before which an item was created</param>
+    /// <param name="createdBeforeUtc">Date (UTC) before which an item or a file was created</param>
     Task DeleteOlderThan(DateTime createdBeforeUtc);
 
     /// <summary>

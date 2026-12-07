@@ -17,7 +17,9 @@ namespace Grand.Business.Marketing.Tests.Services.Contacts;
 public class ContactUsServiceTests
 {
     private ContactUsService _contactUsService;
+    private IRepository<Download> _downloadRepository;
     private Mock<IDownloadService> _downloadServiceMock;
+    private Mock<ILogger<ContactUsService>> _loggerMock;
     private Mock<IMediator> _mediatorMock;
     private IRepository<ContactUs> _repository;
 
@@ -26,13 +28,15 @@ public class ContactUsServiceTests
         _repository = new MongoDBRepositoryTest<ContactUs>();
         _mediatorMock = new Mock<IMediator>();
         _downloadServiceMock = new Mock<IDownloadService>();
-        _contactUsService = CreateService(_repository);
+        _loggerMock = new Mock<ILogger<ContactUsService>>();
+        _downloadRepository = new MongoDBRepositoryTest<Download>();
+        _contactUsService = CreateService(_repository, _downloadRepository);
     }
 
-    private ContactUsService CreateService(IRepository<ContactUs> repository)
+    private ContactUsService CreateService(IRepository<ContactUs> repository, IRepository<Download> downloadRepository)
     {
-        return new ContactUsService(repository, _mediatorMock.Object, _downloadServiceMock.Object,
-            new Mock<ILogger<ContactUsService>>().Object);
+        return new ContactUsService(repository, _mediatorMock.Object, downloadRepository, _downloadServiceMock.Object,
+            _loggerMock.Object);
     }
 
     [TestMethod]
@@ -123,13 +127,62 @@ public class ContactUsServiceTests
     {
         var repository = new LiteDBRepositoryMock<ContactUs>();
 
-        await DeleteOlderThan_RemovesOnlyOlder(repository, CreateService(repository));
+        await DeleteOlderThan_RemovesOnlyOlder(repository,
+            CreateService(repository, new LiteDBRepositoryMock<Download>()));
+    }
+
+    [TestMethod]
+    [DataRow("mongo")]
+    [DataRow("litedb")]
+    public async Task DeleteOlderThan_DeletesOnlyOldUploadsOfUnsentForms(string database)
+    {
+        IRepository<ContactUs> repository = database == "mongo"
+            ? new MongoDBRepositoryTest<ContactUs>()
+            : new LiteDBRepositoryMock<ContactUs>();
+        IRepository<Download> downloadRepository = database == "mongo"
+            ? new MongoDBRepositoryTest<Download>()
+            : new LiteDBRepositoryMock<Download>();
+        await repository.ClearAsync();
+        await downloadRepository.ClearAsync();
+        var old = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var unsentOld = await AddUpload(downloadRepository, old);
+        var sentOld = await AddUpload(downloadRepository, old);
+        await AddUpload(downloadRepository, new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc));
+        var otherType = new Download { DownloadGuid = Guid.NewGuid(), DownloadType = DownloadType.Order };
+        await downloadRepository.InsertAsync(otherType);
+        otherType.CreatedOnUtc = old;
+        await downloadRepository.UpdateAsync(otherType);
+        //a message sent after the cutoff still refers to a file uploaded before it
+        await Add(repository, "new", new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc),
+            new CustomAttribute { Key = "file-attribute", Value = sentOld.DownloadGuid.ToString() });
+
+        await CreateService(repository, downloadRepository)
+            .DeleteOlderThan(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        _downloadServiceMock.Verify(s => s.DeleteDownload(It.Is<Download>(d => d.Id == unsentOld.Id)), Times.Once);
+        _downloadServiceMock.Verify(s => s.DeleteDownload(It.IsAny<Download>()), Times.Once);
+        //the file of the sent form is kept because the query found its message, not because the query failed
+        _loggerMock.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Never);
+    }
+
+    private static async Task<Download> AddUpload(IRepository<Download> repository, DateTime createdOnUtc)
+    {
+        var download = new Download {
+            DownloadGuid = Guid.NewGuid(), DownloadType = DownloadType.ContactAttribute, ReferenceId = "file-attribute"
+        };
+        await repository.InsertAsync(download);
+        //the repository stamps the insert date, so the date is set afterwards
+        download.CreatedOnUtc = createdOnUtc;
+        await repository.UpdateAsync(download);
+        return download;
     }
 
     [TestMethod]
     public async Task DeleteOlderThan_DeletesTheUploadedFileOfTheAttribute()
     {
         await _repository.ClearAsync();
+        await _downloadRepository.ClearAsync();
         var uploaded = new Download {
             DownloadGuid = Guid.NewGuid(), DownloadType = DownloadType.ContactAttribute, ReferenceId = "file-attribute"
         };
@@ -153,6 +206,7 @@ public class ContactUsServiceTests
     public async Task DeleteOlderThan_FileNotDeleted_KeepsItsMessage()
     {
         await _repository.ClearAsync();
+        await _downloadRepository.ClearAsync();
         var uploaded = new Download {
             DownloadGuid = Guid.NewGuid(), DownloadType = DownloadType.ContactAttribute, ReferenceId = "file-attribute"
         };
@@ -167,10 +221,11 @@ public class ContactUsServiceTests
         Assert.AreEqual("broken", _repository.Table.Single().FullName);
     }
 
-    private static async Task DeleteOlderThan_RemovesOnlyOlder(IRepository<ContactUs> repository,
+    private async Task DeleteOlderThan_RemovesOnlyOlder(IRepository<ContactUs> repository,
         ContactUsService service)
     {
         await repository.ClearAsync();
+        await _downloadRepository.ClearAsync();
         await Add(repository, "old", new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         await Add(repository, "new", new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc));
 

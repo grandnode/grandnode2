@@ -18,6 +18,7 @@ public class ContactUsService : IContactUsService
     private const int DeleteBatchSize = 500;
 
     private readonly IRepository<ContactUs> _contactusRepository;
+    private readonly IRepository<Download> _downloadRepository;
     private readonly IDownloadService _downloadService;
     private readonly ILogger<ContactUsService> _logger;
     private readonly IMediator _mediator;
@@ -25,10 +26,12 @@ public class ContactUsService : IContactUsService
     public ContactUsService(
         IRepository<ContactUs> contactusRepository,
         IMediator mediator,
+        IRepository<Download> downloadRepository,
         IDownloadService downloadService,
         ILogger<ContactUsService> logger)
     {
         _contactusRepository = contactusRepository;
+        _downloadRepository = downloadRepository;
         _mediator = mediator;
         _downloadService = downloadService;
         _logger = logger;
@@ -57,10 +60,17 @@ public class ContactUsService : IContactUsService
     }
 
     /// <summary>
-    ///     Deletes the contactus items created before the date, and the files uploaded with them
+    ///     Deletes the contactus items created before the date, the files uploaded with them, and the files uploaded
+    ///     before the date through a contact form that was never sent
     /// </summary>
-    /// <param name="createdBeforeUtc">Date (UTC) before which an item was created</param>
+    /// <param name="createdBeforeUtc">Date (UTC) before which an item or a file was created</param>
     public virtual async Task DeleteOlderThan(DateTime createdBeforeUtc)
+    {
+        await DeleteItemsOlderThan(createdBeforeUtc);
+        await DeleteUnsentUploadsOlderThan(createdBeforeUtc);
+    }
+
+    private async Task DeleteItemsOlderThan(DateTime createdBeforeUtc)
     {
         //the files go first: once an item is gone, nothing leads to them, so an item whose file could not be
         //deleted is kept for a later try. The kept items come first in the identifier order, so the next batch
@@ -84,6 +94,53 @@ public class ContactUsService : IContactUsService
             kept += batch.Count - deletedIds.Count;
             if (batch.Count < DeleteBatchSize)
                 return;
+        }
+    }
+
+    /// <summary>
+    ///     Deletes the files uploaded through the contact form that no contactus item refers to: the form was never
+    ///     sent. A file an item still refers to is kept with the item
+    /// </summary>
+    private async Task DeleteUnsentUploadsOlderThan(DateTime uploadedBeforeUtc)
+    {
+        //the kept files come first in the identifier order, so the next batch skips them
+        var kept = 0;
+        while (true)
+        {
+            var query = _downloadRepository.Table
+                .Where(x => x.DownloadType == DownloadType.ContactAttribute && x.CreatedOnUtc < uploadedBeforeUtc)
+                .OrderBy(x => x.Id).Skip(kept).Take(DeleteBatchSize);
+            var batch = await _downloadRepository.ToListAsync(query);
+
+            foreach (var download in batch)
+                if (!await DeleteUnsentUpload(download))
+                    kept++;
+
+            if (batch.Count < DeleteBatchSize)
+                return;
+        }
+    }
+
+    /// <summary>
+    ///     Deletes a file uploaded through the contact form unless a contactus item refers to it
+    /// </summary>
+    /// <returns>False when the file is kept</returns>
+    private async Task<bool> DeleteUnsentUpload(Download download)
+    {
+        try
+        {
+            var downloadGuid = download.DownloadGuid.ToString();
+            var query = _contactusRepository.Table.Where(x => x.Attributes.Any(a => a.Value == downloadGuid));
+            if (await _contactusRepository.AnyAsync(query))
+                return false;
+
+            await _downloadService.DeleteDownload(download);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting the contact form file {DownloadId}", download.Id);
+            return false;
         }
     }
 
