@@ -20,7 +20,8 @@
     {
         <form asp-route="ContractWithdrawalConfirm" method="post">
             <h2 class="h5">@Loc["MerchandiseReturns.Withdrawal.Summary"]</h2>
-            <dl class="row contract-withdrawal-summary">
+            @* v-pre: the name and e-mail are what the visitor typed, never compiled as a template *@
+            <dl class="row contract-withdrawal-summary" v-pre>
                 <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.OrderNumber"]</dt>
                 <dd class="col-sm-8">@Model.OrderNumber</dd>
                 <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.Email"]</dt>
