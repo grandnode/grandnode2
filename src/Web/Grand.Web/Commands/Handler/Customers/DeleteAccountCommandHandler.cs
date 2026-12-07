@@ -11,17 +11,14 @@ public class DeleteAccountCommandHandler : IRequestHandler<DeleteAccountCommand,
     private readonly ICustomerService _customerService;
     private readonly LanguageSettings _languageSettings;
     private readonly ICustomerMessageProviderService _customerMessageProviderService;
-    private readonly IQueuedEmailService _queuedEmailService;
 
     public DeleteAccountCommandHandler(
         ICustomerService customerService,
         ICustomerMessageProviderService customerMessageProviderService,
-        IQueuedEmailService queuedEmailService,
         LanguageSettings languageSettings)
     {
         _customerService = customerService;
         _customerMessageProviderService = customerMessageProviderService;
-        _queuedEmailService = queuedEmailService;
         _languageSettings = languageSettings;
     }
 
@@ -30,10 +27,6 @@ public class DeleteAccountCommandHandler : IRequestHandler<DeleteAccountCommand,
         //send notification to customer
         await _customerMessageProviderService.SendCustomerDeleteStoreOwnerMessage(request.Customer,
             _languageSettings.DefaultAdminLanguageId, host: request.Host);
-
-        //delete emails
-        if (!string.IsNullOrEmpty(request.Customer.Email))
-            await _queuedEmailService.DeleteCustomerEmail(request.Customer.Email);
 
         //delete account
         await _customerService.DeleteCustomer(request.Customer);
