@@ -748,15 +748,16 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                     if (model.OldPrice != null || model.PriceWithDiscount != null)
                     {
                         var lowestPrices = await _productPriceHistoryService.GetLowestPrices([product]);
-                        if (lowestPrices.TryGetValue(product.Id, out var lowestPriceBase))
+                        var lowestPrice = lowestPrices.TryGetValue(product.Id, out var lowestBasePrice)
+                            ? await product.GetLowestPrice30Days(lowestBasePrice,
+                                _contextAccessor.WorkContext.WorkingCurrency,
+                                _contextAccessor.WorkContext.TaxDisplayType == TaxDisplayType.IncludingTax,
+                                _contextAccessor.WorkContext.CurrentCustomer,
+                                _contextAccessor.StoreContext.CurrentStore, _taxService, _currencyService)
+                            : null;
+                        if (lowestPrice.HasValue)
                         {
-                            var lowestPrice = await _currencyService.ConvertFromPrimaryStoreCurrency(
-                                (await _taxService.GetProductPrice(product, lowestPriceBase,
-                                    _contextAccessor.WorkContext.TaxDisplayType == TaxDisplayType.IncludingTax,
-                                    _contextAccessor.WorkContext.CurrentCustomer,
-                                    _contextAccessor.StoreContext.CurrentStore)).productprice,
-                                _contextAccessor.WorkContext.WorkingCurrency);
-                            model.LowestPrice30Days = _priceFormatter.FormatPrice(lowestPrice,
+                            model.LowestPrice30Days = _priceFormatter.FormatPrice(lowestPrice.Value,
                                 _contextAccessor.WorkContext.WorkingCurrency);
                             model.LowestPrice30DaysValue = lowestPrice;
                         }

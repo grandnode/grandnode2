@@ -95,6 +95,22 @@ public class GetProductOverviewHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_OwnPriceInTheCurrency_ShowsNoLowestPrice()
+    {
+        //the history is of the base price only, so it says nothing of a price set for the currency
+        var product = new Product { Id = "p1", Price = 10, OldPrice = 15 };
+        product.ProductPrices.Add(new ProductPrice { ProductId = "p1", CurrencyCode = "EUR", Price = 8 });
+        _productPriceHistoryServiceMock.Setup(x => x.GetLowestPrices(It.IsAny<IEnumerable<Product>>()))
+            .ReturnsAsync(new Dictionary<string, double> { ["p1"] = 9 });
+
+        var price = await PriceOf(product);
+
+        Assert.IsNotNull(price.OldPrice);
+        Assert.IsNull(price.LowestPrice30Days);
+        Assert.IsNull(price.LowestPrice30DaysValue);
+    }
+
+    [TestMethod]
     public async Task Handle_NoOldPrice_ShowsNoLowestPriceAndReadsNoHistory()
     {
         var product = new Product { Id = "p1", Price = 10 };

@@ -13,6 +13,7 @@ using Grand.Domain.Orders;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
 using Grand.Web.Common.Extensions;
+using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Catalog;
 using Grand.Web.Features.Models.Products;
 using Grand.Web.Models.Catalog;
@@ -442,14 +443,15 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
 
                                     //the shown old price goes with the lowest price of the last 30 days, taxed and
                                     //converted as the old price is
-                                    if (lowestPrices.TryGetValue(product.Id, out var lowestPriceBase))
+                                    var lowestPrice = lowestPrices.TryGetValue(product.Id, out var lowestBasePrice)
+                                        ? await product.GetLowestPrice30Days(lowestBasePrice,
+                                            _contextAccessor.WorkContext.WorkingCurrency, priceIncludesTax,
+                                            _contextAccessor.WorkContext.CurrentCustomer,
+                                            _contextAccessor.StoreContext.CurrentStore, _taxService, _currencyService)
+                                        : null;
+                                    if (lowestPrice.HasValue)
                                     {
-                                        var lowestPrice = await _currencyService.ConvertFromPrimaryStoreCurrency(
-                                            (await _taxService.GetProductPrice(product, lowestPriceBase,
-                                                priceIncludesTax, _contextAccessor.WorkContext.CurrentCustomer,
-                                                _contextAccessor.StoreContext.CurrentStore)).productprice,
-                                            _contextAccessor.WorkContext.WorkingCurrency);
-                                        priceModel.LowestPrice30Days = _priceFormatter.FormatPrice(lowestPrice,
+                                        priceModel.LowestPrice30Days = _priceFormatter.FormatPrice(lowestPrice.Value,
                                             _contextAccessor.WorkContext.WorkingCurrency);
                                         priceModel.LowestPrice30DaysValue = lowestPrice;
                                     }
