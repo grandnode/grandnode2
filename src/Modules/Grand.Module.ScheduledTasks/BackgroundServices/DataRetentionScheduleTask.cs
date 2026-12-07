@@ -2,7 +2,6 @@ using Grand.Business.Core.Interfaces.Marketing.Contacts;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
 using Grand.Infrastructure.Configuration;
-using Microsoft.Extensions.Logging;
 
 namespace Grand.Module.ScheduledTasks.BackgroundServices;
 
@@ -14,41 +13,52 @@ public class DataRetentionScheduleTask(
     IQueuedEmailService queuedEmailService,
     IContactUsService contactUsService,
     DataRetentionConfig dataRetentionConfig,
-    QueuedEmailConfig queuedEmailConfig,
-    ILogger<DataRetentionScheduleTask> logger) : IScheduleTask
+    QueuedEmailConfig queuedEmailConfig) : IScheduleTask
 {
     public async Task Execute(CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (dataRetentionConfig.QueuedEmailDays > 0)
-            try
-            {
-                await queuedEmailService.DeleteSentOrFailedOlderThan(
-                    DateTime.UtcNow.AddDays(-dataRetentionConfig.QueuedEmailDays), queuedEmailConfig.GetMaxSendTries());
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                //a failure here must not keep the contact form messages
-                logger.LogError(ex, "Data retention: error deleting the queued emails");
-            }
+        //a failure of one part must not keep the data of the other, but the run must still end as failed
+        var errors = new List<Exception>();
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (dataRetentionConfig.ContactUsDays > 0)
-            try
-            {
-                await contactUsService.DeleteOlderThan(DateTime.UtcNow.AddDays(-dataRetentionConfig.ContactUsDays));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Data retention: error deleting the contact form messages");
-            }
+        if (GetCutoff(dataRetentionConfig.QueuedEmailDays) is { } queuedEmailCutoff)
+            await Run(() => queuedEmailService.DeleteSentOrFailedOlderThan(queuedEmailCutoff,
+                queuedEmailConfig.GetMaxSendTries()), errors, cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (GetCutoff(dataRetentionConfig.ContactUsDays) is { } contactUsCutoff)
+            await Run(() => contactUsService.DeleteOlderThan(contactUsCutoff), errors, cancellationToken);
+
+        if (errors.Count > 0)
+            throw new AggregateException("Data retention: error deleting the personal data", errors);
+    }
+
+    /// <summary>
+    ///     Gets the date before which the data is deleted; null keeps it forever - a period of 0 or less, or one longer
+    ///     than the calendar reaches back
+    /// </summary>
+    private static DateTime? GetCutoff(int days)
+    {
+        var nowUtc = DateTime.UtcNow;
+        if (days <= 0 || days >= (nowUtc - DateTime.MinValue).TotalDays)
+            return null;
+
+        return nowUtc.AddDays(-days);
+    }
+
+    private static async Task Run(Func<Task> delete, List<Exception> errors, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await delete();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            errors.Add(ex);
+        }
     }
 }

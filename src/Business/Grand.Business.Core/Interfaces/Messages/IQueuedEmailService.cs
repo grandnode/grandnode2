@@ -94,7 +94,7 @@ public interface IQueuedEmailService
     ///     Deletes the emails, and their invoices, sent before the date or created before it and given up after all
     ///     tries; an email still waiting to be sent is kept
     /// </summary>
-    /// <param name="olderThanUtc">Date (UTC) before which an email was sent or given up</param>
+    /// <param name="olderThanUtc">Date (UTC) before which an email was sent; a given-up email counts from its created date</param>
     /// <param name="maxSendTries">Tries after which the sending of an email is given up</param>
     Task DeleteSentOrFailedOlderThan(DateTime olderThanUtc, int maxSendTries);
 }

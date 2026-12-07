@@ -88,4 +88,37 @@ public class QueuedEmailServiceRetentionTests
         _downloadService.Verify(c => c.DeleteDownloadById("old-invoice"), Times.Once);
         _downloadService.Verify(c => c.DeleteDownloadById(It.IsAny<string>()), Times.Once);
     }
+
+    [TestMethod]
+    [DataRow("mongo")]
+    [DataRow("litedb")]
+    public async Task DeleteSentOrFailedOlderThan_InvoiceNotDeleted_KeepsItsEmail(string database)
+    {
+        await Init(database);
+        _downloadService.Setup(c => c.DeleteDownloadById("broken-invoice")).ThrowsAsync(new IOException());
+        await Add("broken-old", Before, Before.AddMinutes(1), 1, "broken-invoice");
+        await Add("sent-old", Before, Before.AddMinutes(1), 1, "old-invoice");
+
+        await _service.DeleteSentOrFailedOlderThan(Cutoff, MaxSendTries);
+
+        CollectionAssert.AreEqual(new[] { "broken-old" }, Kept());
+    }
+
+    [TestMethod]
+    [DataRow("mongo")]
+    [DataRow("litedb")]
+    public async Task DeleteSentOrFailedOlderThan_MoreThanOneBatch_DeletesAllButTheKept(string database)
+    {
+        await Init(database);
+        _downloadService.Setup(c => c.DeleteDownloadById("broken-invoice")).ThrowsAsync(new IOException());
+        //the kept emails come first, so a batch that skipped them wrongly would leave others behind
+        await Add("broken-1", Before, Before.AddMinutes(1), 1, "broken-invoice");
+        await Add("broken-2", Before, Before.AddMinutes(1), 1, "broken-invoice");
+        for (var i = 0; i < 1100; i++)
+            await Add("sent-old", Before, Before.AddMinutes(1), 1, i % 2 == 0 ? $"invoice-{i}" : null);
+
+        await _service.DeleteSentOrFailedOlderThan(Cutoff, MaxSendTries);
+
+        CollectionAssert.AreEqual(new[] { "broken-1", "broken-2" }, Kept());
+    }
 }

@@ -2,7 +2,6 @@ using Grand.Business.Core.Interfaces.Marketing.Contacts;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Infrastructure.Configuration;
 using Grand.Module.ScheduledTasks.BackgroundServices;
-using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -23,7 +22,7 @@ public class DataRetentionScheduleTaskTests
     private DataRetentionScheduleTask CreateTask(DataRetentionConfig config, QueuedEmailConfig? queuedEmailConfig = null)
     {
         return new DataRetentionScheduleTask(_queuedEmailService.Object, _contactUsService.Object, config,
-            queuedEmailConfig ?? new QueuedEmailConfig(), new Mock<ILogger<DataRetentionScheduleTask>>().Object);
+            queuedEmailConfig ?? new QueuedEmailConfig());
     }
 
     private static bool IsDaysAgo(DateTime date, int days)
@@ -79,14 +78,28 @@ public class DataRetentionScheduleTaskTests
     }
 
     [TestMethod]
-    public async Task Execute_QueuedEmailsFail_StillDeletesContactMessages()
+    public async Task Execute_RetentionBeyondTheCalendar_KeepsEverything()
     {
-        _queuedEmailService.Setup(s => s.DeleteSentOrFailedOlderThan(It.IsAny<DateTime>(), It.IsAny<int>()))
-            .ThrowsAsync(new InvalidOperationException());
-        var task = CreateTask(new DataRetentionConfig { QueuedEmailDays = 30, ContactUsDays = 90 });
+        var task = CreateTask(new DataRetentionConfig { QueuedEmailDays = int.MaxValue, ContactUsDays = 10_000_000 });
 
         await task.Execute(CancellationToken.None);
 
+        _queuedEmailService.Verify(s => s.DeleteSentOrFailedOlderThan(It.IsAny<DateTime>(), It.IsAny<int>()),
+            Times.Never);
+        _contactUsService.Verify(s => s.DeleteOlderThan(It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Execute_QueuedEmailsFail_StillDeletesContactMessagesAndFails()
+    {
+        var error = new InvalidOperationException();
+        _queuedEmailService.Setup(s => s.DeleteSentOrFailedOlderThan(It.IsAny<DateTime>(), It.IsAny<int>()))
+            .ThrowsAsync(error);
+        var task = CreateTask(new DataRetentionConfig { QueuedEmailDays = 30, ContactUsDays = 90 });
+
+        var exception = await Assert.ThrowsExactlyAsync<AggregateException>(() => task.Execute(CancellationToken.None));
+
+        Assert.AreSame(error, exception.InnerExceptions.Single());
         _contactUsService.Verify(s => s.DeleteOlderThan(It.IsAny<DateTime>()), Times.Once);
     }
 

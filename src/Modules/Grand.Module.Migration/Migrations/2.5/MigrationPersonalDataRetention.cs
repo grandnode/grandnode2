@@ -22,7 +22,8 @@ public class MigrationPersonalDataRetention : IMigration
 
         try
         {
-            //the retention periods are 0 until set in appsettings.json, so the enabled task keeps everything
+            //enabled: its first run deletes sent or given-up e-mails older than 90 days and contact form messages older
+            //than 365 days, unless the "DataRetention" section of appsettings.json sets other periods (0 keeps the data)
             var query = taskRepository.Table.Where(x => x.ScheduleTaskName == TaskName);
             if (!await taskRepository.AnyAsync(query))
                 await taskRepository.InsertAsync(new ScheduleTask {
