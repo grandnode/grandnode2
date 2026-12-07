@@ -4,6 +4,7 @@ using Grand.Business.Marketing.Events;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Customers;
 using Grand.Domain.Messages;
+using Grand.Infrastructure.Configuration;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -13,6 +14,7 @@ namespace Grand.Business.Marketing.Tests.Events;
 public class CustomerDeletedNewsletterEventHandlerTests
 {
     private const string Email = "customer@example.com";
+    private readonly CustomerConfig _customerConfig = new();
     private readonly MongoDBRepositoryTest<Customer> _customerRepository;
     private readonly CustomerDeletedNewsletterEventHandler _handler;
     private readonly Mock<INewsLetterSubscriptionService> _newsLetterSubscriptionServiceMock;
@@ -24,7 +26,7 @@ public class CustomerDeletedNewsletterEventHandlerTests
         _customerRepository = new MongoDBRepositoryTest<Customer>();
         _newsLetterSubscriptionServiceMock = new Mock<INewsLetterSubscriptionService>();
         _handler = new CustomerDeletedNewsletterEventHandler(_subscriptionRepository, _customerRepository,
-            _newsLetterSubscriptionServiceMock.Object);
+            _newsLetterSubscriptionServiceMock.Object, _customerConfig);
     }
 
     private async Task<NewsLetterSubscription> Subscribe(string email, string storeId, string? customerId = null)
@@ -71,6 +73,36 @@ public class CustomerDeletedNewsletterEventHandlerTests
         //Assert
         VerifyDeleted(byEmail, Times.Never());
         VerifyDeleted(linked, Times.Once());
+    }
+
+    [TestMethod]
+    public async Task Handle_PerStore_WhenAnotherStoresAccountHasTheEmail_KeepsOnlyThatStoresSubscription()
+    {
+        //Arrange
+        _customerConfig.RegisterCustomersPerStore = true;
+        await _customerRepository.InsertAsync(new Customer { Email = Email, StoreId = "store-2" });
+        var customer = new Customer { Email = "DELETED_@1.COM", StoreId = "store-1", Deleted = true };
+        var ownStore = await Subscribe(Email, "store-1", "guest");
+        var holderStore = await Subscribe(Email, "store-2", "holder");
+        //Act
+        await _handler.Handle(new CustomerDeletedEvent(customer, Email), CancellationToken.None);
+        //Assert
+        VerifyDeleted(ownStore, Times.Once());
+        VerifyDeleted(holderStore, Times.Never());
+    }
+
+    [TestMethod]
+    public async Task Handle_PerStore_WhenAStoreIndependentAccountHasTheEmail_KeepsTheSubscriptionsOfTheEmail()
+    {
+        //Arrange
+        _customerConfig.RegisterCustomersPerStore = true;
+        await _customerRepository.InsertAsync(new Customer { Email = Email, StoreId = "" });
+        var customer = new Customer { Email = "DELETED_@1.COM", StoreId = "store-1", Deleted = true };
+        var byEmail = await Subscribe(Email, "store-1", "guest");
+        //Act
+        await _handler.Handle(new CustomerDeletedEvent(customer, Email), CancellationToken.None);
+        //Assert
+        VerifyDeleted(byEmail, Times.Never());
     }
 
     [TestMethod]
