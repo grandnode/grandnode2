@@ -2,6 +2,7 @@ using Grand.Business.Core.Interfaces.Marketing.Contacts;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Infrastructure.Configuration;
 using Grand.Module.ScheduledTasks.BackgroundServices;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -22,7 +23,7 @@ public class DataRetentionScheduleTaskTests
     private DataRetentionScheduleTask CreateTask(DataRetentionConfig config, QueuedEmailConfig? queuedEmailConfig = null)
     {
         return new DataRetentionScheduleTask(_queuedEmailService.Object, _contactUsService.Object, config,
-            queuedEmailConfig ?? new QueuedEmailConfig());
+            queuedEmailConfig ?? new QueuedEmailConfig(), new Mock<ILogger<DataRetentionScheduleTask>>().Object);
     }
 
     private static bool IsDaysAgo(DateTime date, int days)

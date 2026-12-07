@@ -2,6 +2,7 @@ using Grand.Business.Core.Interfaces.Marketing.Contacts;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
 using Grand.Infrastructure.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Grand.Module.ScheduledTasks.BackgroundServices;
 
@@ -13,7 +14,8 @@ public class DataRetentionScheduleTask(
     IQueuedEmailService queuedEmailService,
     IContactUsService contactUsService,
     DataRetentionConfig dataRetentionConfig,
-    QueuedEmailConfig queuedEmailConfig) : IScheduleTask
+    QueuedEmailConfig queuedEmailConfig,
+    ILogger<DataRetentionScheduleTask> logger) : IScheduleTask
 {
     public async Task Execute(CancellationToken cancellationToken)
     {
@@ -23,11 +25,12 @@ public class DataRetentionScheduleTask(
         cancellationToken.ThrowIfCancellationRequested();
         if (GetCutoff(dataRetentionConfig.QueuedEmailDays) is { } queuedEmailCutoff)
             await Run(() => queuedEmailService.DeleteSentOrFailedOlderThan(queuedEmailCutoff,
-                queuedEmailConfig.GetMaxSendTries()), errors, cancellationToken);
+                queuedEmailConfig.GetMaxSendTries()), "queued emails", errors, cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
         if (GetCutoff(dataRetentionConfig.ContactUsDays) is { } contactUsCutoff)
-            await Run(() => contactUsService.DeleteOlderThan(contactUsCutoff), errors, cancellationToken);
+            await Run(() => contactUsService.DeleteOlderThan(contactUsCutoff), "contact form messages", errors,
+                cancellationToken);
 
         if (errors.Count > 0)
             throw new AggregateException("Data retention: error deleting the personal data", errors);
@@ -46,7 +49,8 @@ public class DataRetentionScheduleTask(
         return nowUtc.AddDays(-days);
     }
 
-    private static async Task Run(Func<Task> delete, List<Exception> errors, CancellationToken cancellationToken)
+    private async Task Run(Func<Task> delete, string data, List<Exception> errors,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -58,6 +62,8 @@ public class DataRetentionScheduleTask(
         }
         catch (Exception ex)
         {
+            //the runner logs the run as failed; this says which data was not deleted
+            logger.LogError(ex, "Data retention: error deleting the {Data}", data);
             errors.Add(ex);
         }
     }
