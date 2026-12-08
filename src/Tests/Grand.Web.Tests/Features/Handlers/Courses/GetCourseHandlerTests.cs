@@ -6,13 +6,15 @@ using Grand.Domain.Localization;
 using Grand.Domain.Media;
 using Grand.Web.Features.Handlers.Courses;
 using Grand.Web.Features.Models.Courses;
+using Grand.Web.Services;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
 namespace Grand.Web.Tests.Features.Handlers.Courses;
 
 /// <summary>
-///     The course page lists the published lessons in reading order and shows how far the customer has got
+///     The course page lists the published lessons in reading order and shows how far the customer has got; the
+///     outline comes from the real CourseOutlineService over mocked business services
 /// </summary>
 [TestClass]
 public class GetCourseHandlerTests
@@ -35,8 +37,9 @@ public class GetCourseHandlerTests
         var actions = new Mock<ICourseActionService>();
         actions.Setup(x => x.GetCompletedLessonIds("c1", "course1")).ReturnsAsync(_completed);
 
-        _handler = new GetCourseHandler(new Mock<ICourseLevelService>().Object, subjects.Object, lessons.Object,
-            actions.Object, _pictureService.Object, new MediaSettings());
+        _handler = new GetCourseHandler(new Mock<ICourseLevelService>().Object,
+            new CourseOutlineService(subjects.Object, lessons.Object, actions.Object), _pictureService.Object,
+            new MediaSettings());
     }
 
     private void AddLesson(string id, string subjectId, int displayOrder, bool published = true)
@@ -47,11 +50,10 @@ public class GetCourseHandlerTests
         });
     }
 
-    private Task<Web.Models.Course.CourseModel> Handle(bool outlineOnly = false)
+    private Task<Web.Models.Course.CourseModel> Handle()
     {
         return _handler.Handle(new GetCourse {
-            Course = _course, Customer = new Customer { Id = "c1" }, Language = new Language { Id = "en" },
-            OutlineOnly = outlineOnly
+            Course = _course, Customer = new Customer { Id = "c1" }, Language = new Language { Id = "en" }
         }, CancellationToken.None);
     }
 
@@ -80,18 +82,6 @@ public class GetCourseHandlerTests
         var model = await Handle();
 
         CollectionAssert.AreEqual(new[] { "a", "b", "c" }, model.Lessons.Select(x => x.Id).ToList());
-    }
-
-    [TestMethod]
-    public async Task OutlineOnly_NoPictures()
-    {
-        _course.PictureId = "p1";
-        AddLesson("l1", "first", 1);
-
-        await Handle(true);
-
-        _pictureService.Verify(x => x.GetPictureUrl(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(),
-            It.IsAny<string?>()), Times.Never);
     }
 
     [TestMethod]

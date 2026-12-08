@@ -4,30 +4,28 @@ using Grand.Domain.Media;
 using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Customers;
 using Grand.Web.Models.Customer;
+using Grand.Web.Services;
 using Grand.Mediator;
 
 namespace Grand.Web.Features.Handlers.Customers;
 
 public class GetCoursesHandler : IRequestHandler<GetCourses, CoursesModel>
 {
-    private readonly ICourseActionService _courseActionService;
-    private readonly ICourseLessonService _courseLessonService;
     private readonly ICourseLevelService _courseLevelService;
+    private readonly ICourseOutlineService _courseOutlineService;
     private readonly ICourseService _courseService;
     private readonly MediaSettings _mediaSettings;
     private readonly IPictureService _pictureService;
 
     public GetCoursesHandler(ICourseService courseService,
         ICourseLevelService courseLevelService,
-        ICourseLessonService courseLessonService,
-        ICourseActionService courseActionService,
+        ICourseOutlineService courseOutlineService,
         IPictureService pictureService,
         MediaSettings mediaSettings)
     {
         _courseService = courseService;
         _courseLevelService = courseLevelService;
-        _courseLessonService = courseLessonService;
-        _courseActionService = courseActionService;
+        _courseOutlineService = courseOutlineService;
         _pictureService = pictureService;
         _mediaSettings = mediaSettings;
     }
@@ -42,10 +40,7 @@ public class GetCoursesHandler : IRequestHandler<GetCourses, CoursesModel>
         {
             var course = item.ToModel(request.Language);
             var level = await _courseLevelService.GetById(item.LevelId);
-            var lessonIds = (await _courseLessonService.GetByCourseId(item.Id))
-                .Where(x => x.Published).Select(x => x.Id).ToList();
-            var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, item.Id);
-            var completedCount = lessonIds.Count(completed.Contains);
+            var outline = await _courseOutlineService.GetOutline(item, request.Customer);
 
             model.CourseList.Add(new CoursesModel.Course {
                 Id = item.Id,
@@ -55,9 +50,9 @@ public class GetCoursesHandler : IRequestHandler<GetCourses, CoursesModel>
                 Level = level?.Name,
                 PictureUrl = await _pictureService.GetPictureUrl(item.PictureId,
                     _mediaSettings.CourseThumbPictureSize, false),
-                TotalLessons = lessonIds.Count,
-                CompletedLessons = completedCount,
-                Approved = lessonIds.Count > 0 && completedCount == lessonIds.Count
+                TotalLessons = outline.Lessons.Count,
+                CompletedLessons = outline.CompletedCount,
+                Approved = outline.Completed
             });
         }
 
