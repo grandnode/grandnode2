@@ -2,78 +2,166 @@
 @inject IPageHeadBuilder pagebuilder
 @{
     Layout = "_SingleColumn";
-    pagebuilder.AddTitleParts(!string.IsNullOrEmpty(Model.MetaTitle) ? Model.MetaTitle : $"{Model.CourseName} - {Model.Name}");
+    pagebuilder.AddTitleParts($"{Model.Name} - {Model.CourseName}");
     pagebuilder.AddMetaDescriptionParts(Model.MetaDescription);
     pagebuilder.AddMetaKeywordParts(Model.MetaKeywords);
+
+    var courseUrl = Url.RouteUrl("Course", new { SeName = Model.CourseSeName });
+    var percent = Model.LessonCount > 0 ? Model.CompletedLessons * 100 / Model.LessonCount : 0;
+
+    //the outline groups lessons by subject; lessons whose subject no longer exists close the list
+    var groups = Model.Subjects
+        .Select(s => (Name: s.Name, Lessons: Model.Lessons.Where(l => l.SubjectId == s.Id).ToList()))
+        .Where(g => g.Lessons.Any())
+        .ToList();
+    var otherLessons = Model.Lessons.Where(l => Model.Subjects.All(s => s.Id != l.SubjectId)).ToList();
+    if (otherLessons.Any())
+        groups.Add((Name: Loc["Course.OtherLessons"].Value, Lessons: otherLessons));
 }
 
-<div class="page category-page">
-    <a class="btn btn-outline-info mt-3" href="@Url.RouteUrl("Course", new { SeName = Model.CourseSeName })">@Loc["Course.GoBack"]: @Model.CourseName</a>
+@section Breadcrumb
+{
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item">
+                <a href="@courseUrl" title="@Model.CourseName">@Model.CourseName</a>
+            </li>
+            <li class="breadcrumb-item active" aria-current="page">@Model.Name</li>
+        </ol>
+    </nav>
+}
+
+<div class="page course-lesson-page">
     @await Component.InvokeAsync("Widget", new { widgetZone = "courselessondetails_top", additionalData = Model.Id })
-    <div class="mt-3">
-        <div class="container d-inline-flex px-0">
-            <div class="card mb-2">
-                <article>
-                    <div class="card-header">
-                        <div class="d-inline-flex justify-content-end align-items-center w-100">
-                            @if (Model.Approved)
-                            {
-                                <div class="form-check my-1 me-sm-2">
-                                    <input type="checkbox" class="form-check-input" id="customControlInline" checked disabled>
-                                    <label class="form-check-label" for="customControlInline"></label>
-                                </div>
-                            }
-                            else
-                            {
-                                <div class="form-check disabled form-check my-1 me-sm-2">
-                                    <input type="checkbox" class="form-check-input" id="customControlInline" disabled>
-                                    <label class="form-check-label" for="customControlInline"></label>
-                                </div>
-                                <button class="btn btn-info" id="btnApprove">@Loc["Course.ApproveLesson"]</button>
-                                <script type="application/json" data-grand-vm="confirmPost">@Json.Serialize(new {
-                                    route = Url.Action("Approved", "Course", new { Model.Id }),
-                                    elements = new { buttonId = "btnApprove", checkId = "customControlInline" },
-                                    res = new {
-                                        areYouSure = Loc["Admin.Common.AreYouSure"].ToString(),
-                                        warning = Loc["common.warning"].ToString()
-                                    }
-                                })</script>
-                            }
+    <div class="row g-4 mt-0">
+        <div class="col-lg-8">
+            <article class="card lesson">
+                @if (Model.VideoFile)
+                {
+                    <div class="ratio ratio-16x9 bg-black rounded-top overflow-hidden">
+                        <video controls controlsList="nodownload" preload="metadata" poster="@Model.PictureUrl">
+                            <source src="@Url.Action("VideoFile", "Course", new { id = Model.Id })">
+                        </video>
+                    </div>
+                }
+                else if (!string.IsNullOrEmpty(Model.PictureUrl))
+                {
+                    <div class="ratio ratio-16x9">
+                        <img class="card-img-top object-fit-cover" src="@Model.PictureUrl" alt="@Model.Name">
+                    </div>
+                }
+                <div class="card-body p-4">
+                    <p class="small text-body-secondary mb-1">
+                        @if (!string.IsNullOrEmpty(Model.SubjectName))
+                        {
+                            <span>@Model.SubjectName</span>
+                        }
+                        @if (Model.LessonNumber > 0)
+                        {
+                            <span>@(string.IsNullOrEmpty(Model.SubjectName) ? "" : "· ")@Loc["Course.LessonNumber", Model.LessonNumber, Model.LessonCount]</span>
+                        }
+                    </p>
+                    <h1 class="h3 mb-3">@Model.Name</h1>
+                    @if (!string.IsNullOrWhiteSpace(Model.ShortDescription))
+                    {
+                        <div class="lesson-short-description text-body-secondary mb-3" v-pre>
+                            @Html.Raw(Model.ShortDescription)
                         </div>
-                    </div>
-                    <img class="img-fluid" src="@Model.PictureUrl">
-                    <div class="card-body">
-                        <h2 class="d-flex flex-column">
-                            @Model.Name<span class="h6">(@Model.CourseLevel)</span>
-                        </h2>
-                        @if (Model.DownloadFile)
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Model.Description))
+                    {
+                        <div class="lesson-description" v-pre>
+                            @Html.Raw(Model.Description)
+                        </div>
+                    }
+                </div>
+                <div class="card-footer d-flex flex-wrap align-items-center gap-2 py-3">
+                    <span id="lessonCompleted" class="text-success fw-semibold @(Model.Approved ? "" : "d-none")" role="status" tabindex="-1">
+                        <i class="b-icon bi bi-check-circle-fill me-1" aria-hidden="true"></i>@Loc["Course.LessonCompleted"]
+                    </span>
+                    @if (!Model.Approved)
+                    {
+                        <button type="button" class="btn btn-success" id="btnApprove">
+                            <i class="b-icon bi bi-check2-circle me-1" aria-hidden="true"></i>@Loc["Course.MarkAsCompleted"]
+                        </button>
+                        <script type="application/json" data-grand-vm="confirmPost">@Json.Serialize(new {
+                            route = Url.Action("Approved", "Course", new { Model.Id }),
+                            elements = new { buttonId = "btnApprove", doneId = "lessonCompleted" },
+                            res = new {
+                                areYouSure = Loc["Admin.Common.AreYouSure"].ToString(),
+                                warning = Loc["common.warning"].ToString()
+                            }
+                        })</script>
+                    }
+                    @if (Model.DownloadFile)
+                    {
+                        <a class="btn btn-outline-secondary ms-auto" id="btnDownloadFile" href="@Url.Action("DownloadFile", "Course", new { id = Model.Id })">
+                            <i class="b-icon bi bi-download me-1" aria-hidden="true"></i>@Loc["Course.DownloadLesson"]
+                        </a>
+                    }
+                </div>
+            </article>
+            @if (Model.PreviousLesson != null || Model.NextLesson != null)
+            {
+                <nav class="d-flex flex-wrap gap-2 mt-3" aria-label="@Loc["Course.Content"]">
+                    @if (Model.PreviousLesson != null)
+                    {
+                        <a class="btn btn-outline-secondary" href="@Url.Action("Lesson", "Course", new { id = Model.PreviousLesson.Id })" title="@Model.PreviousLesson.Name">
+                            <i class="b-icon bi bi-chevron-left me-1" aria-hidden="true"></i>@Loc["Course.PreviousLesson"]
+                        </a>
+                    }
+                    @if (Model.NextLesson != null)
+                    {
+                        <a class="btn btn-primary ms-auto" href="@Url.Action("Lesson", "Course", new { id = Model.NextLesson.Id })" title="@Model.NextLesson.Name">
+                            @Loc["Course.NextLesson"]<i class="b-icon bi bi-chevron-right ms-1" aria-hidden="true"></i>
+                        </a>
+                    }
+                </nav>
+            }
+        </div>
+        <aside class="col-lg-4">
+            <div class="card course-outline">
+                <div class="card-header py-3">
+                    <a class="fw-semibold text-decoration-none" href="@courseUrl">@Model.CourseName</a>
+                    @if (!string.IsNullOrEmpty(Model.CourseLevel))
+                    {
+                        <div class="small text-body-secondary">@Loc["Course.Level"]: @Model.CourseLevel</div>
+                    }
+                    @if (Model.LessonCount > 0)
+                    {
+                        <div class="small text-body-secondary mt-2 mb-1">@Loc["Course.Progress", Model.CompletedLessons, Model.LessonCount]</div>
+                        <div class="progress" role="progressbar" aria-label="@Loc["Course.Progress", Model.CompletedLessons, Model.LessonCount]"
+                             aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100" style="height: .5rem">
+                            <div class="progress-bar bg-success" style="width: @percent%"></div>
+                        </div>
+                    }
+                </div>
+                <div class="list-group list-group-flush">
+                    @foreach (var group in groups)
+                    {
+                        <div class="list-group-item small fw-semibold text-body-secondary pt-3 pb-1">@group.Name</div>
+                        foreach (var lesson in group.Lessons)
                         {
-                            <a class="btn btn-secondary" id="btnDownloadFile" href="@Url.Action("DownloadFile", "Course", new { id = Model.Id })">@Loc["Course.DownloadLesson"]</a>
+                            var current = lesson.Id == Model.Id;
+                            <a class="list-group-item list-group-item-action d-flex align-items-center gap-2 @(current ? "fw-semibold bg-body-secondary" : "")"
+                               href="@Url.Action("Lesson", "Course", new { id = lesson.Id })" aria-current="@(current ? "page" : null)">
+                                @if (lesson.Approved)
+                                {
+                                    <i class="b-icon bi bi-check-circle-fill text-success" aria-hidden="true"></i>
+                                    <span class="visually-hidden">@Loc["Course.Completed"]</span>
+                                }
+                                else
+                                {
+                                    <i class="b-icon bi bi-circle text-body-tertiary" aria-hidden="true"></i>
+                                    <span class="visually-hidden">@Loc["Course.NotCompleted"]</span>
+                                }
+                                <span class="text-break">@lesson.Name</span>
+                            </a>
                         }
-                        @if (!string.IsNullOrWhiteSpace(Model.ShortDescription))
-                        {
-                            <p v-pre>
-                                @Html.Raw(Model.ShortDescription)
-                            </p>
-                        }
-                    </div>
-                </article>
+                    }
+                </div>
             </div>
-        </div>
-    </div>
-    @if (Model.VideoFile)
-    {
-        <div>
-            <video controls controlsList="nodownload">
-                <source src="@Url.Action("VideoFile", "Course", new { id = Model.Id })" type="video/mp4">
-                Your browser does not support the video tag.
-            </video>
-        </div>
-    }
-    <div class="card description mt-3">
-        <div class="card-body" v-pre>
-            @Html.Raw(Model.Description)
-        </div>
+        </aside>
     </div>
     @await Component.InvokeAsync("Widget", new { widgetZone = "courselessondetails_bottom", additionalData = Model.Id })
 </div>
