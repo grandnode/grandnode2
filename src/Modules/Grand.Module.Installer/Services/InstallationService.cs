@@ -1090,6 +1090,9 @@ public partial class InstallationService : IInstallationService
             "CreatedOnUtc");
         await dbContext.CreateIndex(_courseLevelRepository,
             OrderBuilder<CourseLevel>.Create().Ascending(x => x.DisplayOrder), "DisplayOrder");
+        await dbContext.CreateIndex(_serviceProvider.GetRequiredService<IRepository<CourseAction>>(),
+            OrderBuilder<CourseAction>.Create().Ascending(x => x.CustomerId).Ascending(x => x.LessonId),
+            "CustomerId_LessonId");
 
         //admin site map
         await dbContext.CreateIndex(_adminRepository,
