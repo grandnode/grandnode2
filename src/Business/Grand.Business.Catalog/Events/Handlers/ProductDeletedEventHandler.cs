@@ -17,6 +17,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
     private readonly IRepository<Customer> _customerRepository;
     private readonly IRepository<EntityUrl> _entityUrlRepository;
     private readonly IRepository<ProductDeleted> _productDeletedRepository;
+    private readonly IRepository<ProductPriceHistory> _productPriceHistoryRepository;
     private readonly IRepository<Product> _productRepository;
     private readonly IRepository<ProductReservation> _productReservationRepository;
     private readonly IRepository<ProductReview> _productReviewRepository;
@@ -31,6 +32,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         IRepository<ProductReview> productReviewRepository,
         IRepository<ProductDeleted> productDeletedRepository,
         IRepository<ProductReservation> productReservationRepository,
+        IRepository<ProductPriceHistory> productPriceHistoryRepository,
         ICacheBase cacheBase)
     {
         _productRepository = productRepository;
@@ -41,6 +43,7 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         _productReviewRepository = productReviewRepository;
         _productDeletedRepository = productDeletedRepository;
         _productReservationRepository = productReservationRepository;
+        _productPriceHistoryRepository = productPriceHistoryRepository;
         _cacheBase = cacheBase;
     }
 
@@ -76,6 +79,11 @@ public class ProductDeletedEventHandler : INotificationHandler<EntityDeleted<Pro
         //delete vacant reservation slots - booked ones stay, their orders refer to them
         await _productReservationRepository.DeleteManyAsync(x =>
             x.ProductId == notification.Entity.Id && (x.OrderId == "" || x.OrderId == null));
+
+        //delete the price history, and its cached copy after the write
+        await _productPriceHistoryRepository.DeleteManyAsync(x => x.ProductId == notification.Entity.Id);
+        await _cacheBase.RemoveAsync(string.Format(CacheKey.PRODUCTPRICEHISTORY_BY_PRODUCT_KEY,
+            notification.Entity.Id));
 
         //delete url
         await _entityUrlRepository.DeleteManyAsync(x =>

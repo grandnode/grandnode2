@@ -1,9 +1,13 @@
 ﻿using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Catalog.Tax;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
+using Grand.Domain.Customers;
+using Grand.Domain.Directory;
 using Grand.Domain.Media;
 using Grand.SharedKernel;
 using Grand.Web.Models.Catalog;
@@ -67,6 +71,29 @@ public static class ProductExtensions
     public static string? ToSchemaOrgUrl(this ProductAvailability? availability)
     {
         return availability.HasValue ? "https://schema.org/" + availability.Value : null;
+    }
+
+    /// <summary>
+    ///     The lowest price of the 30 days before a price reduction, taxed and converted as the old price is; null when
+    ///     the product has its own price in the currency, as only the history of the base price is kept
+    /// </summary>
+    /// <param name="product">Product</param>
+    /// <param name="lowestBasePrice">The lowest base price, in the primary store currency</param>
+    /// <param name="currency">Currency the price is shown in</param>
+    /// <param name="includingTax">Whether the price is shown with tax</param>
+    /// <param name="customer">Customer</param>
+    /// <param name="store">Store</param>
+    /// <param name="taxService">Tax service</param>
+    /// <param name="currencyService">Currency service</param>
+    public static async Task<double?> GetLowestPrice30Days(this Product product, double lowestBasePrice,
+        Currency currency, bool includingTax, Customer customer, Domain.Stores.Store store, ITaxService taxService,
+        ICurrencyService currencyService)
+    {
+        if (product.ProductPrices.Any(x => x.CurrencyCode == currency.CurrencyCode))
+            return null;
+
+        var (price, _) = await taxService.GetProductPrice(product, lowestBasePrice, includingTax, customer, store);
+        return await currencyService.ConvertFromPrimaryStoreCurrency(price, currency);
     }
 
     /// <summary>

@@ -122,6 +122,11 @@
                         {{product.ProductPrice.OldPrice}}
                     </div>
                 </template>
+                <template v-if="product.ProductPrice.LowestPrice30Days">
+                    <div class="lowest-price w-100 small text-muted">
+                        @Loc["Products.Price.LowestPrice30Days"]: {{product.ProductPrice.LowestPrice30Days}}
+                    </div>
+                </template>
             </div>
             <template v-if="product.ShowQty">
                 <input class="form-control input-group-addon catalog-quantity" type="number" min="1" :id="'addtocart_' + product.Id + '_EnteredQuantity'" :name="'addtocart_' + product.Id + '_EnteredQuantity'" value="1" aria-label="@Loc["ShoppingCart.Quantity"]">

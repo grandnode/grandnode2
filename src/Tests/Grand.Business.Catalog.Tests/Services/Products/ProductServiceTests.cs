@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Catalog.Services.Products;
 using Grand.Business.Catalog.Tests.Services.Inventory;
 using Grand.Business.Common.Services.Security;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Queries.Catalog;
 using Grand.Business.Core.Utilities.Catalog;
@@ -27,6 +28,7 @@ public class ProductServiceTests
     private IAclService _aclServiceMock;
     private MemoryCacheBase _cacheBase;
     private Mock<IMediator> _mediatorMock;
+    private Mock<IProductPriceHistoryService> _productPriceHistoryServiceMock;
     private IRepository<Product> _productRepository;
     private ProductService _productService;
 
@@ -43,10 +45,11 @@ public class ProductServiceTests
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _journalRepository = new MongoDBRepositoryTest<InventoryJournal>();
         _serials = new MongoDBRepositoryTest<ProductSerialNumber>();
+        _productPriceHistoryServiceMock = new Mock<IProductPriceHistoryService>();
         _productService = new ProductService(_cacheBase, _productRepository,
             _mediatorMock.Object, _aclServiceMock, new MongoResourceLockTest(),
             StockTestFixture.Ledger(_productRepository, _journalRepository, serials: _serials),
-            StockTestFixture.UnitService(serials: _serials));
+            StockTestFixture.UnitService(serials: _serials), _productPriceHistoryServiceMock.Object);
     }
 
     private IRepository<ProductSerialNumber> _serials;
@@ -297,7 +300,8 @@ public class ProductServiceTests
             .ReturnsAsync((IQueryable<Product> query, CancellationToken _) => query.ToList());
         var productService = new ProductService(_cacheBase, repositoryMock.Object, _mediatorMock.Object,
             _aclServiceMock, new MongoResourceLockTest(),
-            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService());
+            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService(),
+            _productPriceHistoryServiceMock.Object);
         var access = CatalogAccess.For(new Customer(), "");
 
         //Act
@@ -331,7 +335,8 @@ public class ProductServiceTests
             });
         var productService = new ProductService(_cacheBase, repositoryMock.Object, _mediatorMock.Object,
             _aclServiceMock, new MongoResourceLockTest(),
-            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService());
+            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService(),
+            _productPriceHistoryServiceMock.Object);
         var access = CatalogAccess.For(new Customer(), "");
         await productService.GetProductsByIds(["p1", "p3"], access);
         queried.Clear();
@@ -1192,5 +1197,40 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.AppliedDiscounts);
+    }
+
+    [TestMethod]
+    public async Task UpdateProduct_PriceChanged_RecordsTheStoredPriceAndTheNewOne()
+    {
+        var product = new Product { Price = 10 };
+        await _productRepository.InsertAsync(product);
+
+        product.Price = 8;
+        await _productService.UpdateProduct(product);
+
+        _productPriceHistoryServiceMock.Verify(x => x.InsertPriceChange(product.Id, 10, 8), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateProduct_PriceUnchanged_RecordsNothing()
+    {
+        var product = new Product { Price = 10, OldPrice = 0 };
+        await _productRepository.InsertAsync(product);
+
+        product.OldPrice = 12;
+        product.Name = "renamed";
+        await _productService.UpdateProduct(product);
+
+        _productPriceHistoryServiceMock.Verify(
+            x => x.InsertPriceChange(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task InsertProduct_RecordsNothing()
+    {
+        await _productService.InsertProduct(new Product { Price = 10 });
+
+        _productPriceHistoryServiceMock.Verify(
+            x => x.InsertPriceChange(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>()), Times.Never);
     }
 }

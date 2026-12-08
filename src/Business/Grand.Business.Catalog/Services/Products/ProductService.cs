@@ -34,10 +34,12 @@ public class ProductService : IProductService
         IAclService aclService,
         IResourceLock resourceLock,
         StockLedger stockLedger,
-        IProductUnitService productUnitService
+        IProductUnitService productUnitService,
+        IProductPriceHistoryService productPriceHistoryService
     )
     {
         _productUnitService = productUnitService;
+        _productPriceHistoryService = productPriceHistoryService;
         _cacheBase = cacheBase;
         _productRepository = productRepository;
         _mediator = mediator;
@@ -59,6 +61,7 @@ public class ProductService : IProductService
     private readonly IResourceLock _resourceLock;
     private readonly StockLedger _stockLedger;
     private readonly IProductUnitService _productUnitService;
+    private readonly IProductPriceHistoryService _productPriceHistoryService;
 
     #endregion
 
@@ -362,6 +365,10 @@ public class ProductService : IProductService
                 .Set(x => x.ReservedQuantity, product.ReservedQuantity);
 
         await _productRepository.UpdateOneAsync(x => x.Id == product.Id, update);
+
+        //the stored price is the one that applied until now
+        if (!oldProduct.Price.Equals(product.Price))
+            await _productPriceHistoryService.InsertPriceChange(product.Id, oldProduct.Price, product.Price);
 
         //another inventory method, warehouse mode or warehouse puts the stock in other buckets: their history starts
         //again

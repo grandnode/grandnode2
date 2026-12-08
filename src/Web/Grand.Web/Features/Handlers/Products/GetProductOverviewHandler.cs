@@ -13,6 +13,7 @@ using Grand.Domain.Orders;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
 using Grand.Web.Common.Extensions;
+using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Catalog;
 using Grand.Web.Features.Models.Products;
 using Grand.Web.Models.Catalog;
@@ -35,6 +36,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
     private readonly IPictureService _pictureService;
     private readonly IPriceFormatter _priceFormatter;
     private readonly IPricingService _pricingService;
+    private readonly IProductPriceHistoryService _productPriceHistoryService;
     private readonly IProductService _productService;
     private readonly ITaxService _taxService;
     private readonly IContextAccessor _contextAccessor;
@@ -43,6 +45,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
         IPermissionService permissionService,
         IContextAccessor contextAccessor,
         IProductService productService,
+        IProductPriceHistoryService productPriceHistoryService,
         IBrandService brandService,
         IPricingService priceCalculationService,
         ITaxService taxService,
@@ -60,6 +63,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
         _permissionService = permissionService;
         _contextAccessor = contextAccessor;
         _productService = productService;
+        _productPriceHistoryService = productPriceHistoryService;
         _brandService = brandService;
         _pricingService = priceCalculationService;
         _taxService = taxService;
@@ -87,11 +91,17 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
         var pictureSize = request.ProductThumbPictureSize ?? _mediaSettings.ProductThumbPictureSize;
         var priceIncludesTax = _contextAccessor.WorkContext.TaxDisplayType == TaxDisplayType.IncludingTax;
 
+        //a box shows the lowest price of the last 30 days only next to an old price: one read for the whole list
+        var lowestPrices = request.PreparePriceModel && displayPrices
+            ? await _productPriceHistoryService.GetLowestPrices(request.Products.Where(x => x.OldPrice > 0),
+                reducedByDiscount: false)
+            : new Dictionary<string, double>();
+
         var tasks = new List<Task<ProductOverviewModel>>();
 
         foreach (var product in request.Products)
             tasks.Add(GetProductOverviewModel(product, request, displayPrices, enableShoppingCart, enableWishlist,
-                pictureSize, priceIncludesTax));
+                pictureSize, priceIncludesTax, lowestPrices));
 
         var result = await Task.WhenAll(tasks);
         return result;
@@ -99,13 +109,14 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
 
 
     private async Task<ProductOverviewModel> GetProductOverviewModel(Product product, GetProductOverview request,
-        bool displayPrices, bool enableShoppingCart, bool enableWishlist, int pictureSize, bool priceIncludesTax)
+        bool displayPrices, bool enableShoppingCart, bool enableWishlist, int pictureSize, bool priceIncludesTax,
+        IDictionary<string, double> lowestPrices)
     {
         var model = await PrepareProductOverviewModel(product);
         //price
         if (request.PreparePriceModel)
             model.ProductPrice = await PreparePriceModel(product, request.ForceRedirectionAfterAddingToCart,
-                enableShoppingCart, displayPrices, enableWishlist, priceIncludesTax);
+                enableShoppingCart, displayPrices, enableWishlist, priceIncludesTax, lowestPrices);
 
         //picture
         if (request.PreparePictureModel)
@@ -210,7 +221,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
 
     private async Task<ProductOverviewModel.ProductPriceModel> PreparePriceModel(Product product,
         bool forceRedirectionAfterAddingToCart, bool enableShoppingCart, bool displayPrices, bool enableWishlist,
-        bool priceIncludesTax)
+        bool priceIncludesTax, IDictionary<string, double> lowestPrices)
     {
         #region Prepare product price
 
@@ -430,6 +441,21 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
                                     priceModel.Price =
                                         _priceFormatter.FormatPrice(finalPrice, _contextAccessor.WorkContext.WorkingCurrency);
                                     priceModel.PriceValue = finalPrice;
+
+                                    //the shown old price goes with the lowest price of the last 30 days, taxed and
+                                    //converted as the old price is
+                                    var lowestPrice = lowestPrices.TryGetValue(product.Id, out var lowestBasePrice)
+                                        ? await product.GetLowestPrice30Days(lowestBasePrice,
+                                            _contextAccessor.WorkContext.WorkingCurrency, priceIncludesTax,
+                                            _contextAccessor.WorkContext.CurrentCustomer,
+                                            _contextAccessor.StoreContext.CurrentStore, _taxService, _currencyService)
+                                        : null;
+                                    if (lowestPrice.HasValue)
+                                    {
+                                        priceModel.LowestPrice30Days = _priceFormatter.FormatPrice(lowestPrice.Value,
+                                            _contextAccessor.WorkContext.WorkingCurrency);
+                                        priceModel.LowestPrice30DaysValue = lowestPrice;
+                                    }
                                 }
                                 else
                                 {

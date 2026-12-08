@@ -3123,6 +3123,9 @@
 	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
 		<Value>{0} (deleted)</Value>
 	</Resource>
+	<Resource Name="Products.Price.LowestPrice30Days" Area="Front">
+		<Value>Lowest price in the 30 days before the reduction</Value>
+	</Resource>
 	<Resource Name="Admin.Catalog.Brands.Manufacturer" Area="Admin">
 		<Value>Manufacturer</Value>
 	</Resource>

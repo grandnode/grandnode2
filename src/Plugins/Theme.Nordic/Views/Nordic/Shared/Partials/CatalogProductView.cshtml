@@ -81,6 +81,12 @@
                         @Model.ProductPrice.OldPrice
                     </div>
                 }
+                @if (!string.IsNullOrEmpty(Model.ProductPrice.LowestPrice30Days))
+                {
+                    <div class="lowest-price w-100 small text-muted">
+                        @Loc["Products.Price.LowestPrice30Days"]: @Model.ProductPrice.LowestPrice30Days
+                    </div>
+                }
             </div>
             @if (Model.ProductType == ProductType.Auction)
             {

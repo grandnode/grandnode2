@@ -168,6 +168,14 @@ public class ProductDetailsModel : BaseEntityModel
         public string? CatalogPrice { get; set; }
         public string? Price { get; set; }
         public string? PriceWithDiscount { get; set; }
+
+        /// <summary>
+        ///     The lowest price of the 30 days before the price reduction, set only when a reduction is shown
+        /// </summary>
+        public string? LowestPrice30Days { get; set; }
+
+        public double? LowestPrice30DaysValue { get; set; }
+
         public double PriceValue { get; set; }
         public bool EnteredPrice { get; set; }
         public bool CallForPrice { get; set; }
