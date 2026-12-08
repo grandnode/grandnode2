@@ -10,6 +10,7 @@ public class ProductDto
     public string? SeName { get; set; }
     public string? ShortDescription { get; set; }
     public string? FullDescription { get; set; }
+    public string? SafetyInformation { get; set; }
     public string? AdminComment { get; set; }
     public string? ProductLayoutId { get; set; }
     public string? BrandId { get; set; }

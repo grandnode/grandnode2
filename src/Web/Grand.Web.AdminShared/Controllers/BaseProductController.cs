@@ -144,6 +144,7 @@ public abstract class BaseProductController(
             locale.Name = product.GetTranslation(x => x.Name, languageId, false);
             locale.ShortDescription = product.GetTranslation(x => x.ShortDescription, languageId, false);
             locale.FullDescription = product.GetTranslation(x => x.FullDescription, languageId, false);
+            locale.SafetyInformation = product.GetTranslation(x => x.SafetyInformation, languageId, false);
             locale.MetaKeywords = product.GetTranslation(x => x.MetaKeywords, languageId, false);
             locale.MetaDescription = product.GetTranslation(x => x.MetaDescription, languageId, false);
             locale.MetaTitle = product.GetTranslation(x => x.MetaTitle, languageId, false);

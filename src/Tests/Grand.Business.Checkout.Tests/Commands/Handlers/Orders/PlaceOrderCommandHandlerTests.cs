@@ -146,6 +146,8 @@ public class PlaceOrderCommandHandlerTests
     private Mock<IProductService>? _products;
     private Mock<IProductReservationService>? _reservations;
     private Mock<ITranslationService>? _translation;
+    private Mock<ILogger<PlaceOrderCommandHandler>>? _logger;
+    private Mock<IMediator>? _mediator;
 
     private (ClaimTestHandler handler, Mock<ICheckoutClaimService> claims, Mock<IOrderService> orders,
         Mock<IInventoryManageService> inventory, Mock<IGiftVoucherService> giftVouchers,
@@ -200,10 +202,15 @@ public class PlaceOrderCommandHandlerTests
         _paymentTransactions = new Mock<IPaymentTransactionService>();
         _history = new Mock<IPaymentTransactionHistoryService>();
         _recurringPayments = new Mock<IRecurringPaymentService>();
+        _logger = new Mock<ILogger<PlaceOrderCommandHandler>>();
+        _mediator = new Mock<IMediator>();
+        _mediator.Setup(x => x.Send(It.IsAny<PrepareOrderCodeCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("CODE2");
 
         var handler = new ClaimTestHandler(details, calls, orders.Object, products.Object, inventory.Object,
             giftVouchers.Object, customers.Object, reservations.Object, placement.Object, claims.Object,
-            translation.Object, _paymentTransactions.Object, _history.Object, _recurringPayments.Object);
+            translation.Object, _paymentTransactions.Object, _history.Object, _recurringPayments.Object,
+            _logger.Object, _mediator.Object);
         return (handler, claims, orders, inventory, giftVouchers, customers, details, calls);
     }
 
@@ -501,6 +508,222 @@ public class PlaceOrderCommandHandlerTests
             It.IsAny<string>()), Times.Never);
     }
 
+    private const string PaidWithoutOrderText = "Payment for {0} accepted, contact the store";
+
+    private void SetupPaidWithoutOrderText()
+    {
+        Assert.IsNotNull(_translation);
+        _translation.Setup(x => x.GetResource("Checkout.PaidWithoutOrder", It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<bool>())).Returns(PaidWithoutOrderText);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidButOrderNotSaved_ShowsContactTheStoreInsteadOfTheException()
+    {
+        var (handler, _, orders, _, _, _, details, _) = ClaimSetup();
+        SetupPaidWithoutOrderText();
+        handler.PaymentResult = new ProcessPaymentResult
+            { NewPaymentTransactionStatus = TransactionStatus.Paid, PaidAmount = 100 };
+        orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).ThrowsAsync(new Exception("database down"));
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { "Payment for CODE1 accepted, contact the store" }, result.Errors.ToList());
+        Assert.IsNull(result.PlacedOrder);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidButOrderNotSaved_MarksTransactionAndLogsCritical()
+    {
+        var (handler, _, orders, _, _, _, details, _) = ClaimSetup();
+        SetupPaidWithoutOrderText();
+        handler.PaymentResult = new ProcessPaymentResult { NewPaymentTransactionStatus = TransactionStatus.Authorized };
+        orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).ThrowsAsync(new Exception("database down"));
+        var saved = CaptureSavedPaymentTransactions();
+
+        await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        var last = saved.Last();
+        Assert.AreEqual(TransactionStatus.Authorized, last.Status);
+        Assert.IsFalse(last.Temp);
+        CollectionAssert.Contains(last.Errors, "database down");
+        Assert.IsNotNull(_logger);
+        _logger.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.Is<Exception>(e => e.Message == "database down"), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidButTransactionNotUpdated_StillShowsContactTheStore()
+    {
+        //the database is down: neither the paid state nor the error reaches the transaction, and the order and the
+        //claim cannot be looked at either
+        var (handler, claims, orders, _, _, _, details, _) = ClaimSetup();
+        SetupPaidWithoutOrderText();
+        handler.PaymentResult = new ProcessPaymentResult
+            { NewPaymentTransactionStatus = TransactionStatus.Paid, PaidAmount = 100 };
+        Assert.IsNotNull(_paymentTransactions);
+        _paymentTransactions.Setup(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()))
+            .ThrowsAsync(new Exception("database down"));
+        orders.Setup(x => x.GetOrderById(It.IsAny<string>())).ThrowsAsync(new Exception("database down"));
+        claims.Setup(x => x.Release(It.IsAny<CheckoutClaim>())).ThrowsAsync(new Exception("database down"));
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { "Payment for CODE1 accepted, contact the store" }, result.Errors.ToList());
+        Assert.IsNotNull(_logger);
+        _logger.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_PendingPaymentOrderNotSaved_IsNotReportedAsPaid()
+    {
+        var (handler, _, orders, _, _, _, details, _) = ClaimSetup();
+        SetupPaidWithoutOrderText();
+        orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).ThrowsAsync(new Exception("database down"));
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.DoesNotContain(result.Errors.ToList(), "Payment for CODE1 accepted, contact the store");
+        Assert.IsNotNull(_logger);
+        _logger.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidButFirstTransactionWriteFails_PaidStateIsWrittenWithTheError()
+    {
+        //a transaction left pending would be taken and charged again on the next attempt
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        SetupPaidWithoutOrderText();
+        handler.PaymentResult = new ProcessPaymentResult
+            { NewPaymentTransactionStatus = TransactionStatus.Paid, PaidAmount = 100 };
+        var saved = CaptureSavedPaymentTransactions(failFirst: true);
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { "Payment for CODE1 accepted, contact the store" }, result.Errors.ToList());
+        var last = saved.Last();
+        Assert.AreEqual(TransactionStatus.Paid, last.Status);
+        Assert.AreEqual(100, last.PaidAmount);
+        Assert.IsFalse(last.Temp);
+        CollectionAssert.Contains(last.Errors, "database down");
+    }
+
+    [TestMethod]
+    public async Task Handle_FreeOrderNotSaved_IsNotReportedAsPaid()
+    {
+        var (handler, _, orders, _, _, _, details, _) = ClaimSetup();
+        SetupPaidWithoutOrderText();
+        details.OrderTotal = 0;
+        handler.PaymentResult = new ProcessPaymentResult { NewPaymentTransactionStatus = TransactionStatus.Paid };
+        orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).ThrowsAsync(new Exception("database down"));
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.DoesNotContain(result.Errors.ToList(), "Payment for CODE1 accepted, contact the store");
+        Assert.IsNotNull(_logger);
+        _logger.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidOrderSavedButInsertedEventFails_IsNotReportedAsUnsaved()
+    {
+        var (handler, claims, orders, _, _, _, details, _) = ClaimSetup();
+        SetupPaidWithoutOrderText();
+        handler.PaymentResult = new ProcessPaymentResult
+            { NewPaymentTransactionStatus = TransactionStatus.Paid, PaidAmount = 100 };
+        orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).ThrowsAsync(new Exception("handler failed"));
+        orders.Setup(x => x.GetOrderById(It.IsAny<string>())).ReturnsAsync(new Order());
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.DoesNotContain(result.Errors.ToList(), "Payment for CODE1 accepted, contact the store");
+        Assert.IsNotNull(_logger);
+        _logger.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+        //the saved order holds what was claimed
+        claims.Verify(x => x.Release(It.IsAny<CheckoutClaim>()), Times.Never);
+    }
+
+    private List<(TransactionStatus Status, double PaidAmount, bool Temp, List<string> Errors)>
+        CaptureSavedPaymentTransactions(bool failFirst = false)
+    {
+        var saved = new List<(TransactionStatus Status, double PaidAmount, bool Temp, List<string> Errors)>();
+        var calls = 0;
+        Assert.IsNotNull(_paymentTransactions);
+        _paymentTransactions.Setup(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()))
+            .Returns((PaymentTransaction t) =>
+            {
+                if (failFirst && calls++ == 0)
+                    return Task.FromException(new Exception("database down"));
+                saved.Add((t.TransactionStatus, t.PaidAmount, t.Temp, t.Errors.ToList()));
+                return Task.CompletedTask;
+            });
+        return saved;
+    }
+
+    private PaymentTransaction StoredPaymentTransaction(ClaimTestHandler handler, PlaceOrderContainer details,
+        TransactionStatus status, double paidAmount)
+    {
+        var stored = new PaymentTransaction {
+            Id = "stored", OrderCode = "CODE0", CustomerId = "buyer", StoreId = "store",
+            TransactionStatus = status, PaidAmount = paidAmount
+        };
+        details.Customer.UserFields.Add(new UserField
+            { Key = SystemCustomerFieldNames.PaymentTransaction, Value = stored.Id, StoreId = "store" });
+        Assert.IsNotNull(_paymentTransactions);
+        _paymentTransactions.Setup(x => x.GetById(stored.Id)).ReturnsAsync(stored);
+        handler.UseStoredPaymentTransaction = true;
+        return stored;
+    }
+
+    [TestMethod]
+    [DataRow(TransactionStatus.Paid, 0d)]
+    [DataRow(TransactionStatus.Authorized, 0d)]
+    [DataRow(TransactionStatus.PartialPaid, 40d)]
+    [DataRow(TransactionStatus.Pending, 100d)]
+    [DataRow(TransactionStatus.Voided, 0d)]
+    [DataRow(TransactionStatus.Refunded, 0d)]
+    [DataRow(TransactionStatus.Canceled, 0d)]
+    public async Task Handle_StoredTransactionAlreadyProcessed_IsLeftAndANewOneIsCharged(TransactionStatus status,
+        double paidAmount)
+    {
+        //the stored transaction is not cleared on every checkout path: refusing it would lock the customer out
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        var stored = StoredPaymentTransaction(handler, details, status, paidAmount);
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.IsEmpty(result.Errors);
+        Assert.AreEqual(1, handler.PaymentCalls);
+        Assert.AreNotEqual("stored", result.PaymentTransaction?.Id);
+        Assert.AreEqual("CODE2", result.PaymentTransaction?.OrderCode);
+        //the record of the first payment is left as it is
+        Assert.AreEqual(status, stored.TransactionStatus);
+        Assert.AreEqual(paidAmount, stored.PaidAmount);
+        Assert.AreEqual("CODE0", stored.OrderCode);
+        Assert.IsNotNull(_paymentTransactions);
+        _paymentTransactions.Verify(x => x.UpdatePaymentTransaction(It.Is<PaymentTransaction>(t => t.Id == "stored")),
+            Times.Never);
+        _paymentTransactions.Verify(x => x.InsertPaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_StoredTransactionNotPaid_IsReused()
+    {
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        StoredPaymentTransaction(handler, details, TransactionStatus.Pending, 0);
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.IsEmpty(result.Errors);
+        Assert.AreEqual(1, handler.PaymentCalls);
+        Assert.AreEqual("stored", result.PaymentTransaction?.Id);
+    }
+
     private Mock<IRecurringPaymentService>? _recurringPayments;
 
     //a product billed every month until cancelled; the payment method is checked by an order placement rule
@@ -577,17 +800,18 @@ public class PlaceOrderCommandHandlerTests
             ICheckoutClaimService checkoutClaimService, ITranslationService translationService,
             IPaymentTransactionService paymentTransactionService,
             IPaymentTransactionHistoryService paymentTransactionHistoryService,
-            IRecurringPaymentService recurringPaymentService) : base(orderService,
-            new Mock<ILanguageService>().Object, productService, inventoryManageService,
+            IRecurringPaymentService recurringPaymentService, ILogger<PlaceOrderCommandHandler> logger,
+            IMediator mediator) : base(
+            orderService, new Mock<ILanguageService>().Object, productService, inventoryManageService,
             new Mock<IPaymentService>().Object, paymentTransactionService, paymentTransactionHistoryService,
-            new Mock<ILogger<PlaceOrderCommandHandler>>().Object, new Mock<IOrderCalculationService>().Object,
+            logger, new Mock<IOrderCalculationService>().Object,
             new Mock<IShoppingCartSubTotalService>().Object, new Mock<IShoppingCartShippingService>().Object,
             new Mock<IShoppingCartTaxService>().Object, new Mock<IPricingService>().Object,
             new Mock<IProductAttributeFormatter>().Object, giftVoucherService,
             new Mock<ICheckoutAttributeFormatter>().Object, new Mock<ITaxService>().Object, customerService,
             new Mock<IGroupService>().Object, new Mock<ICatalogMessageProviderService>().Object,
             new Mock<IVendorService>().Object, new Mock<ISalesEmployeeService>().Object,
-            new Mock<ICurrencyService>().Object, new Mock<IAffiliateService>().Object, new Mock<IMediator>().Object,
+            new Mock<ICurrencyService>().Object, new Mock<IAffiliateService>().Object, mediator,
             productReservationService, new Mock<IAuctionService>().Object, new Mock<ICountryService>().Object,
             new Mock<IShoppingCartValidator>().Object, new Mock<IOrderApprovalService>().Object,
             orderPlacementService, checkoutClaimService, recurringPaymentService, translationService,
@@ -602,6 +826,7 @@ public class PlaceOrderCommandHandlerTests
         public int PaymentCalls { get; private set; }
         public bool Declined { get; set; }
         public ProcessPaymentResult? PaymentResult { get; set; }
+        public bool UseStoredPaymentTransaction { get; set; }
 
         protected override Task<PlaceOrderContainer> PreparePlaceOrderDetails(PlaceOrderCommand command)
         {
@@ -617,6 +842,8 @@ public class PlaceOrderCommandHandlerTests
 
         protected override Task<PaymentTransaction> PreparePaymentTransaction(PlaceOrderContainer details)
         {
+            if (UseStoredPaymentTransaction)
+                return base.PreparePaymentTransaction(details);
             return Task.FromResult(new PaymentTransaction {
                 Id = "tx", StoreId = "store", OrderCode = "CODE1",
                 PaymentMethodSystemName = details.PaymentMethodSystemName, Temp = true

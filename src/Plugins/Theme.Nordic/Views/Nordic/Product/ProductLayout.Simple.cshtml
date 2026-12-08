@@ -220,6 +220,12 @@
                                     <partial name="Partials/ProductSpecifications" model="Model.ProductSpecifications"/>
                                 </gn-tab>
                             }
+                            @if (Model.ProductSafety != null)
+                            {
+                                <gn-tab title="@Loc["Products.ProductSafety"]">
+                                    <partial name="Partials/ProductSafety" model="Model.ProductSafety"/>
+                                </gn-tab>
+                            }
                             @if (Model.ProductReviewOverview.AllowCustomerReviews)
                             {
                                 <gn-tab id="review-tab" title="@Loc["Products.Reviews"]">

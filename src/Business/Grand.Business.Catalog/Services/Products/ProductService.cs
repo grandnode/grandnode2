@@ -332,6 +332,7 @@ public class ProductService : IProductService
             .Set(x => x.SampleDownloadId, product.SampleDownloadId)
             .Set(x => x.SeName, product.SeName)
             .Set(x => x.ShipSeparately, product.ShipSeparately)
+            .Set(x => x.SafetyInformation, product.SafetyInformation)
             .Set(x => x.ShortDescription, product.ShortDescription)
             .Set(x => x.ShowOnHomePage, product.ShowOnHomePage)
             .Set(x => x.BestSeller, product.BestSeller)

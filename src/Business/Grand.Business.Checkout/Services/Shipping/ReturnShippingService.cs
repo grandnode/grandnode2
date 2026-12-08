@@ -66,6 +66,10 @@ public class ReturnShippingService(
         ArgumentNullException.ThrowIfNull(request);
 
         var resolution = new ReturnShippingResolution();
+        //no provider is asked: the store tells the customer how to send the items back
+        if (request.WithoutReturnShipping)
+            return resolution;
+
         var customer = await customerService.GetCustomerById(request.CustomerId);
         var providers = await LoadActiveProviders(customer, request.StoreId);
         //with no return method in the store the return is sent back as it always was

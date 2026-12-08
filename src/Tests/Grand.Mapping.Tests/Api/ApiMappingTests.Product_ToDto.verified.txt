@@ -3,6 +3,7 @@
   Name: Test Product,
   ShortDescription: Short,
   FullDescription: Full description,
+  SafetyInformation: Keep away from children.,
   ShowOnHomePage: false,
   AllowCustomerReviews: false,
   Sku: SKU001,

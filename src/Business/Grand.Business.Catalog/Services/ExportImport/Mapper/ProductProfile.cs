@@ -105,6 +105,7 @@ public class ProductProfile : Profile, IAutoMapperProfile
             .ForMember(x => x.Name, opt => opt.Condition(z => z.Name != null))
             .ForMember(x => x.ShortDescription, opt => opt.Condition(z => z.ShortDescription != null))
             .ForMember(x => x.FullDescription, opt => opt.Condition(z => z.FullDescription != null))
+            .ForMember(x => x.SafetyInformation, opt => opt.Condition(z => z.SafetyInformation != null))
             .ForMember(x => x.ExternalId, opt => opt.Condition(z => z.ExternalId != null))
             .ForMember(x => x.MetaDescription, opt => opt.Condition(z => z.MetaDescription != null))
             .ForMember(x => x.MetaKeywords, opt => opt.Condition(z => z.MetaKeywords != null))

@@ -726,16 +726,6 @@ public class CustomerViewModelService : ICustomerViewModelService
     public virtual async Task DeleteCustomer(Customer customer)
     {
         await _customerService.DeleteCustomer(customer);
-
-        //remove newsletter subscription (if exists)
-        foreach (var store in await _storeService.GetAllStores())
-        {
-            var subscription =
-                await _newsLetterSubscriptionService.GetNewsLetterSubscriptionByEmailAndStoreId(customer.Email,
-                    store.Id);
-            if (subscription != null)
-                await _newsLetterSubscriptionService.DeleteNewsLetterSubscription(subscription);
-        }
     }
 
     public virtual async Task DeleteSelected(IEnumerable<string> selectedIds)

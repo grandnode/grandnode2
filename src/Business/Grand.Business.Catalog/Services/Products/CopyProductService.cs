@@ -56,6 +56,7 @@ public class CopyProductService : ICopyProductService
             Name = newName,
             ShortDescription = product.ShortDescription,
             FullDescription = product.FullDescription,
+            SafetyInformation = product.SafetyInformation,
             Flag = product.Flag,
             BrandId = product.BrandId,
             VendorId = product.VendorId,

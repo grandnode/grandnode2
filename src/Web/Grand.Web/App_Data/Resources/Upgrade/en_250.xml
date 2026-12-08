@@ -354,6 +354,9 @@
 	<Resource Name="Checkout.OrderApproval.SendButton" Area="Front">
 		<Value>Send for approval</Value>
 	</Resource>
+	<Resource Name="Checkout.PaidWithoutOrder" Area="Front">
+		<Value>Your payment has been accepted, but the order could not be saved. Please contact the store and quote the code {0}.</Value>
+	</Resource>
 	<Resource Name="Enums.Grand.Domain.Customers.SubAccountRole.Approver" Area="Common">
 		<Value>Approver</Value>
 	</Resource>
@@ -2256,6 +2259,12 @@
 	<Resource Name="Admin.Settings.Order.AllowGuestOrderAccess.Hint" Area="Admin">
 		<Value>Check to let a guest who ordered without an account ask for a link, sent to the order's e-mail, that opens the order and its returns.</Value>
 	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled" Area="Admin">
+		<Value>Offer the withdrawal from the contract</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled.Hint" Area="Admin">
+		<Value>Check to show the 'Withdraw from contract' link in the footer and on orders, and the form that withdraws from an order without a reason. Works whether merchandise returns are enabled or not; the return period and products that cannot be returned still apply.</Value>
+	</Resource>
 	<Resource Name="Admin.Settings.GeneralCommon.CaptchaShowOnGuestOrderPage" Area="Admin">
 		<Value>Show on the guest order page</Value>
 	</Resource>
@@ -2346,11 +2355,23 @@
 	<Resource Name="Admin.Orders.MerchandiseReturns.List.OpenLongerThanDays" Area="Admin">
 		<Value>Open longer than (days)</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.ContractWithdrawalOnly" Area="Admin">
+		<Value>Withdrawals from contract only</Value>
+	</Resource>
 	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.DaysOpen" Area="Admin">
 		<Value>Days open</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal" Area="Admin">
+		<Value>Withdrawal from contract</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal.Value" Area="Admin">
+		<Value>Declared online by the customer. The refund is due within 14 days of the date it was received.</Value>
+	</Resource>
 	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.DaysOpen" Area="Vendor">
 		<Value>Days open</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.ContractWithdrawal" Area="Vendor">
+		<Value>Withdrawal from contract</Value>
 	</Resource>
 	<Resource Name="Admin.Reports.MerchandiseReturns" Area="Admin">
 		<Value>Merchandise returns</Value>
@@ -3104,6 +3125,105 @@
 	</Resource>
 	<Resource Name="Products.Price.LowestPrice30Days" Area="Front">
 		<Value>Lowest price in the 30 days before the reduction</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Manufacturer" Area="Admin">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.ResponsiblePerson" Area="Admin">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name" Area="Admin">
+		<Value>Name</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name.Hint" Area="Admin">
+		<Value>The name of the company. For the manufacturer, leave it empty to show the brand name. A manufacturer established outside the EU names its responsible person in the EU: the importer, authorised representative or fulfilment service provider responsible for its products there.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress" Area="Admin">
+		<Value>Postal address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress.Hint" Area="Admin">
+		<Value>Shown on the page of every product of this brand (EU General Product Safety Regulation). One line per address line.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress" Area="Admin">
+		<Value>Electronic address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress.Hint" Area="Admin">
+		<Value>An e-mail address or a contact page URL, shown on the page of every product of this brand.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation" Area="Admin">
+		<Value>Safety information</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation.Hint" Area="Admin">
+		<Value>Warnings and safety information shown on the product page, in the customer's language. Plain text: line breaks are kept, HTML is not allowed.</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety" Area="Front">
+		<Value>Product safety</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.Brand" Area="Front">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.ResponsiblePerson" Area="Front">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.SafetyInformation" Area="Front">
+		<Value>Warnings and safety information</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal" Area="Front">
+		<Value>Withdraw from contract</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Comments" Area="Front">
+		<Value>Withdrawal from the contract, declared online by {0} ({1}).</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Confirm" Area="Front">
+		<Value>Confirm withdrawal from contract</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Continue" Area="Front">
+		<Value>Continue</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Done" Area="Front">
+		<Value>We have received your withdrawal from the contract of order {0}. A confirmation is on its way to your e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email" Area="Front">
+		<Value>E-mail address of the order</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email.Required" Area="Front">
+		<Value>Enter the e-mail address of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Intro" Area="Front">
+		<Value>Withdraw from the contract of your order within the withdrawal period. You do not have to give a reason. Enter the order number, the e-mail address the order was placed with and your name. Signed in, you confirm the withdrawal in the next step; otherwise a link to confirm it is sent to the order's e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.InvalidLink" Area="Front">
+		<Value>The link to confirm the withdrawal has expired or is not valid. Fill in the form again to get a new one.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Link" Area="Front">
+		<Value>Withdraw from contract here</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.LinkSent" Area="Front">
+		<Value>If the order number and e-mail address match an order, a link to confirm the withdrawal is on its way to that address. The link is valid for 24 hours.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name" Area="Front">
+		<Value>Your name</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.Required" Area="Front">
+		<Value>Enter your name.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.TooLong" Area="Front">
+		<Value>The name is too long.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.NotAvailable" Area="Front">
+		<Value>Nothing in this order can be withdrawn from now: the withdrawal period has ended, or the items have not been delivered yet, were returned already or cannot be returned.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber" Area="Front">
+		<Value>Order number</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber.Required" Area="Front">
+		<Value>Enter the order number.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary" Area="Front">
+		<Value>Confirm your withdrawal</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Text" Area="Front">
+		<Value>You are withdrawing from the contract of order {0}. The withdrawal covers {1} item(s) that can still be returned. A confirmation is sent to the e-mail address of the order, and the store tells you how to send the items back.</Value>
 	</Resource>
 	<Resource Name="Account.Documents.Amount" Area="Front">
 		<Value>Total amount</Value>

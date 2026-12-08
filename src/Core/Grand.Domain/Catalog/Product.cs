@@ -71,6 +71,11 @@ public class Product : BaseEntity, ITranslationEntity, ISlugEntity, IGroupLinkEn
     public string? FullDescription { get; set; }
 
     /// <summary>
+    ///     Gets or sets the warnings and safety information shown to consumers (plain text)
+    /// </summary>
+    public string? SafetyInformation { get; set; }
+
+    /// <summary>
     ///     Gets or sets the admin comment
     /// </summary>
     public string? AdminComment { get; set; }

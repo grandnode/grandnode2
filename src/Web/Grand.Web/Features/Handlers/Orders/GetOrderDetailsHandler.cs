@@ -103,6 +103,8 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
     public async Task<OrderDetailsModel> Handle(GetOrderDetails request, CancellationToken cancellationToken)
     {
         _orderCurrency = await _currencyService.GetCurrencyByCode(request.Order.CustomerCurrencyCode);
+        var isMerchandiseReturnAllowed =
+            await _mediator.Send(new IsMerchandiseReturnAllowedQuery { Order = request.Order }, cancellationToken);
         var model = new OrderDetailsModel {
             Id = request.Order.Id,
             OrderNumber = request.Order.OrderNumber,
@@ -114,8 +116,12 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
             CreatedOn = _dateTimeService.ConvertToUserTime(request.Order.CreatedOnUtc, DateTimeKind.Utc),
             OrderStatus = (await _orderStatusService.GetByStatusId(request.Order.OrderStatusId))?.Name,
             IsReOrderAllowed = _orderSettings.IsReOrderAllowed,
-            IsMerchandiseReturnAllowed =
-                await _mediator.Send(new IsMerchandiseReturnAllowedQuery { Order = request.Order }, cancellationToken),
+            IsMerchandiseReturnAllowed = isMerchandiseReturnAllowed,
+            //what a return may take a withdrawal may too: counted again only while returns are off
+            IsContractWithdrawalAllowed = _orderSettings.ContractWithdrawalEnabled && !request.Order.Deleted &&
+                                          (isMerchandiseReturnAllowed ||
+                                           (await _mediator.Send(new GetReturnableQuantitiesQuery
+                                               { Order = request.Order }, cancellationToken)).Values.Any(x => x > 0)),
             PdfInvoiceDisabled = _pdfSettings.DisablePdfInvoicesForPendingOrders &&
                                  request.Order.OrderStatusId == (int)OrderStatusSystem.Pending,
             ShowAddOrderNote = _orderSettings.AllowCustomerToAddOrderNote

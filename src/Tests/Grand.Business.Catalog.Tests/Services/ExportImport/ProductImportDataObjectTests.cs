@@ -722,6 +722,22 @@ public class ProductImportDataObjectTests
     }
 
     [TestMethod]
+    public async Task Import_SafetyInformation_PlainTextKeptMarkupRejected()
+    {
+        SetupLookups();
+
+        var result = await _productImportDataObject.Import(new List<ProductDto> {
+            new() { Name = "bad", SafetyInformation = "<b>Hot</b>" },
+            new() { Name = "good", SafetyInformation = "Hot surface.\nNot for children < 3 years." }
+        }, false);
+
+        Assert.AreEqual(ImportRowStatus.Rejected, result.Rows[0].Status);
+        Assert.IsTrue(result.Rows[0].Errors.Any(e => e.Contains("SafetyInformation")));
+        Assert.AreEqual(ImportRowStatus.Created, result.Rows[1].Status);
+        Assert.AreEqual("Hot surface.\nNot for children < 3 years.", _repository.Table.Single().SafetyInformation);
+    }
+
+    [TestMethod]
     public async Task Import_EmptyName_GivesOneError()
     {
         SetupLookups();

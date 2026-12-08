@@ -99,6 +99,9 @@ public class SalesSettingsModel : BaseModel
         [GrandResourceDisplayName("Admin.Settings.Order.MerchandiseReturns_AllowToUploadFiles")]
         public bool MerchandiseReturns_AllowToUploadFiles { get; set; }
 
+        [GrandResourceDisplayName("Admin.Settings.Order.ContractWithdrawalEnabled")]
+        public bool ContractWithdrawalEnabled { get; set; }
+
         [GrandResourceDisplayName("Admin.Settings.Order.AllowGuestOrderAccess")]
         public bool AllowGuestOrderAccess { get; set; }
 

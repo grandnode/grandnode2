@@ -1,0 +1,41 @@
+@model ContractWithdrawalModel
+@inject IPageHeadBuilder pagebuilder
+@{
+    Layout = "_SingleColumn";
+
+    //title
+    pagebuilder.AddTitleParts(Loc["MerchandiseReturns.Withdrawal"]);
+}
+@* the withdrawal from the contract, step two: the summary to confirm, then the acknowledgement.
+   Only the token goes back with the confirmation: the order, the name and the address come from it *@
+<div class="page contract-withdrawal-page">
+    <h1 class="generalTitle h2">@Loc["MerchandiseReturns.Withdrawal"]</h1>
+    @if (!string.IsNullOrEmpty(Model.Result))
+    {
+        <div class="result alert alert-info mt-3">
+            @Model.Result
+        </div>
+    }
+    else
+    {
+        <form asp-route="ContractWithdrawalConfirm" method="post">
+            <h2 class="h5">@Loc["MerchandiseReturns.Withdrawal.Summary"]</h2>
+            @* v-pre: the name and e-mail are what the visitor typed, never compiled as a template *@
+            <dl class="row contract-withdrawal-summary" v-pre>
+                <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.OrderNumber"]</dt>
+                <dd class="col-sm-8">@Model.OrderNumber</dd>
+                <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.Email"]</dt>
+                <dd class="col-sm-8">@Model.Email</dd>
+                <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.Name"]</dt>
+                <dd class="col-sm-8">@Model.Name</dd>
+            </dl>
+            <p>@Loc["MerchandiseReturns.Withdrawal.Summary.Text", Model.OrderNumber ?? "", Model.Quantity]</p>
+            <input type="hidden" name="token" value="@Model.Token"/>
+            <div class="row text-xs-center mt-3">
+                <div class="col-12">
+                    <button type="submit" class="btn btn-primary contract-withdrawal-confirm-button">@Loc["MerchandiseReturns.Withdrawal.Confirm"]</button>
+                </div>
+            </div>
+        </form>
+    }
+</div>

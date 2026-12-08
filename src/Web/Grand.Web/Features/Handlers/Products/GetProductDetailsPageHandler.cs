@@ -159,9 +159,12 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
         var model = await PrepareStandardProperties(product, updateCartItem);
 
-        #region Brand details
+        #region Brand details and product safety
 
-        model.BrandModel = await PrepareBrandBriefInfoModel(product);
+        //one brand read serves both: the brand link and the maker the product safety section names
+        var brand = string.IsNullOrEmpty(product.BrandId) ? null : await _brandService.GetBrandById(product.BrandId);
+        model.BrandModel = PrepareBrandBriefInfoModel(brand);
+        model.ProductSafety = product.ToProductSafetyModel(brand, _contextAccessor.WorkContext.WorkingLanguage.Id);
 
         #endregion
 
@@ -517,10 +520,8 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
         return await Task.FromResult(model);
     }
 
-    private async Task<BrandBriefInfoModel?> PrepareBrandBriefInfoModel(Product product)
+    private BrandBriefInfoModel? PrepareBrandBriefInfoModel(Brand? brand)
     {
-        if (string.IsNullOrEmpty(product.BrandId)) return null;
-        var brand = await _brandService.GetBrandById(product.BrandId);
         if (brand is { Published: true })
             return new BrandBriefInfoModel {
                 Id = brand.Id,

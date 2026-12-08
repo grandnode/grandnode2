@@ -83,6 +83,12 @@ public static class MessageTemplateNames
     public const string SendGuestOrderLinkCustomerMessage =
         "GuestOrderLink.CustomerNotification";
 
+    public const string SendContractWithdrawalLinkCustomerMessage =
+        "ContractWithdrawalLink.CustomerNotification";
+
+    public const string SendContractWithdrawalCustomerMessage =
+        "ContractWithdrawal.CustomerNotification";
+
     /// <summary>
     ///     The customer's message for a merchandise return that reached the status; null for a status told by the
     ///     generic status changed message (a return opened again, a cancelled one)

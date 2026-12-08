@@ -11,13 +11,11 @@ namespace Grand.Module.ScheduledTasks.BackgroundServices;
 /// </summary>
 public class QueuedMessagesSendScheduleTask : IScheduleTask
 {
-    //the pause after each failed try, so the tries cover a few hours of an SMTP outage, not a few minutes
-    private static readonly int[] DefaultRetryDelayMinutes = [1, 5, 15, 30, 60, 120];
-
     private readonly IEmailAccountService _emailAccountService;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<QueuedMessagesSendScheduleTask> _logger;
     private readonly IQueuedEmailService _queuedEmailService;
+    private readonly int _maxSendTries;
     private readonly int[] _retryDelayMinutes;
 
 
@@ -29,9 +27,10 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
         _emailSender = emailSender;
         _logger = logger;
         _emailAccountService = emailAccountService;
-        _retryDelayMinutes = queuedEmailConfig.RetryDelayMinutes is { Length: > 0 } retryDelayMinutes
-            ? retryDelayMinutes
-            : DefaultRetryDelayMinutes;
+        //the pause after each failed try, so the tries cover a few hours of an SMTP outage, not a few minutes
+        _retryDelayMinutes = queuedEmailConfig.GetRetryDelayMinutes();
+        //the same limit after which the retention task treats an e-mail as given up
+        _maxSendTries = queuedEmailConfig.GetMaxSendTries();
     }
 
     /// <summary>
@@ -39,9 +38,7 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
     /// </summary>
     public async Task Execute(CancellationToken cancellationToken)
     {
-        //one try more than there are pauses between tries
-        var maxTries = _retryDelayMinutes.Length + 1;
-        var queuedEmails = await _queuedEmailService.SearchEmails(null, null, null, null, null, true, true, maxTries,
+        var queuedEmails = await _queuedEmailService.SearchEmails(null, null, null, null, null, true, true, _maxSendTries,
             false, -1, null, 0, 500);
         foreach (var queuedEmail in queuedEmails)
         {

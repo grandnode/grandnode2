@@ -140,7 +140,7 @@ public class MerchandiseReturnViewModelServiceTests
             .Setup(m => m.SearchMerchandiseReturns(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MerchandiseReturnStatus?>(), It.IsAny<int>(),
                 It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>()))
             .ReturnsAsync(new PagedList<MerchandiseReturn>());
         mocks.MerchandiseReturns.Setup(m => m.GetAllMerchandiseReturnReasons(It.IsAny<string>()))
             .ReturnsAsync(new List<MerchandiseReturnReason>());
@@ -258,6 +258,20 @@ public class MerchandiseReturnViewModelServiceTests
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MerchandiseReturnStatus?>(),
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), "se-1"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task List_ContractWithdrawalOnly_PassedToTheSearch()
+    {
+        var (service, mocks) = BuildForList();
+
+        await service.PrepareMerchandiseReturnModel(new MerchandiseReturnListModel { ContractWithdrawalOnly = true }, 1,
+            10);
+
+        mocks.MerchandiseReturns.Verify(m => m.SearchMerchandiseReturns(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MerchandiseReturnStatus?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), true), Times.Once);
     }
 
     [TestMethod]

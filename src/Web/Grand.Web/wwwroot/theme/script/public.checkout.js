@@ -699,6 +699,10 @@ var vmorder = Vue.registerViewModel('vmorder', new Vue({
                                 }).then(response => {
                                     var html = response.data;
                                     document.querySelector('.payment-info .info').innerHTML = html;
+                                }).then(function () {
+                                    if (document.querySelector('.script-tag-info')) {
+                                        runScripts(document.querySelector('.script-tag-info'))
+                                    }
                                 })
 
                             }

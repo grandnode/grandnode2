@@ -81,6 +81,10 @@
                             <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("Page", new { mpage.SeName })">@mpage.Name</a>
                         }
                         <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("ContactUs")">@Loc["ContactUs"]</a>
+                        @if (Model.ContractWithdrawalEnabled)
+                        {
+                            <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("ContractWithdrawal")">@Loc["MerchandiseReturns.Withdrawal.Link"]</a>
+                        }
                         <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("ProductSearch")">@Loc["Search"]</a>
                         @if (Model.NewsEnabled)
                         {

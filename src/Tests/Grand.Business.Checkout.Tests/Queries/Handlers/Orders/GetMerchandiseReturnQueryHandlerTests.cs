@@ -88,6 +88,18 @@ public class GetMerchandiseReturnQueryHandlerTests
     }
 
     [TestMethod]
+    public async Task ContractWithdrawalOnly_OnlyTheWithdrawals()
+    {
+        var withdrawal = await Insert(x => x.ContractWithdrawal = true);
+        await Insert();
+
+        var result = await _handler.Handle(new GetMerchandiseReturnQuery { ContractWithdrawalOnly = true }, default);
+
+        Assert.AreEqual(withdrawal.Id, result.Single().Id);
+        Assert.AreEqual(2, (await _handler.Handle(new GetMerchandiseReturnQuery(), default)).Count);
+    }
+
+    [TestMethod]
     public async Task OpenOnlyAndCreatedTo_OlderOpenOnly()
     {
         var old = await Insert(x => x.CreatedOnUtc = DateTime.UtcNow.AddDays(-20));
