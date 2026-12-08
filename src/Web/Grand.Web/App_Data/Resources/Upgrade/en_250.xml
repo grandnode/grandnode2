@@ -3237,4 +3237,7 @@
 	<Resource Name="Account.Documents.Link" Area="Front">
 		<Value>Link</Value>
 	</Resource>
+	<Resource Name="Order.GoToCourse" Area="Front">
+		<Value>Go to the course</Value>
+	</Resource>
 </Language>

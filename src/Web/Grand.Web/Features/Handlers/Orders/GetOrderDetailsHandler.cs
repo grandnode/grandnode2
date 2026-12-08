@@ -7,10 +7,13 @@ using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
+using Grand.Domain.Courses;
 using Grand.Domain.Customers;
 using Grand.Domain.Directory;
 using Grand.Domain.Orders;
@@ -31,11 +34,14 @@ namespace Grand.Web.Features.Handlers.Orders;
 public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDetailsModel>
 {
     private readonly CatalogSettings _catalogSettings;
+    private readonly CourseSettings _courseSettings;
+    private readonly ICourseService _courseService;
     private readonly CustomerSettings _customerSettings;
     private readonly IHtmlSanitizationService _htmlSanitizationService;
     private readonly ICurrencyService _currencyService;
     private readonly IDateTimeService _dateTimeService;
     private readonly IGiftVoucherService _giftVoucherService;
+    private readonly IGroupService _groupService;
     private readonly IMediator _mediator;
     private readonly IOrderApprovalService _orderApprovalService;
     private readonly IOrderService _orderService;
@@ -75,8 +81,14 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
         IEnumTranslationService enumTranslationService,
         IOrderApprovalService orderApprovalService,
         CustomerSettings customerSettings,
-        IHtmlSanitizationService htmlSanitizationService)
+        IHtmlSanitizationService htmlSanitizationService,
+        ICourseService courseService,
+        IGroupService groupService,
+        CourseSettings courseSettings)
     {
+        _courseService = courseService;
+        _groupService = groupService;
+        _courseSettings = courseSettings;
         _htmlSanitizationService = htmlSanitizationService;
         _customerSettings = customerSettings;
         _orderApprovalService = orderApprovalService;
@@ -426,6 +438,9 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
             ? (await _shipmentService.GetShipmentsByOrder(request.Order.Id)).Where(x => x.ShippedDateUtc.HasValue)
             .ToList()
             : [];
+        //a course opens to the customer who paid for it; a guest is let in only when the settings say so
+        var coursesOpen = request.Order.PaymentStatusId == PaymentStatus.Paid &&
+                          (_courseSettings.AllowGuestsToAccessCourse || !await _groupService.IsGuest(request.Customer));
         foreach (var orderItem in request.Order.OrderItems)
         {
             //archived products are kept, so a missing one is a broken record
@@ -487,6 +502,14 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
                 orderItemModel.LicenseId = !string.IsNullOrEmpty(orderItem.LicenseDownloadId)
                     ? orderItem.LicenseDownloadId
                     : "";
+
+            //online course sold by the product
+            if (coursesOpen && !string.IsNullOrEmpty(product.CourseId))
+            {
+                var course = await _courseService.GetById(product.CourseId);
+                if (course is { Published: true } && course.ProductId == product.Id)
+                    orderItemModel.CourseSeName = course.GetSeName(request.Language.Id);
+            }
 
             var units = ShippedUnits.Of(shipped, orderItem.Id);
             orderItemModel.SerialNumbers = units.SelectMany(x => x.SerialNumbers).ToList();

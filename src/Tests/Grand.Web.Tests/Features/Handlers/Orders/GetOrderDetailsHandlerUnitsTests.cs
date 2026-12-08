@@ -5,9 +5,12 @@ using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
+using Grand.Domain.Courses;
 using Grand.Domain.Customers;
 using Grand.Domain.Localization;
 using Grand.Domain.Orders;
@@ -56,7 +59,8 @@ public class GetOrderDetailsHandlerUnitsTests
             new Mock<IOrderStatusService>().Object, new Mock<ICurrencyService>().Object,
             new Mock<IMediator>().Object, new CatalogSettings(), new OrderSettings(), new PdfSettings(),
             new TaxSettings(), new Mock<IEnumTranslationService>().Object, new Mock<IOrderApprovalService>().Object,
-            new CustomerSettings(), new Mock<IHtmlSanitizationService>().Object);
+            new CustomerSettings(), new Mock<IHtmlSanitizationService>().Object,
+            new Mock<ICourseService>().Object, new Mock<IGroupService>().Object, new CourseSettings());
     }
 
     private void Shipped(DateTime? shippedDateUtc, ShipmentItem item)

@@ -150,6 +150,11 @@ public class OrderDetailsModel : BaseEntityModel
         //downloadable product properties
         public string? DownloadId { get; set; }
         public string? LicenseId { get; set; }
+
+        /// <summary>
+        ///     The online course the product sells, open to the customer once the order is paid
+        /// </summary>
+        public string? CourseSeName { get; set; }
     }
 
     public class TaxRate : BaseModel
