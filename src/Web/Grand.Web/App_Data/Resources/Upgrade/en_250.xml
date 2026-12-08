@@ -3237,6 +3237,54 @@
 	<Resource Name="Account.Documents.Link" Area="Front">
 		<Value>Link</Value>
 	</Resource>
+	<Resource Name="Course.Completed" Area="Front">
+		<Value>Completed</Value>
+	</Resource>
+	<Resource Name="Course.Content" Area="Front">
+		<Value>Course content</Value>
+	</Resource>
+	<Resource Name="Course.Continue" Area="Front">
+		<Value>Continue the course</Value>
+	</Resource>
+	<Resource Name="Course.Level" Area="Front">
+		<Value>Level</Value>
+	</Resource>
+	<Resource Name="Course.LessonCompleted" Area="Front">
+		<Value>Lesson completed</Value>
+	</Resource>
+	<Resource Name="Course.LessonCount" Area="Front">
+		<Value>Lessons: {0}</Value>
+	</Resource>
+	<Resource Name="Course.LessonNumber" Area="Front">
+		<Value>Lesson {0} of {1}</Value>
+	</Resource>
+	<Resource Name="Course.MarkAsCompleted" Area="Front">
+		<Value>Mark as completed</Value>
+	</Resource>
+	<Resource Name="Course.NextLesson" Area="Front">
+		<Value>Next lesson</Value>
+	</Resource>
+	<Resource Name="Course.NoLessons" Area="Front">
+		<Value>No lessons have been published in this course yet.</Value>
+	</Resource>
+	<Resource Name="Course.NotCompleted" Area="Front">
+		<Value>Not completed</Value>
+	</Resource>
+	<Resource Name="Course.OtherLessons" Area="Front">
+		<Value>Other lessons</Value>
+	</Resource>
+	<Resource Name="Course.PreviousLesson" Area="Front">
+		<Value>Previous lesson</Value>
+	</Resource>
+	<Resource Name="Course.Progress" Area="Front">
+		<Value>{0} of {1} lessons completed</Value>
+	</Resource>
+	<Resource Name="Course.Review" Area="Front">
+		<Value>Review the course</Value>
+	</Resource>
+	<Resource Name="Course.Start" Area="Front">
+		<Value>Start the course</Value>
+	</Resource>
 	<Resource Name="Admin.Courses.Course.Subject.HasLessons" Area="Admin">
 		<Value>This subject has lessons. Move them to another subject or delete them first.</Value>
 	</Resource>

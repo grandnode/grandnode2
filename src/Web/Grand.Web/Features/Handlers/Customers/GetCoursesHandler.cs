@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Core.Interfaces.Marketing.Courses;
-using Grand.Domain.Courses;
-using Grand.Domain.Customers;
+using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Media;
+using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Customers;
 using Grand.Web.Models.Customer;
 using Grand.Mediator;
@@ -13,16 +14,22 @@ public class GetCoursesHandler : IRequestHandler<GetCourses, CoursesModel>
     private readonly ICourseLessonService _courseLessonService;
     private readonly ICourseLevelService _courseLevelService;
     private readonly ICourseService _courseService;
+    private readonly MediaSettings _mediaSettings;
+    private readonly IPictureService _pictureService;
 
     public GetCoursesHandler(ICourseService courseService,
         ICourseLevelService courseLevelService,
         ICourseLessonService courseLessonService,
-        ICourseActionService courseActionService)
+        ICourseActionService courseActionService,
+        IPictureService pictureService,
+        MediaSettings mediaSettings)
     {
         _courseService = courseService;
         _courseLevelService = courseLevelService;
         _courseLessonService = courseLessonService;
         _courseActionService = courseActionService;
+        _pictureService = pictureService;
+        _mediaSettings = mediaSettings;
     }
 
     public async Task<CoursesModel> Handle(GetCourses request, CancellationToken cancellationToken)
@@ -33,26 +40,26 @@ public class GetCoursesHandler : IRequestHandler<GetCourses, CoursesModel>
         var courses = await _courseService.GetByCustomer(request.Customer, request.Store.Id);
         foreach (var item in courses)
         {
+            var course = item.ToModel(request.Language);
             var level = await _courseLevelService.GetById(item.LevelId);
+            var lessons = (await _courseLessonService.GetByCourseId(item.Id)).Where(x => x.Published).ToList();
+            var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, item.Id);
+            var completedCount = lessons.Count(x => completed.Contains(x.Id));
+
             model.CourseList.Add(new CoursesModel.Course {
                 Id = item.Id,
-                Name = item.Name,
-                SeName = item.SeName,
-                ShortDescription = item.ShortDescription,
+                Name = course.Name,
+                SeName = course.SeName,
+                ShortDescription = course.ShortDescription,
                 Level = level?.Name,
-                Approved = await IsApprovedCourse(item, request.Customer)
+                PictureUrl = await _pictureService.GetPictureUrl(item.PictureId,
+                    _mediaSettings.CourseThumbPictureSize, false),
+                TotalLessons = lessons.Count,
+                CompletedLessons = completedCount,
+                Approved = lessons.Count > 0 && completedCount == lessons.Count
             });
         }
 
         return model;
-    }
-
-    private async Task<bool> IsApprovedCourse(Course course, Customer customer)
-    {
-        var lessons = await _courseLessonService.GetByCourseId(course.Id);
-        foreach (var item in lessons.Where(x => x.Published))
-            if (!await _courseActionService.CustomerLessonCompleted(customer.Id, item.Id))
-                return false;
-        return true;
     }
 }

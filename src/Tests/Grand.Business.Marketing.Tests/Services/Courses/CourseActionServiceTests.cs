@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Marketing.Services.Courses;
 using Grand.Data;
+using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Courses;
 using Grand.Infrastructure.Events;
 using Grand.Mediator;
@@ -44,6 +45,25 @@ public class CourseActionServiceTests
             "courseAction");
     }
 
+
+    [TestMethod]
+    public async Task GetCompletedLessonIds_FinishedLessonsOfCustomerAndCourse()
+    {
+        var repository = new MongoDBRepositoryTest<CourseAction>();
+        await repository.InsertAsync(new CourseAction
+            { CustomerId = "c1", CourseId = "course1", LessonId = "l1", Finished = true });
+        await repository.InsertAsync(new CourseAction
+            { CustomerId = "c1", CourseId = "course1", LessonId = "l2", Finished = false });
+        await repository.InsertAsync(new CourseAction
+            { CustomerId = "c2", CourseId = "course1", LessonId = "l3", Finished = true });
+        await repository.InsertAsync(new CourseAction
+            { CustomerId = "c1", CourseId = "course2", LessonId = "l4", Finished = true });
+        var service = new CourseActionService(repository, _mediatorMock.Object);
+
+        var result = await service.GetCompletedLessonIds("c1", "course1");
+
+        CollectionAssert.AreEquivalent(new[] { "l1" }, result.ToList());
+    }
 
     [TestMethod]
     public async Task Update_ValidArgument_InvokeRepository()
