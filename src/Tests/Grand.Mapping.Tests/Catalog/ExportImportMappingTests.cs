@@ -151,6 +151,7 @@ public class ExportImportMappingTests : VerifyBase
             Name = "Test Product",
             ShortDescription = "Short",
             FullDescription = "Full description",
+            SafetyInformation = "Keep away from children.",
             Sku = "SKU001",
             Published = true,
             VisibleIndividually = true,

@@ -3123,6 +3123,48 @@
 	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
 		<Value>{0} (deleted)</Value>
 	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Manufacturer" Area="Admin">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.ResponsiblePerson" Area="Admin">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name" Area="Admin">
+		<Value>Name</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name.Hint" Area="Admin">
+		<Value>The name of the company. For the manufacturer, leave it empty to show the brand name. A manufacturer established outside the EU names its responsible person in the EU: the importer, authorised representative or fulfilment service provider responsible for its products there.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress" Area="Admin">
+		<Value>Postal address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress.Hint" Area="Admin">
+		<Value>Shown on the page of every product of this brand (EU General Product Safety Regulation). One line per address line.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress" Area="Admin">
+		<Value>Electronic address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress.Hint" Area="Admin">
+		<Value>An e-mail address or a contact page URL, shown on the page of every product of this brand.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation" Area="Admin">
+		<Value>Safety information</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation.Hint" Area="Admin">
+		<Value>Warnings and safety information shown on the product page, in the customer's language. Plain text: line breaks are kept, HTML is not allowed.</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety" Area="Front">
+		<Value>Product safety</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.Brand" Area="Front">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.ResponsiblePerson" Area="Front">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.SafetyInformation" Area="Front">
+		<Value>Warnings and safety information</Value>
+	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal" Area="Front">
 		<Value>Withdraw from contract</Value>
 	</Resource>

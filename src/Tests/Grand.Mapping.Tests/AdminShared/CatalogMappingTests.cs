@@ -116,6 +116,11 @@ public class CatalogMappingTests : VerifyBase
             Name = "Apple",
             Description = "Apple brand",
             BottomDescription = "Bottom",
+            Manufacturer = new SafetyContact { PostalAddress = "1 Infinite Loop, Cupertino", ElectronicAddress = "safety@apple.example" },
+            ResponsiblePerson = new SafetyContact {
+                Name = "Apple EU Rep", PostalAddress = "Hollyhill, Cork",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             BrandLayoutId = "layout-001",
             MetaKeywords = "apple",
             MetaDescription = "Apple products",
@@ -145,6 +150,11 @@ public class CatalogMappingTests : VerifyBase
             Name = "Apple",
             Description = "Apple brand",
             BottomDescription = "Bottom",
+            Manufacturer = new SafetyContactModel { PostalAddress = "1 Infinite Loop, Cupertino", ElectronicAddress = "safety@apple.example" },
+            ResponsiblePerson = new SafetyContactModel {
+                Name = "Apple EU Rep", PostalAddress = "Hollyhill, Cork",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             BrandLayoutId = "layout-001",
             MetaKeywords = "apple",
             MetaDescription = "Apple products",

@@ -62,6 +62,10 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.FullDescription")]
     public string? FullDescription { get; set; }
 
+    [NoHtml]
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.SafetyInformation")]
+    public string? SafetyInformation { get; set; }
+
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Flag")]
     public string? Flag { get; set; }
 
@@ -1147,6 +1151,10 @@ public class ProductLocalizedModel : ILocalizedModelLocal, ISlugModelLocal
     [SanitizeHtml]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.FullDescription")]
     public string? FullDescription { get; set; }
+
+    [NoHtml]
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.SafetyInformation")]
+    public string? SafetyInformation { get; set; }
 
     [NoHtml]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.MetaKeywords")]

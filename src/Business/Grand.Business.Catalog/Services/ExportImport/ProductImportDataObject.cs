@@ -164,7 +164,8 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
             (nameof(dto.FullDescription), dto.FullDescription)));
         errors.AddRange(_htmlGuard.PlainTextErrors((nameof(dto.Name), dto.Name), (nameof(dto.SeName), dto.SeName),
             (nameof(dto.MetaKeywords), dto.MetaKeywords), (nameof(dto.MetaDescription), dto.MetaDescription),
-            (nameof(dto.MetaTitle), dto.MetaTitle), (nameof(dto.Sku), dto.Sku)));
+            (nameof(dto.MetaTitle), dto.MetaTitle), (nameof(dto.Sku), dto.Sku),
+            (nameof(dto.SafetyInformation), dto.SafetyInformation)));
 
         //Sku is what a row without Id is matched on, so the row API keeps it unique
         if (mode == ImportMode.Row && existing != null && !string.IsNullOrEmpty(dto.Sku) &&
