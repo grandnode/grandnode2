@@ -44,7 +44,6 @@ public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
         //prepare picture
         model.PictureUrl = await _pictureService.GetPictureUrl(request.Lesson.PictureId, showDefaultPicture: false);
 
-        model.Approved = await _courseActionService.CustomerLessonCompleted(request.Customer.Id, request.Lesson.Id);
         if (!string.IsNullOrEmpty(request.Lesson.AttachmentId))
             model.DownloadFile = true;
 
@@ -55,7 +54,8 @@ public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
         var course = await _mediator.Send(new GetCourse {
             Course = request.Course,
             Customer = request.Customer,
-            Language = request.Language
+            Language = request.Language,
+            OutlineOnly = true
         }, cancellationToken);
         model.CourseLevel = course.Level;
         model.Subjects = course.Subjects;
@@ -69,9 +69,15 @@ public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
         var position = lessons.FindIndex(x => x.Id == request.Lesson.Id);
         if (position >= 0)
         {
+            model.Approved = lessons[position].Approved;
             model.LessonNumber = position + 1;
             model.PreviousLesson = position > 0 ? lessons[position - 1] : null;
             model.NextLesson = position < lessons.Count - 1 ? lessons[position + 1] : null;
+        }
+        else
+        {
+            model.Approved = await _courseActionService.CustomerLessonCompleted(request.Customer.Id,
+                request.Lesson.Id);
         }
 
         return model;

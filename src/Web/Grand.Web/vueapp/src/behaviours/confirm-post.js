@@ -24,7 +24,11 @@ registerView('confirmPost', ({ route, elements, res }) => {
                 const check = elements.checkId && document.getElementById(elements.checkId)
                 if (check) check.checked = true
                 const done = elements.doneId && document.getElementById(elements.doneId)
-                if (done) done.classList.remove('d-none')
+                if (done) {
+                    done.classList.remove('d-none')
+                    // the button that had the focus is gone; the note takes it, so a screen reader reads it
+                    done.focus()
+                }
             })
             .catch(error => {
                 button.disabled = false

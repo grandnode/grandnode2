@@ -39,9 +39,12 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
         var model = request.Course.ToModel(request.Language);
         model.Level = (await _courseLevelService.GetById(request.Course.LevelId))?.Name;
 
-        model.PictureUrl = await _pictureService.GetPictureUrl(request.Course.PictureId,
-            _mediaSettings.CourseThumbPictureSize, false);
-        var subjects = await _courseSubjectService.GetByCourseId(request.Course.Id);
+        if (!request.OutlineOnly)
+            model.PictureUrl = await _pictureService.GetPictureUrl(request.Course.PictureId,
+                _mediaSettings.CourseThumbPictureSize, false);
+        //the name and the id break ties, so lessons with the same display order keep one order everywhere
+        var subjects = (await _courseSubjectService.GetByCourseId(request.Course.Id))
+            .OrderBy(x => x.DisplayOrder).ThenBy(x => x.Name).ThenBy(x => x.Id).ToList();
         foreach (var item in subjects)
             model.Subjects.Add(new CourseModel.Subject {
                 Id = item.Id,
@@ -56,7 +59,9 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
         var lessons = (await _courseLessonService.GetByCourseId(request.Course.Id))
             .Where(x => x.Published)
             .OrderBy(x => subjectPosition.GetValueOrDefault(x.SubjectId, int.MaxValue))
-            .ThenBy(x => x.DisplayOrder);
+            .ThenBy(x => x.DisplayOrder)
+            .ThenBy(x => x.Name)
+            .ThenBy(x => x.Id);
         var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, request.Course.Id);
         foreach (var item in lessons)
             model.Lessons.Add(new CourseModel.Lesson {
@@ -65,8 +70,9 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
                 Name = item.Name,
                 ShortDescription = item.ShortDescription,
                 DisplayOrder = item.DisplayOrder,
-                PictureUrl = await _pictureService.GetPictureUrl(item.PictureId, _mediaSettings.LessonThumbPictureSize,
-                    false),
+                PictureUrl = request.OutlineOnly
+                    ? null
+                    : await _pictureService.GetPictureUrl(item.PictureId, _mediaSettings.LessonThumbPictureSize, false),
                 Approved = completed.Contains(item.Id)
             });
 

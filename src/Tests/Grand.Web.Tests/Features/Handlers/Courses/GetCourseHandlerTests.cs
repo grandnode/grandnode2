@@ -20,6 +20,7 @@ public class GetCourseHandlerTests
     private readonly Course _course = new() { Id = "course1", Name = "course" };
     private readonly List<string> _completed = [];
     private readonly List<CourseLesson> _lessons = [];
+    private readonly Mock<IPictureService> _pictureService = new();
     private readonly GetCourseHandler _handler;
 
     public GetCourseHandlerTests()
@@ -35,7 +36,7 @@ public class GetCourseHandlerTests
         actions.Setup(x => x.GetCompletedLessonIds("c1", "course1")).ReturnsAsync(_completed);
 
         _handler = new GetCourseHandler(new Mock<ICourseLevelService>().Object, subjects.Object, lessons.Object,
-            actions.Object, new Mock<IPictureService>().Object, new MediaSettings());
+            actions.Object, _pictureService.Object, new MediaSettings());
     }
 
     private void AddLesson(string id, string subjectId, int displayOrder, bool published = true)
@@ -46,10 +47,11 @@ public class GetCourseHandlerTests
         });
     }
 
-    private Task<Web.Models.Course.CourseModel> Handle()
+    private Task<Web.Models.Course.CourseModel> Handle(bool outlineOnly = false)
     {
         return _handler.Handle(new GetCourse {
-            Course = _course, Customer = new Customer { Id = "c1" }, Language = new Language { Id = "en" }
+            Course = _course, Customer = new Customer { Id = "c1" }, Language = new Language { Id = "en" },
+            OutlineOnly = outlineOnly
         }, CancellationToken.None);
     }
 
@@ -66,6 +68,30 @@ public class GetCourseHandlerTests
 
         CollectionAssert.AreEqual(new[] { "first-1", "first-2", "second-1", "orphan" },
             model.Lessons.Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
+    public async Task Lessons_SameDisplayOrder_ByName()
+    {
+        AddLesson("b", "first", 0);
+        AddLesson("c", "first", 0);
+        AddLesson("a", "first", 0);
+
+        var model = await Handle();
+
+        CollectionAssert.AreEqual(new[] { "a", "b", "c" }, model.Lessons.Select(x => x.Id).ToList());
+    }
+
+    [TestMethod]
+    public async Task OutlineOnly_NoPictures()
+    {
+        _course.PictureId = "p1";
+        AddLesson("l1", "first", 1);
+
+        await Handle(true);
+
+        _pictureService.Verify(x => x.GetPictureUrl(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<bool>(),
+            It.IsAny<string?>()), Times.Never);
     }
 
     [TestMethod]

@@ -76,7 +76,7 @@
                     }
                 </div>
                 <div class="card-footer d-flex flex-wrap align-items-center gap-2 py-3">
-                    <span id="lessonCompleted" class="text-success fw-semibold @(Model.Approved ? "" : "d-none")">
+                    <span id="lessonCompleted" class="text-success fw-semibold @(Model.Approved ? "" : "d-none")" role="status" tabindex="-1">
                         <i class="b-icon bi bi-check-circle-fill me-1" aria-hidden="true"></i>@Loc["Course.LessonCompleted"]
                     </span>
                     @if (!Model.Approved)
