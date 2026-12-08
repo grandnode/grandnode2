@@ -9,14 +9,11 @@ namespace Grand.Business.Marketing.Services.Courses;
 public class CourseLessonService : ICourseLessonService
 {
     private readonly IRepository<CourseLesson> _courseLessonRepository;
-    private readonly ICourseSubjectService _courseSubjectService;
     private readonly IMediator _mediator;
 
-    public CourseLessonService(IRepository<CourseLesson> courseLessonRepository,
-        ICourseSubjectService courseSubjectService, IMediator mediator)
+    public CourseLessonService(IRepository<CourseLesson> courseLessonRepository, IMediator mediator)
     {
         _courseLessonRepository = courseLessonRepository;
-        _courseSubjectService = courseSubjectService;
         _mediator = mediator;
     }
 
@@ -39,24 +36,6 @@ public class CourseLessonService : ICourseLessonService
             select c;
 
         return await _courseLessonRepository.ToListAsync(query);
-    }
-
-    public virtual async Task<IList<CourseLesson>> GetPublishedInReadingOrder(string courseId)
-    {
-        ArgumentNullException.ThrowIfNullOrEmpty(courseId);
-
-        var subjectPosition = (await _courseSubjectService.GetByCourseId(courseId))
-            .Select((subject, index) => (subject.Id, index))
-            .ToDictionary(x => x.Id, x => x.index);
-
-        var query = from c in _courseLessonRepository.Table
-            where c.CourseId == courseId && c.Published
-            select c;
-        var lessons = await _courseLessonRepository.ToListAsync(query);
-
-        return lessons.OrderBy(x => subjectPosition.GetValueOrDefault(x.SubjectId, int.MaxValue))
-            .ThenBy(x => x.DisplayOrder)
-            .ToList();
     }
 
     public virtual Task<CourseLesson?> GetById(string? id)

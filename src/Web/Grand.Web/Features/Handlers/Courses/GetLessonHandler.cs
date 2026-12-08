@@ -66,7 +66,7 @@ public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
                 DisplayOrder = item.DisplayOrder
             });
         var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, request.Course.Id);
-        foreach (var item in await _courseLessonService.GetPublishedInReadingOrder(request.Course.Id))
+        foreach (var item in (await _courseLessonService.GetByCourseId(request.Course.Id)).PublishedInReadingOrder(subjects))
             model.Lessons.Add(new CourseModel.Lesson {
                 Id = item.Id,
                 SubjectId = item.SubjectId,

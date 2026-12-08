@@ -27,7 +27,7 @@ public class GetLessonHandlerTests
             new() { Id = "s1", Name = "Basics", CourseId = "course1" }
         });
         var lessons = new Mock<ICourseLessonService>();
-        lessons.Setup(x => x.GetPublishedInReadingOrder("course1"))
+        lessons.Setup(x => x.GetByCourseId("course1"))
             .ReturnsAsync(new List<CourseLesson> { Lesson("l1"), Lesson("l2"), Lesson("l3") });
         var actions = new Mock<ICourseActionService>();
         actions.Setup(x => x.GetCompletedLessonIds("c1", "course1")).ReturnsAsync(["l1"]);

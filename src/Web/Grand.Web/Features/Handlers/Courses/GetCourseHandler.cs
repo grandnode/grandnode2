@@ -49,7 +49,7 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
                 DisplayOrder = item.DisplayOrder
             });
 
-        var lessons = await _courseLessonService.GetPublishedInReadingOrder(request.Course.Id);
+        var lessons = (await _courseLessonService.GetByCourseId(request.Course.Id)).PublishedInReadingOrder(subjects);
         var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, request.Course.Id);
         foreach (var item in lessons)
             model.Lessons.Add(new CourseModel.Lesson {

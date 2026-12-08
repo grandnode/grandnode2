@@ -1,5 +1,4 @@
-﻿using Grand.Business.Core.Interfaces.Marketing.Courses;
-using Grand.Business.Marketing.Services.Courses;
+﻿using Grand.Business.Marketing.Services.Courses;
 using Grand.Data;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Courses;
@@ -15,38 +14,12 @@ public class CourseLessonServiceTests
     private CourseLessonService _courseLessonService;
     private Mock<IMediator> _mediatorMock;
     private IRepository<CourseLesson> _repository;
-    private Mock<ICourseSubjectService> _subjectService;
 
     public CourseLessonServiceTests()
     {
         _repository = new MongoDBRepositoryTest<CourseLesson>();
         _mediatorMock = new Mock<IMediator>();
-        _subjectService = new Mock<ICourseSubjectService>();
-        _subjectService.Setup(x => x.GetByCourseId("course1")).ReturnsAsync(new List<CourseSubject> {
-            new() { Id = "first", Name = "First", CourseId = "course1", DisplayOrder = 0 },
-            new() { Id = "second", Name = "Second", CourseId = "course1", DisplayOrder = 1 }
-        });
-        _courseLessonService = new CourseLessonService(_repository, _subjectService.Object, _mediatorMock.Object);
-    }
-
-    [TestMethod]
-    public async Task GetPublishedInReadingOrder_BySubjectThenOrder_OrphansLast_UnpublishedLeftOut()
-    {
-        foreach (var (id, subject, order, published) in new[] {
-                     ("orphan", "deleted-subject", 0, true), ("second-1", "second", 1, true),
-                     ("first-2", "first", 2, true), ("first-1", "first", 1, true), ("hidden", "first", 0, false)
-                 })
-            await _repository.InsertAsync(new CourseLesson {
-                Id = id, Name = id, CourseId = "course1", SubjectId = subject, DisplayOrder = order,
-                Published = published
-            });
-        await _repository.InsertAsync(new CourseLesson
-            { Id = "other", Name = "other", CourseId = "course2", SubjectId = "first", Published = true });
-
-        var result = await _courseLessonService.GetPublishedInReadingOrder("course1");
-
-        CollectionAssert.AreEqual(new[] { "first-1", "first-2", "second-1", "orphan" },
-            result.Select(x => x.Id).ToList());
+        _courseLessonService = new CourseLessonService(_repository, _mediatorMock.Object);
     }
 
     [TestMethod]

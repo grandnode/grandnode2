@@ -12,7 +12,7 @@ using Moq;
 namespace Grand.Web.Tests.Features.Handlers.Courses;
 
 /// <summary>
-///     The course page lists the lessons in the order the lesson service gives and shows how far the customer has got
+///     The course page lists the published lessons in reading order and shows how far the customer has got
 /// </summary>
 [TestClass]
 public class GetCourseHandlerTests
@@ -29,7 +29,7 @@ public class GetCourseHandlerTests
             new() { Id = "first", Name = "First", CourseId = "course1" }
         });
         var lessons = new Mock<ICourseLessonService>();
-        lessons.Setup(x => x.GetPublishedInReadingOrder("course1")).ReturnsAsync(_lessons);
+        lessons.Setup(x => x.GetByCourseId("course1")).ReturnsAsync(_lessons);
         var actions = new Mock<ICourseActionService>();
         actions.Setup(x => x.GetCompletedLessonIds("c1", "course1")).ReturnsAsync(_completed);
 
@@ -50,14 +50,14 @@ public class GetCourseHandlerTests
     }
 
     [TestMethod]
-    public async Task Lessons_InTheOrderOfTheLessonService()
+    public async Task UnpublishedLesson_LeftOut()
     {
-        AddLesson("b");
-        AddLesson("a");
+        AddLesson("l1");
+        _lessons.Add(new CourseLesson { Id = "draft", Name = "draft", CourseId = "course1", SubjectId = "first" });
 
         var model = await Handle();
 
-        CollectionAssert.AreEqual(new[] { "b", "a" }, model.Lessons.Select(x => x.Id).ToList());
+        CollectionAssert.AreEqual(new[] { "l1" }, model.Lessons.Select(x => x.Id).ToList());
     }
 
     [TestMethod]

@@ -42,7 +42,7 @@ public class GetCoursesHandler : IRequestHandler<GetCourses, CoursesModel>
         {
             var course = item.ToModel(request.Language);
             var level = await _courseLevelService.GetById(item.LevelId);
-            var lessons = await _courseLessonService.GetPublishedInReadingOrder(item.Id);
+            var lessons = (await _courseLessonService.GetByCourseId(item.Id)).Where(x => x.Published).ToList();
             var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, item.Id);
             var completedCount = lessons.Count(x => completed.Contains(x.Id));
 

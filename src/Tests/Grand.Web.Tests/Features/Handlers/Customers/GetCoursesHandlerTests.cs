@@ -30,7 +30,7 @@ public class GetCoursesHandlerTests
             new() { Id = "done", Name = "Done", SeName = "done" },
             new() { Id = "empty", Name = "Empty", SeName = "empty" }
         });
-        Course("started", ["l1", "l2"], ["l1"]);
+        Course("started", ["l1", "l2"], ["l1"], "draft");
         Course("done", ["l3"], ["l3"]);
         Course("empty", [], []);
 
@@ -38,10 +38,13 @@ public class GetCoursesHandlerTests
             _lessons.Object, _actions.Object, new Mock<IPictureService>().Object, new MediaSettings());
     }
 
-    private void Course(string courseId, string[] lessons, string[] completed)
+    private void Course(string courseId, string[] lessons, string[] completed, string? unpublished = null)
     {
-        _lessons.Setup(x => x.GetPublishedInReadingOrder(courseId)).ReturnsAsync(lessons
-            .Select(id => new CourseLesson { Id = id, Name = id, CourseId = courseId }).ToList());
+        var all = lessons.Select(id => new CourseLesson { Id = id, Name = id, CourseId = courseId, Published = true })
+            .ToList();
+        if (unpublished != null)
+            all.Add(new CourseLesson { Id = unpublished, Name = unpublished, CourseId = courseId });
+        _lessons.Setup(x => x.GetByCourseId(courseId)).ReturnsAsync(all);
         _actions.Setup(x => x.GetCompletedLessonIds("c1", courseId)).ReturnsAsync(completed.ToList());
     }
 
