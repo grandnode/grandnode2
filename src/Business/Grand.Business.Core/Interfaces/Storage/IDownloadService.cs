@@ -26,7 +26,7 @@ public interface IDownloadService
     ///     Opens the stored file of a download for reading, without loading it into memory
     /// </summary>
     /// <param name="download">Download</param>
-    /// <returns>The file, or null for a download kept as a URL or in the download record itself</returns>
+    /// <returns>The file, or null for a download kept as a URL or in the download record itself, or whose file is gone</returns>
     Task<Stream?> OpenDownloadStream(Download download);
 
     /// <summary>

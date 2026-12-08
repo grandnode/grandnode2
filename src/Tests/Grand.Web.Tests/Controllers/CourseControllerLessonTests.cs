@@ -133,6 +133,16 @@ public class CourseControllerLessonTests
     }
 
     [TestMethod]
+    public async Task VideoFile_StoredFileGone_NotFound()
+    {
+        _videoStream = null;
+
+        var result = await _controller.VideoFile("lesson1");
+
+        Assert.IsInstanceOfType<NotFoundResult>(result);
+    }
+
+    [TestMethod]
     public async Task VideoFile_KeptInTheDownloadRecord_ServedWithRanges()
     {
         _videoStream = null;
