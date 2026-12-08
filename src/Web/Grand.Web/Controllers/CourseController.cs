@@ -76,6 +76,15 @@ public class CourseController : BasePublicController
                _aclService.Authorize(course, _contextAccessor.StoreContext.CurrentStore.Id);
     }
 
+    protected async Task<bool> CheckPermission(CourseLesson lesson, Course course, Customer customer)
+    {
+        //An unpublished lesson is hidden like an unpublished course, except from a course manager previewing it
+        if (!lesson.Published && !await _permissionService.Authorize(StandardPermission.ManageCourses, customer))
+            return false;
+
+        return await CheckPermission(course, customer);
+    }
+
     [HttpGet]
     public virtual async Task<IActionResult> Details(string courseId)
     {
@@ -116,7 +125,7 @@ public class CourseController : BasePublicController
         if (course == null)
             return NotFound();
 
-        if (!await CheckPermission(course, customer))
+        if (!await CheckPermission(lesson, course, customer))
             return NotFound();
 
         //display "edit" (manage) link
@@ -148,19 +157,19 @@ public class CourseController : BasePublicController
         if (course == null)
             return NotFound();
 
-        if (!await CheckPermission(course, customer))
+        if (!await CheckPermission(lesson, course, customer))
             return NotFound();
 
         var download = await _downloadService.GetDownloadById(lesson.AttachmentId);
         if (download == null)
-            return Content("No download record found with the specified id");
+            return NotFound();
 
         if (download.UseDownloadUrl)
             return RedirectToDownloadUrl(download);
 
         //use stored data
         if (download.DownloadBinary == null)
-            return Content($"Download data is not available any more. Download GD={download.Id}");
+            return NotFound();
 
         var fileName = !string.IsNullOrWhiteSpace(download.Filename) ? download.Filename : download.Id;
         var contentType = !string.IsNullOrWhiteSpace(download.ContentType)
@@ -184,30 +193,30 @@ public class CourseController : BasePublicController
         if (course == null)
             return NotFound();
 
-        if (!await CheckPermission(course, customer))
+        if (!await CheckPermission(lesson, course, customer))
             return NotFound();
 
         var download = await _downloadService.GetDownloadById(lesson.VideoFile);
         if (download == null)
-            return Content("No download record found with the specified id");
+            return NotFound();
 
         if (download.UseDownloadUrl)
             return RedirectToDownloadUrl(download);
 
         //use stored data
         if (download.DownloadBinary == null)
-            return Content($"Download data is not available any more. Download GD={download.Id}");
+            return NotFound();
 
-        var fileName = !string.IsNullOrWhiteSpace(download.Filename) ? download.Filename : download.Id;
         var contentType = !string.IsNullOrWhiteSpace(download.ContentType)
             ? download.ContentType
             : "video/mp4";
+        //Served inline with range requests: the player seeks by asking for byte ranges
         return new FileContentResult(download.DownloadBinary, contentType) {
-            FileDownloadName = fileName + download.Extension
+            EnableRangeProcessing = true
         };
     }
 
-    [HttpGet]
+    [HttpPost]
     public virtual async Task<IActionResult> Approved(string id)
     {
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
@@ -220,7 +229,7 @@ public class CourseController : BasePublicController
         if (course == null)
             return Json(new { result = false });
 
-        if (!await CheckPermission(course, customer))
+        if (!await CheckPermission(lesson, course, customer))
             return Json(new { result = false });
 
         await _mediator.Send(new CourseLessonApprovedCommand
@@ -232,7 +241,7 @@ public class CourseController : BasePublicController
     private IActionResult RedirectToDownloadUrl(Download download)
     {
         return string.IsNullOrEmpty(download.DownloadUrl)
-            ? Content("Download data is not available any more.")
+            ? NotFound()
             : new RedirectResult(download.DownloadUrl);
     }
 }
