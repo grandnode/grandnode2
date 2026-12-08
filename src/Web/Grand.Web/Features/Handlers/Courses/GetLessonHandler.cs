@@ -10,17 +10,17 @@ namespace Grand.Web.Features.Handlers.Courses;
 public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
 {
     private readonly ICourseActionService _courseActionService;
-    private readonly ICourseLevelService _courseLevelService;
+    private readonly IMediator _mediator;
     private readonly IPictureService _pictureService;
 
     public GetLessonHandler(
-        ICourseLevelService courseLevelService,
         ICourseActionService courseActionService,
-        IPictureService pictureService)
+        IPictureService pictureService,
+        IMediator mediator)
     {
-        _courseLevelService = courseLevelService;
         _courseActionService = courseActionService;
         _pictureService = pictureService;
+        _mediator = mediator;
     }
 
     public async Task<LessonModel> Handle(GetLesson request, CancellationToken cancellationToken)
@@ -40,10 +40,9 @@ public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
         model.ShortDescription = request.Lesson.ShortDescription;
         model.Description = request.Lesson.Description;
         model.UserFields = request.Lesson.UserFields;
-        model.CourseLevel = (await _courseLevelService.GetById(request.Course.LevelId))?.Name;
 
         //prepare picture
-        model.PictureUrl = await _pictureService.GetPictureUrl(request.Lesson.PictureId);
+        model.PictureUrl = await _pictureService.GetPictureUrl(request.Lesson.PictureId, showDefaultPicture: false);
 
         model.Approved = await _courseActionService.CustomerLessonCompleted(request.Customer.Id, request.Lesson.Id);
         if (!string.IsNullOrEmpty(request.Lesson.AttachmentId))
@@ -51,6 +50,29 @@ public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
 
         if (!string.IsNullOrEmpty(request.Lesson.VideoFile))
             model.VideoFile = true;
+
+        //the course outline, and where this lesson sits in it
+        var course = await _mediator.Send(new GetCourse {
+            Course = request.Course,
+            Customer = request.Customer,
+            Language = request.Language
+        }, cancellationToken);
+        model.CourseLevel = course.Level;
+        model.Subjects = course.Subjects;
+        model.Lessons = course.Lessons;
+        model.LessonCount = course.TotalLessons;
+        model.CompletedLessons = course.CompletedLessons;
+        model.SubjectName = course.Subjects.FirstOrDefault(x => x.Id == request.Lesson.SubjectId)?.Name;
+
+        //an unpublished lesson, seen by a course manager, is not in the outline
+        var lessons = course.Lessons.ToList();
+        var position = lessons.FindIndex(x => x.Id == request.Lesson.Id);
+        if (position >= 0)
+        {
+            model.LessonNumber = position + 1;
+            model.PreviousLesson = position > 0 ? lessons[position - 1] : null;
+            model.NextLesson = position < lessons.Count - 1 ? lessons[position + 1] : null;
+        }
 
         return model;
     }

@@ -10,15 +10,25 @@ registerView('confirmPost', ({ route, elements, res }) => {
     delegate('click', '#' + elements.buttonId, button => {
         if (!window.confirm(res.areYouSure)) return
 
+        // no second request while the first one is on its way
+        button.disabled = true
         // the controller validates the antiforgery token on every POST
         axios.post(route, formData())
             .then(response => {
                 // result is false when the lesson is not open to this customer any more
-                if (!response.data?.result) return
+                if (!response.data?.result) {
+                    button.disabled = false
+                    return
+                }
                 button.style.display = 'none'
-                const check = document.getElementById(elements.checkId)
+                const check = elements.checkId && document.getElementById(elements.checkId)
                 if (check) check.checked = true
+                const done = elements.doneId && document.getElementById(elements.doneId)
+                if (done) done.classList.remove('d-none')
             })
-            .catch(error => notifyRequestError(error, res.warning))
+            .catch(error => {
+                button.disabled = false
+                notifyRequestError(error, res.warning)
+            })
     })
 })

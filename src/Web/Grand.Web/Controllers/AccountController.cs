@@ -153,8 +153,11 @@ public class AccountController : BasePublicController
         if (_customerSettings.HideCoursesTab)
             return RedirectToRoute("CustomerInfo");
 
-        var model = await _mediator.Send(new GetCourses
-            { Customer = _contextAccessor.WorkContext.CurrentCustomer, Store = _contextAccessor.StoreContext.CurrentStore });
+        var model = await _mediator.Send(new GetCourses {
+            Customer = _contextAccessor.WorkContext.CurrentCustomer,
+            Store = _contextAccessor.StoreContext.CurrentStore,
+            Language = _contextAccessor.WorkContext.WorkingLanguage
+        });
 
         return View(model);
     }

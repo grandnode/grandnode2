@@ -39,8 +39,8 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
         var model = request.Course.ToModel(request.Language);
         model.Level = (await _courseLevelService.GetById(request.Course.LevelId))?.Name;
 
-        model.PictureUrl =
-            await _pictureService.GetPictureUrl(request.Course.PictureId, _mediaSettings.CourseThumbPictureSize);
+        model.PictureUrl = await _pictureService.GetPictureUrl(request.Course.PictureId,
+            _mediaSettings.CourseThumbPictureSize, false);
         var subjects = await _courseSubjectService.GetByCourseId(request.Course.Id);
         foreach (var item in subjects)
             model.Subjects.Add(new CourseModel.Subject {
@@ -48,24 +48,32 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
                 Name = item.Name,
                 DisplayOrder = item.DisplayOrder
             });
-        var lessons = await _courseLessonService.GetByCourseId(request.Course.Id);
-        foreach (var item in lessons.Where(x => x.Published))
-        {
-            var pictureUrl = await _pictureService.GetPictureUrl(item.PictureId, _mediaSettings.LessonThumbPictureSize);
-            var approved = await _courseActionService.CustomerLessonCompleted(request.Customer.Id, item.Id);
 
+        //Lessons in reading order: by subject, then by their own order. A lesson whose subject was deleted comes last,
+        //so it can still be opened and completed
+        var subjectPosition = subjects.Select((subject, index) => (subject.Id, index))
+            .ToDictionary(x => x.Id, x => x.index);
+        var lessons = (await _courseLessonService.GetByCourseId(request.Course.Id))
+            .Where(x => x.Published)
+            .OrderBy(x => subjectPosition.GetValueOrDefault(x.SubjectId, int.MaxValue))
+            .ThenBy(x => x.DisplayOrder);
+        var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, request.Course.Id);
+        foreach (var item in lessons)
             model.Lessons.Add(new CourseModel.Lesson {
                 Id = item.Id,
                 SubjectId = item.SubjectId,
                 Name = item.Name,
                 ShortDescription = item.ShortDescription,
                 DisplayOrder = item.DisplayOrder,
-                PictureUrl = pictureUrl,
-                Approved = approved
+                PictureUrl = await _pictureService.GetPictureUrl(item.PictureId, _mediaSettings.LessonThumbPictureSize,
+                    false),
+                Approved = completed.Contains(item.Id)
             });
-        }
 
-        model.Approved = model.Lessons.All(x => x.Approved);
+        model.TotalLessons = model.Lessons.Count;
+        model.CompletedLessons = model.Lessons.Count(x => x.Approved);
+        model.Approved = model.TotalLessons > 0 && model.CompletedLessons == model.TotalLessons;
+        model.ContinueLessonId = (model.Lessons.FirstOrDefault(x => !x.Approved) ?? model.Lessons.FirstOrDefault())?.Id;
         return model;
     }
 }
