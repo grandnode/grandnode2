@@ -12,4 +12,9 @@ public class GetOrderDetails : IRequest<OrderDetailsModel>
     public required Customer Customer { get; set; }
     public Domain.Stores.Store? Store { get; set; }
     public required Language Language { get; set; }
+
+    /// <summary>
+    ///     The order is shown through a guest link: the visitor is not the order's customer
+    /// </summary>
+    public bool GuestLink { get; set; }
 }

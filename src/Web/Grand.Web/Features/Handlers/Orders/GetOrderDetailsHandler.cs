@@ -7,6 +7,7 @@ using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Storage;
@@ -34,6 +35,7 @@ namespace Grand.Web.Features.Handlers.Orders;
 public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDetailsModel>
 {
     private readonly CatalogSettings _catalogSettings;
+    private readonly IAclService _aclService;
     private readonly CourseSettings _courseSettings;
     private readonly ICourseService _courseService;
     private readonly CustomerSettings _customerSettings;
@@ -84,8 +86,10 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
         IHtmlSanitizationService htmlSanitizationService,
         ICourseService courseService,
         IGroupService groupService,
-        CourseSettings courseSettings)
+        CourseSettings courseSettings,
+        IAclService aclService)
     {
+        _aclService = aclService;
         _courseService = courseService;
         _groupService = groupService;
         _courseSettings = courseSettings;
@@ -438,9 +442,11 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
             ? (await _shipmentService.GetShipmentsByOrder(request.Order.Id)).Where(x => x.ShippedDateUtc.HasValue)
             .ToList()
             : [];
-        //a course opens to the customer who paid for it; a guest is let in only when the settings say so
-        var coursesOpen = request.Order.PaymentStatusId == PaymentStatus.Paid &&
+        //a course opens to the customer who paid for it; a guest is let in only when the settings say so. Through a
+        //guest link the visitor is someone else, whose own orders the course page checks, so no link there
+        var coursesOpen = request.Order.PaymentStatusId == PaymentStatus.Paid && !request.GuestLink &&
                           (_courseSettings.AllowGuestsToAccessCourse || !await _groupService.IsGuest(request.Customer));
+        var storeId = request.Store?.Id ?? request.Order.StoreId;
         foreach (var orderItem in request.Order.OrderItems)
         {
             //archived products are kept, so a missing one is a broken record
@@ -507,7 +513,9 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
             if (coursesOpen && !string.IsNullOrEmpty(product.CourseId))
             {
                 var course = await _courseService.GetById(product.CourseId);
-                if (course is { Published: true } && course.ProductId == product.Id)
+                //the course page lets in the customer groups and the stores the course is limited to only
+                if (course is { Published: true } && course.ProductId == product.Id &&
+                    _aclService.Authorize(course, request.Customer) && _aclService.Authorize(course, storeId))
                     orderItemModel.CourseSeName = course.GetSeName(request.Language.Id);
             }
 

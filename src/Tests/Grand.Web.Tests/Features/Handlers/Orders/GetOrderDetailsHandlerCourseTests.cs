@@ -1,3 +1,4 @@
+using Grand.Business.Common.Services.Security;
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
@@ -16,6 +17,7 @@ using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Domain.Tax;
+using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Security;
 using Grand.Mediator;
 using Grand.Web.Common.Localization;
@@ -66,7 +68,8 @@ public class GetOrderDetailsHandlerCourseTests
             new Mock<IMediator>().Object, new CatalogSettings(), new OrderSettings(), new PdfSettings(),
             new TaxSettings(), new Mock<IEnumTranslationService>().Object, new Mock<IOrderApprovalService>().Object,
             new CustomerSettings(), new Mock<IHtmlSanitizationService>().Object,
-            courseService.Object, _groupService.Object, _courseSettings);
+            courseService.Object, _groupService.Object, _courseSettings,
+            new AclService(new AccessControlConfig()));
     }
 
     private async Task<OrderDetailsModel.OrderItemModel> Item() =>
@@ -100,6 +103,37 @@ public class GetOrderDetailsHandlerCourseTests
     public async Task CourseNoLongerSoldByTheProduct_NoLink()
     {
         _course.ProductId = "other";
+
+        Assert.IsNull((await Item()).CourseSeName);
+    }
+
+    [TestMethod]
+    public async Task GuestLink_NoLink()
+    {
+        var model = await _handler.Handle(new GetOrderDetails {
+            Order = _order, Customer = _customer, Language = new Language { Id = "en" }, GuestLink = true
+        }, CancellationToken.None);
+
+        Assert.IsNull(model.Items.Single().CourseSeName);
+    }
+
+    [TestMethod]
+    public async Task CourseLimitedToAnotherCustomerGroup_NoLink()
+    {
+        _course.LimitedToGroups = true;
+        _course.CustomerGroups.Add("vip");
+        Assert.IsNull((await Item()).CourseSeName);
+
+        _customer.Groups.Add("vip");
+        Assert.AreEqual("the-course", (await Item()).CourseSeName);
+    }
+
+    [TestMethod]
+    public async Task CourseLimitedToAnotherStore_NoLink()
+    {
+        _order.StoreId = "s1";
+        _course.LimitedToStores = true;
+        _course.Stores.Add("s2");
 
         Assert.IsNull((await Item()).CourseSeName);
     }

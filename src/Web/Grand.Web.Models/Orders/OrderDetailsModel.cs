@@ -152,7 +152,7 @@ public class OrderDetailsModel : BaseEntityModel
         public string? LicenseId { get; set; }
 
         /// <summary>
-        ///     The online course the product sells, open to the customer once the order is paid
+        ///     The online course the product sells, once the order is paid and the course is open to the customer
         /// </summary>
         public string? CourseSeName { get; set; }
     }

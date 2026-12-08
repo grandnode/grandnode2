@@ -1,3 +1,4 @@
+using Grand.Business.Common.Services.Security;
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
@@ -16,6 +17,7 @@ using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Domain.Tax;
+using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Security;
 using Grand.Mediator;
 using Grand.Web.Common.Localization;
@@ -60,7 +62,8 @@ public class GetOrderDetailsHandlerUnitsTests
             new Mock<IMediator>().Object, new CatalogSettings(), new OrderSettings(), new PdfSettings(),
             new TaxSettings(), new Mock<IEnumTranslationService>().Object, new Mock<IOrderApprovalService>().Object,
             new CustomerSettings(), new Mock<IHtmlSanitizationService>().Object,
-            new Mock<ICourseService>().Object, new Mock<IGroupService>().Object, new CourseSettings());
+            new Mock<ICourseService>().Object, new Mock<IGroupService>().Object, new CourseSettings(),
+            new AclService(new AccessControlConfig()));
     }
 
     private void Shipped(DateTime? shippedDateUtc, ShipmentItem item)
