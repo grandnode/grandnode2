@@ -13,84 +13,121 @@
         var courseUrl = Url.RouteUrl("Course", new { Model.SeName }, Url.ActionContext.HttpContext.Request.Scheme);
         pagebuilder.AddCanonicalUrlParts(courseUrl);
     }
+
+    var percent = Model.TotalLessons > 0 ? Model.CompletedLessons * 100 / Model.TotalLessons : 0;
+
+    //lessons grouped by subject; lessons whose subject no longer exists close the list
+    var groups = Model.Subjects
+        .Select(s => (Name: s.Name, Lessons: Model.Lessons.Where(l => l.SubjectId == s.Id).ToList()))
+        .Where(g => g.Lessons.Any())
+        .ToList();
+    var otherLessons = Model.Lessons.Where(l => Model.Subjects.All(s => s.Id != l.SubjectId)).ToList();
+    if (otherLessons.Any())
+        groups.Add((Name: Loc["Course.OtherLessons"].Value, Lessons: otherLessons));
 }
 
-<div class="page category-page">
+<div class="page course-page">
     @await Component.InvokeAsync("Widget", new { widgetZone = "coursedetails_top", additionalData = Model.Id })
-    <div class="jumbotron p-4 mt-3">
-        <div class="container d-inline-flex px-0">
-            <div class="d-inline-flex flex-sm-row flex-column align-items-sm-start w-100">
-                <img src="@Model.PictureUrl" class="me-3"/>
-                <div class="media-body">
-                    <h2 class="d-flex flex-column">
-                        @Model.Name<span class="h6">(@Model.Level)</span>
-                    </h2>
+    <section class="card course-overview overflow-hidden my-3">
+        <div class="row g-0">
+            @if (!string.IsNullOrEmpty(Model.PictureUrl))
+            {
+                <div class="col-md-4 col-lg-3">
+                    <img src="@Model.PictureUrl" alt="@Model.Name" class="w-100 h-100 object-fit-cover" style="aspect-ratio: 16 / 9"/>
+                </div>
+            }
+            <div class="col">
+                <div class="card-body p-4 d-flex flex-column h-100">
+                    <h1 class="h2 mb-2">@Model.Name</h1>
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        @if (!string.IsNullOrEmpty(Model.Level))
+                        {
+                            <span class="badge rounded-pill bg-body-secondary text-body-emphasis border">
+                                <i class="b-icon bi bi-bar-chart me-1" aria-hidden="true"></i>@Loc["Course.Level"]: @Model.Level
+                            </span>
+                        }
+                        <span class="badge rounded-pill bg-body-secondary text-body-emphasis border">
+                            <i class="b-icon bi bi-collection-play me-1" aria-hidden="true"></i>@Loc["Course.LessonCount", Model.TotalLessons]
+                        </span>
+                        @if (Model.Approved)
+                        {
+                            <span class="badge rounded-pill text-bg-success">
+                                <i class="b-icon bi bi-patch-check-fill me-1" aria-hidden="true"></i>@Loc["Course.Completed"]
+                            </span>
+                        }
+                    </div>
                     @if (!string.IsNullOrWhiteSpace(Model.Description))
                     {
-                        <p v-pre>
+                        <div class="course-description mb-3" v-pre>
                             @Html.Raw(Model.Description)
-                        </p>
+                        </div>
+                    }
+                    @if (Model.TotalLessons > 0)
+                    {
+                        <div class="mt-auto">
+                            <div class="d-flex justify-content-between small text-body-secondary mb-1">
+                                <span>@Loc["Course.Progress", Model.CompletedLessons, Model.TotalLessons]</span>
+                                <span>@percent%</span>
+                            </div>
+                            <div class="progress mb-3" role="progressbar" aria-label="@Loc["Course.Progress", Model.CompletedLessons, Model.TotalLessons]"
+                                 aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100" style="height: .5rem">
+                                <div class="progress-bar bg-success" style="width: @percent%"></div>
+                            </div>
+                            @if (!string.IsNullOrEmpty(Model.ContinueLessonId))
+                            {
+                                var action = Model.Approved ? "Course.Review" : Model.CompletedLessons > 0 ? "Course.Continue" : "Course.Start";
+                                <a class="btn btn-primary" href="@Url.Action("Lesson", "Course", new { id = Model.ContinueLessonId })">
+                                    @Loc[action]<i class="b-icon bi bi-arrow-right ms-2" aria-hidden="true"></i>
+                                </a>
+                            }
+                        </div>
                     }
                 </div>
             </div>
-            <div class="d-inline-flex">
-                @if (Model.Approved)
-                {
-                    <div class="form-check my-1 me-sm-2">
-                        <input type="checkbox" class="form-check-input" id="customControlInline" checked disabled>
-                        <label class="form-check-label" for="customControlInline"></label>
-                    </div>
-                }
-                else
-                {
-                    <div class="form-check disabled form-check my-1 me-sm-2">
-                        <input type="checkbox" class="form-check-input" id="customControlInline" disabled>
-                        <label class="form-check-label" for="customControlInline"></label>
-                    </div>
-                }
-            </div>
         </div>
-    </div>
+    </section>
     @await Component.InvokeAsync("Widget", new { widgetZone = "coursedetails_before_subcategories", additionalData = Model.Id })
-    <div class="list-group">
-        @foreach (var subject in Model.Subjects)
-        {
-            <div class="list-group-item list-group-item-action mb-3">
-                <h4>
-                    <strong>@subject.Name</strong>
-                </h4>
-                <ul class="list-unstyled">
-                    @foreach (var lesson in Model.Lessons.Where(x => x.SubjectId == subject.Id).OrderBy(x => x.DisplayOrder))
-                    {
-                        <li class="media mb-3">
-                            <img src="@lesson.PictureUrl" class="me-3"/>
-                            <div class="media-body d-inline-flex">
-                                <div class="w-100">
-
-                                    <h5 class="mt-0 mb-1">@Html.ActionLink(lesson.Name, "Lesson", "Course", new { id = lesson.Id })</h5>
-                                    @lesson.ShortDescription
-                                </div>
-                                <div class="d-inline-flex">
-                                    @if (lesson.Approved)
-                                    {
-                                        <div class="form-check my-1 me-sm-2">
-                                            <input type="checkbox" class="form-check-input" id="@lesson.Id" checked disabled>
-                                            <label class="form-check-label" for="@lesson.Id"></label>
-                                        </div>
-                                    }
-                                    else
-                                    {
-                                        <div class="form-check disabled form-check my-1 me-sm-2">
-                                            <input type="checkbox" class="form-check-input" id="2-@lesson.Id" disabled>
-                                            <label class="form-check-label" for="2-@lesson.Id"></label>
-                                        </div>
-                                    }
-                                </div>
-                            </div>
-                        </li>
-                    }
-                </ul>
+    <h2 class="h4 mb-3">@Loc["Course.Content"]</h2>
+    @if (!groups.Any())
+    {
+        <div class="no-data alert alert-info">@Loc["Course.NoLessons"]</div>
+    }
+    @foreach (var group in groups)
+    {
+        <section class="card course-subject mb-3">
+            <div class="card-header d-flex align-items-center gap-2">
+                <h3 class="h6 mb-0">@group.Name</h3>
+                <span class="ms-auto small text-body-secondary">@group.Lessons.Count(x => x.Approved) / @group.Lessons.Count</span>
             </div>
-        }
-    </div>
+            <ol class="list-group list-group-flush">
+                @foreach (var lesson in group.Lessons)
+                {
+                    <li class="list-group-item list-group-item-action d-flex align-items-center gap-3 position-relative py-3">
+                        @if (lesson.Approved)
+                        {
+                            <i class="b-icon bi bi-check-circle-fill text-success fs-5" aria-hidden="true"></i>
+                            <span class="visually-hidden">@Loc["Course.Completed"]</span>
+                        }
+                        else
+                        {
+                            <i class="b-icon bi bi-circle text-body-tertiary fs-5" aria-hidden="true"></i>
+                            <span class="visually-hidden">@Loc["Course.NotCompleted"]</span>
+                        }
+                        @if (!string.IsNullOrEmpty(lesson.PictureUrl))
+                        {
+                            <img src="@lesson.PictureUrl" alt="" class="rounded object-fit-cover flex-shrink-0" width="64" height="48" loading="lazy"/>
+                        }
+                        <div class="flex-grow-1 text-break">
+                            <a class="fw-semibold text-decoration-none stretched-link" href="@Url.Action("Lesson", "Course", new { id = lesson.Id })">@lesson.Name</a>
+                            @if (!string.IsNullOrEmpty(lesson.ShortDescription))
+                            {
+                                <div class="small text-body-secondary">@lesson.ShortDescription</div>
+                            }
+                        </div>
+                        <i class="b-icon bi bi-chevron-right text-body-tertiary" aria-hidden="true"></i>
+                    </li>
+                }
+            </ol>
+        </section>
+    }
 </div>
