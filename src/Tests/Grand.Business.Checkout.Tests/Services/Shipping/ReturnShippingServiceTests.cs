@@ -354,6 +354,23 @@ public class ReturnShippingServiceTests
     }
 
     [TestMethod]
+    public async Task Resolve_WithoutReturnShipping_ProvidersActive_NoErrorsAndNoProviderAsked()
+    {
+        //Arrange - a withdrawal from the contract: the customer is not asked how the items go back
+        SetupOptions("", Option("a", 5));
+        var request = Request(Item("a"));
+        request.WithoutReturnShipping = true;
+
+        //Act
+        var resolution = await _service.Resolve(request, null);
+
+        //Assert
+        Assert.IsEmpty(resolution.Errors);
+        Assert.IsEmpty(resolution.ByVendor);
+        _provider.Verify(x => x.GetReturnOptions(It.IsAny<ReturnShippingRequest>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task Resolve_ProvidersActiveButNoOffers_NoChoice_NoErrors()
     {
         //Arrange - an option for the store's items only, and the items are a vendor's: nothing is offered

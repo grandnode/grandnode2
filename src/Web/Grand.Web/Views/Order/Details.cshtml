@@ -702,6 +702,10 @@
                             {
                                 <input type="button" value="@Loc["Order.ReturnItems"]" class="btn btn-outline-info return-items-button" onclick="location = ('@Url.RouteUrl("MerchandiseReturn", new { orderId = Model.Id })    ')"/>
                             }
+                            @if (Model.IsContractWithdrawalAllowed)
+                            {
+                                <a class="btn btn-outline-info contract-withdrawal-button" href="@Url.RouteUrl("ContractWithdrawal", new { orderId = Model.Id })">@Loc["MerchandiseReturns.Withdrawal.Link"]</a>
+                            }
                             @if (Model.HasMerchandiseReturns)
                             {
                                 @* a guest who came with the order's link has no account page listing them *@

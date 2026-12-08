@@ -218,4 +218,17 @@ public interface IOrderMessageProviderService
     /// </param>
     /// <returns>Queued email identifier</returns>
     Task<int> SendGuestOrderLinkCustomerMessage(Order order, string token, DomainHost? host = null);
+
+    /// <summary>
+    ///     Sends the link that opens the summary of a withdrawal from the contract of an order, to confirm it
+    /// </summary>
+    /// <param name="order">Order</param>
+    /// <param name="email">The order's address the withdrawal named, the proof that the order is theirs</param>
+    /// <param name="token">The protected token the link carries</param>
+    /// <param name="host">
+    ///     Host of the storefront request; links use it when it is one of the store's domains, else the primary domain
+    /// </param>
+    /// <returns>Queued email identifier</returns>
+    Task<int> SendContractWithdrawalLinkCustomerMessage(Order order, string email, string token,
+        DomainHost? host = null);
 }

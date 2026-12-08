@@ -15,6 +15,7 @@
   MerchandiseReturns_HideRequestedAction: false,
   MerchandiseReturns_AllowToUploadFiles: false,
   AllowGuestOrderAccess: false,
+  ContractWithdrawalEnabled: false,
   MerchandiseReturnPeriodStart: Delivered,
   DeactivateGiftVouchersAfterCancelOrder: false,
   DeactivateGiftVouchersAfterDeletingOrder: false,

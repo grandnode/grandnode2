@@ -289,6 +289,41 @@ public static partial class MessageTemplateSeed
                 IsActive = true,
                 EmailAccountId = ea
             },
+            new() {
+                Name = "ContractWithdrawalLink.CustomerNotification",
+                Subject = "{{Store.Name}} — Confirm your withdrawal from order #{{ContractWithdrawalLink.OrderNumber}}",
+                Body =
+                    Layout(
+                        "Confirm your withdrawal from the contract.",
+                        "Confirm your withdrawal",
+                        @"<p>We received a request to withdraw from the contract of order #{{ContractWithdrawalLink.OrderNumber}}. Open the link to see what the withdrawal covers and confirm it.</p>
+                " + Button("{{ContractWithdrawalLink.Url}}", "Confirm withdrawal") + @"
+                <p>The link is valid for 24 hours. If you did not ask for it, ignore this e-mail: nothing changes on your order.</p>"),
+                IsActive = true,
+                EmailAccountId = ea
+            },
+            new() {
+                Name = "ContractWithdrawal.CustomerNotification",
+                Subject = "{{Store.Name}} — Withdrawal from order #{{MerchandiseReturn.OrderNumber}} received",
+                Body =
+                    Layout(
+                        "We've received your withdrawal from the contract.",
+                        "Withdrawal received",
+                        @"<p>We've received your withdrawal from the contract of order #{{MerchandiseReturn.OrderNumber}}, declared on {{MerchandiseReturn.CreatedOnUtc}} (UTC).</p>
+                <table role='presentation' style='width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0 16px 0;'>
+                <tr><td style='padding: 4px 0; color: #71717a;'>Product</td><td style='padding: 4px 0; color: #71717a; text-align: right;'>Quantity</td></tr>
+                {% for item in MerchandiseReturn.Items %}
+                <tr><td style='padding: 4px 0;'>{{item.ProductName}}{% if item.AttributeDescription != null and item.AttributeDescription != '' %}<br />{{item.AttributeDescription}}{% endif %}</td><td style='padding: 4px 0; text-align: right;'>{{item.Quantity}}</td></tr>
+                {% endfor %}
+                </table>
+                {% if MerchandiseReturn.CustomerComment != null and MerchandiseReturn.CustomerComment != '' %}
+                <p><strong>Your declaration</strong><br />
+                {{MerchandiseReturn.CustomerComment}}</p>
+                {% endif %}
+                <p>Return number: {{MerchandiseReturn.ReturnNumber}}. We'll tell you how to send the items back.</p>"),
+                IsActive = true,
+                EmailAccountId = ea
+            },
         };
     }
 }

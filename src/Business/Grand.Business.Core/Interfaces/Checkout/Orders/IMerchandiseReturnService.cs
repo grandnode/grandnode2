@@ -41,12 +41,13 @@ public interface IMerchandiseReturnService
     /// <param name="reasonId">A return reason one of the items has; empty for any</param>
     /// <param name="openOnly">Only the returns still handled: pending, accepted or received</param>
     /// <param name="salesEmployeeId">Only the returns of this sales employee's orders; empty for any</param>
+    /// <param name="contractWithdrawalOnly">Only the withdrawals from the contract the customers declared online</param>
     /// <returns>Merchandise returns</returns>
     Task<IPagedList<MerchandiseReturn>> SearchMerchandiseReturns(string storeId = "", string customerId = "",
         string orderItemId = "", string vendorId = "", string ownerId = "", MerchandiseReturnStatus? rs = null,
         int pageIndex = 0, int pageSize = int.MaxValue, DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         string orderId = "", string returnShippingProvider = "", string reasonId = "", bool openOnly = false,
-        string salesEmployeeId = "");
+        string salesEmployeeId = "", bool contractWithdrawalOnly = false);
 
     /// <summary>
     ///     Inserts a merchandise return

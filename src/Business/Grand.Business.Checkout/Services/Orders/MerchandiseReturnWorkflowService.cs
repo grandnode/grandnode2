@@ -264,6 +264,7 @@ public class MerchandiseReturnWorkflowService(
             SeId = request.Order.SeId,
             VendorId = vendorId,
             CustomerComments = request.Comments,
+            ContractWithdrawal = request.ContractWithdrawal,
             StaffNotes = string.Empty,
             MerchandiseReturnStatus = MerchandiseReturnStatus.Pending,
             PickupAddress = request.PickupAddress,

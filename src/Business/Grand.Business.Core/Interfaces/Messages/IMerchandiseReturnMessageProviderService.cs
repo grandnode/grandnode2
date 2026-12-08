@@ -45,6 +45,21 @@ public interface IMerchandiseReturnMessageProviderService
         string? languageId, DomainHost? host = null);
 
     /// <summary>
+    ///     Sends the acknowledgement of a withdrawal from the contract: the items the return covers and when it was
+    ///     declared, to the address the withdrawal named
+    /// </summary>
+    /// <param name="merchandiseReturn">The return the withdrawal saved</param>
+    /// <param name="order">Order</param>
+    /// <param name="email">The order's address the withdrawal named for the acknowledgement</param>
+    /// <param name="languageId">Language identifier</param>
+    /// <param name="host">
+    ///     Host of the storefront request; links use it when it is one of the store's domains, else the primary domain
+    /// </param>
+    /// <returns>Queued email identifier</returns>
+    Task<int> SendContractWithdrawalCustomerMessage(MerchandiseReturn merchandiseReturn, Order order, string email,
+        string? languageId, DomainHost? host = null);
+
+    /// <summary>
     ///     Sends a new merchandise return note added notification to a customer
     /// </summary>
     /// <param name="merchandiseReturn">Merchandise return</param>

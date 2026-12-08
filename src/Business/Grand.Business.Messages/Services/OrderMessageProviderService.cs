@@ -654,5 +654,43 @@ public class OrderMessageProviderService : IOrderMessageProviderService
             reference: Reference.Order, objectId: order.Id);
     }
 
+    /// <summary>
+    ///     Sends the link that opens the summary of a withdrawal from the contract of an order, to confirm it
+    /// </summary>
+    /// <param name="order">Order</param>
+    /// <param name="email">The order's address the withdrawal named, the proof that the order is theirs</param>
+    /// <param name="token">The protected token the link carries</param>
+    /// <param name="host">Host of the storefront request</param>
+    public virtual async Task<int> SendContractWithdrawalLinkCustomerMessage(Order order, string email, string token,
+        DomainHost? host = null)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+
+        var store = await _messageLookupService.GetStore(order.StoreId);
+        var language = await _messageLookupService.EnsureLanguageIsActive(order.CustomerLanguageId, store.Id);
+
+        var messageTemplate =
+            await _messageLookupService.GetMessageTemplate(MessageTemplateNames.SendContractWithdrawalLinkCustomerMessage,
+                store.Id);
+        if (messageTemplate == null)
+            return 0;
+
+        //email account
+        var emailAccount = await _messageLookupService.GetEmailAccountOfMessageTemplate(messageTemplate, language.Id);
+
+        host = store.LinkHost(host);
+        var builder = new LiquidObjectBuilder(_mediator);
+        builder.AddStoreTokens(store, language, emailAccount);
+        builder.AddContractWithdrawalLinkTokens(order, store, host, token);
+        var liquidObject = await builder.BuildAsync();
+        //event notification
+        await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
+
+        return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
+            language.Id, liquidObject,
+            email, order.BillingAddress?.FirstName,
+            reference: Reference.Order, objectId: order.Id);
+    }
+
     #endregion
 }
