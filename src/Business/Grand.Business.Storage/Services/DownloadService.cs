@@ -45,17 +45,43 @@ public class DownloadService : IDownloadService
     /// </summary>
     /// <param name="downloadId">Download identifier</param>
     /// <returns>Download</returns>
-    public virtual async Task<Download?> GetDownloadById(string? downloadId)
+    public virtual Task<Download?> GetDownloadById(string? downloadId)
+    {
+        return GetDownloadById(downloadId, true);
+    }
+
+    /// <summary>
+    ///     Gets a download, reading its stored file only when asked to
+    /// </summary>
+    /// <param name="downloadId">Download identifier</param>
+    /// <param name="loadBinary">Whether DownloadBinary is filled from file storage</param>
+    /// <returns>Download</returns>
+    public virtual async Task<Download?> GetDownloadById(string? downloadId, bool loadBinary)
     {
         if (string.IsNullOrEmpty(downloadId))
             return null;
 
         var download = await _downloadRepository.GetByIdAsync(downloadId);
         //a download kept in the database without a stored file has no binary to read
-        if (download is { UseDownloadUrl: false, DownloadObjectId: not null })
+        if (loadBinary && download is { UseDownloadUrl: false, DownloadObjectId: not null })
             download.DownloadBinary = await DownloadAsBytes(download.DownloadObjectId);
 
         return download;
+    }
+
+    /// <summary>
+    ///     Opens the stored file of a download for reading, without loading it into memory
+    /// </summary>
+    /// <param name="download">Download</param>
+    /// <returns>The file, or null for a download kept as a URL or in the download record itself, or whose file is gone</returns>
+    public virtual async Task<Stream?> OpenDownloadStream(Download download)
+    {
+        ArgumentNullException.ThrowIfNull(download);
+
+        if (download.UseDownloadUrl || string.IsNullOrEmpty(download.DownloadObjectId))
+            return null;
+
+        return await _storeFilesContext.BucketOpenDownloadStream(download.DownloadObjectId);
     }
 
     protected virtual async Task<byte[]> DownloadAsBytes(string objectId)

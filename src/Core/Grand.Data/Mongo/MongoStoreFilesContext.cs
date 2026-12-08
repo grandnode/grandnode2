@@ -29,6 +29,20 @@ public class MongoStoreFilesContext : IStoreFilesContext
         return binary;
     }
 
+    public async Task<Stream?> BucketOpenDownloadStream(string id)
+    {
+        var bucket = new GridFSBucket(_database);
+        try
+        {
+            //seekable, so a range request reads only the chunks it asks for
+            return await bucket.OpenDownloadStreamAsync(new ObjectId(id), new GridFSDownloadOptions { Seekable = true });
+        }
+        catch (GridFSFileNotFoundException)
+        {
+            return null;
+        }
+    }
+
     public async Task BucketDelete(string id)
     {
         var bucket = new GridFSBucket(_database);
