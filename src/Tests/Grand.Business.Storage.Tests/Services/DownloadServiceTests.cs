@@ -36,6 +36,37 @@ public class DownloadServiceTests
     }
 
     [TestMethod]
+    public async Task GetDownloadById_WithoutBinary_FileNotRead()
+    {
+        _repositoryMock.Setup(c => c.GetByIdAsync("id"))
+            .ReturnsAsync(new Download { Id = "id", DownloadObjectId = "file1" });
+
+        var result = await _service.GetDownloadById("id", false);
+
+        Assert.IsNull(result!.DownloadBinary);
+        _storeFilesContext.Verify(c => c.BucketDownload(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task OpenDownloadStream_StoredFile_StreamOfTheFile()
+    {
+        var file = new MemoryStream([1, 2, 3]);
+        _storeFilesContext.Setup(c => c.BucketOpenDownloadStream("file1")).ReturnsAsync(file);
+
+        var result = await _service.OpenDownloadStream(new Download { DownloadObjectId = "file1" });
+
+        Assert.AreSame(file, result);
+    }
+
+    [TestMethod]
+    public async Task OpenDownloadStream_UrlOrRecordOnly_Null()
+    {
+        Assert.IsNull(await _service.OpenDownloadStream(new Download { UseDownloadUrl = true, DownloadObjectId = "file1" }));
+        Assert.IsNull(await _service.OpenDownloadStream(new Download { DownloadBinary = [1] }));
+        _storeFilesContext.Verify(c => c.BucketOpenDownloadStream(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task InsertDownload_InvokeExpectedMethod()
     {
         await _service.InsertDownload(new Download { UseDownloadUrl = true });

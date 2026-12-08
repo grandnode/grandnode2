@@ -36,7 +36,11 @@ public class CourseControllerLessonTests
         VideoFile = "video1", AttachmentId = "missing"
     };
 
+    private readonly Mock<IDownloadService> _downloadService = new();
     private readonly Mock<IMediator> _mediator = new();
+    private readonly Download _video = new()
+        { Id = "video1", ContentType = "video/webm", Filename = "intro", Extension = ".webm" };
+    private Stream? _videoStream = new MemoryStream([1, 2, 3]);
     private readonly Mock<IPermissionService> _permissionService = new();
     private readonly CourseController _controller;
 
@@ -46,11 +50,8 @@ public class CourseControllerLessonTests
         courseService.Setup(x => x.GetById("course1")).ReturnsAsync(_course);
         var lessonService = new Mock<ICourseLessonService>();
         lessonService.Setup(x => x.GetById("lesson1")).ReturnsAsync(_lesson);
-        var downloadService = new Mock<IDownloadService>();
-        downloadService.Setup(x => x.GetDownloadById("video1")).ReturnsAsync(new Download {
-            Id = "video1", DownloadBinary = [1, 2, 3], ContentType = "video/webm", Filename = "intro",
-            Extension = ".webm"
-        });
+        _downloadService.Setup(x => x.GetDownloadById("video1", false)).ReturnsAsync(_video);
+        _downloadService.Setup(x => x.OpenDownloadStream(_video)).ReturnsAsync(() => _videoStream);
 
         _mediator.Setup(x => x.Send(It.IsAny<GetCheckOrder>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _mediator.Setup(x => x.Send(It.IsAny<GetLesson>(), It.IsAny<CancellationToken>()))
@@ -66,7 +67,7 @@ public class CourseControllerLessonTests
 
         _controller = new CourseController(_permissionService.Object, new AclService(new AccessControlConfig()),
             context.Object, new Mock<IGroupService>().Object, new Mock<ITranslationService>().Object,
-            courseService.Object, lessonService.Object, downloadService.Object, _mediator.Object,
+            courseService.Object, lessonService.Object, _downloadService.Object, _mediator.Object,
             new CourseSettings()) {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -121,11 +122,26 @@ public class CourseControllerLessonTests
     {
         var result = await _controller.VideoFile("lesson1");
 
-        var file = Assert.IsInstanceOfType<FileContentResult>(result);
+        var file = Assert.IsInstanceOfType<FileStreamResult>(result);
+        Assert.AreSame(_videoStream, file.FileStream);
         Assert.IsTrue(file.EnableRangeProcessing);
         Assert.AreEqual("video/webm", file.ContentType);
         //a download name would send Content-Disposition: attachment
         Assert.IsTrue(string.IsNullOrEmpty(file.FileDownloadName));
+        //the whole file is never read into memory
+        _downloadService.Verify(x => x.GetDownloadById("video1"), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task VideoFile_KeptInTheDownloadRecord_ServedWithRanges()
+    {
+        _videoStream = null;
+        _video.DownloadBinary = [1, 2, 3];
+
+        var result = await _controller.VideoFile("lesson1");
+
+        var file = Assert.IsInstanceOfType<FileContentResult>(result);
+        Assert.IsTrue(file.EnableRangeProcessing);
     }
 
     [TestMethod]

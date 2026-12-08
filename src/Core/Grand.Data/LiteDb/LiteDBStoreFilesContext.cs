@@ -27,6 +27,15 @@ public class LiteDBStoreFilesContext : IStoreFilesContext
         }
     }
 
+    public Task<Stream> BucketOpenDownloadStream(string id)
+    {
+        var file = _database.FileStorage.FindById(id);
+
+        ArgumentNullException.ThrowIfNull(file);
+
+        return Task.FromResult<Stream>(file.OpenRead());
+    }
+
     public Task BucketDelete(string id)
     {
         var fs = _database.FileStorage;

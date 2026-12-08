@@ -196,21 +196,27 @@ public class CourseController : BasePublicController
         if (!await CheckPermission(lesson, course, customer))
             return NotFound();
 
-        var download = await _downloadService.GetDownloadById(lesson.VideoFile);
+        //the file is streamed: a player asks for one range after another, and none of them loads the whole video
+        var download = await _downloadService.GetDownloadById(lesson.VideoFile, false);
         if (download == null)
             return NotFound();
 
         if (download.UseDownloadUrl)
             return RedirectToDownloadUrl(download);
 
-        //use stored data
-        if (download.DownloadBinary == null)
-            return NotFound();
-
         var contentType = !string.IsNullOrWhiteSpace(download.ContentType)
             ? download.ContentType
             : "video/mp4";
+
         //Served inline with range requests: the player seeks by asking for byte ranges
+        var stream = await _downloadService.OpenDownloadStream(download);
+        if (stream != null)
+            return new FileStreamResult(stream, contentType) { EnableRangeProcessing = true };
+
+        //a download kept in the record itself
+        if (download.DownloadBinary == null)
+            return NotFound();
+
         return new FileContentResult(download.DownloadBinary, contentType) {
             EnableRangeProcessing = true
         };
