@@ -41,12 +41,8 @@ public class CourseContentDeletedEventHandler : INotificationHandler<EntityDelet
             where l.CourseId == courseId
             select l;
         var lessons = await _courseLessonRepository.ToListAsync(query);
-        foreach (var lesson in lessons)
-        {
-            await _downloadService.DeleteDownloadById(lesson.VideoFile);
-            await _downloadService.DeleteDownloadById(lesson.AttachmentId);
-        }
 
+        //records first, files last: a file storage failure leaves only files behind, not lessons of a missing course
         await _courseLessonRepository.DeleteManyAsync(x => x.CourseId == courseId);
         await _courseSubjectRepository.DeleteManyAsync(x => x.CourseId == courseId);
         await _courseActionRepository.DeleteManyAsync(x => x.CourseId == courseId);
@@ -54,5 +50,11 @@ public class CourseContentDeletedEventHandler : INotificationHandler<EntityDelet
         var product = await _productCourseService.GetProductByCourseId(courseId);
         if (product != null)
             await _productCourseService.UpdateCourseOnProduct(product.Id, string.Empty);
+
+        foreach (var lesson in lessons)
+        {
+            await _downloadService.DeleteDownloadById(lesson.VideoFile);
+            await _downloadService.DeleteDownloadById(lesson.AttachmentId);
+        }
     }
 }

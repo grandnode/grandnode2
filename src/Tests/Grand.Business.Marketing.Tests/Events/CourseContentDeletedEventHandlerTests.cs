@@ -48,6 +48,21 @@ public class CourseContentDeletedEventHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_FileStorageFails_RecordsAlreadyRemoved()
+    {
+        await _subjects.InsertAsync(new CourseSubject { CourseId = "course1", Name = "a" });
+        await _lessons.InsertAsync(new CourseLesson
+            { CourseId = "course1", SubjectId = "s", Name = "l", VideoFile = "video1" });
+        _downloadService.Setup(x => x.DeleteDownloadById("video1")).ThrowsAsync(new IOException());
+
+        await Assert.ThrowsExactlyAsync<IOException>(() =>
+            _handler.Handle(new EntityDeleted<Course>(new Course { Id = "course1" }), CancellationToken.None));
+
+        Assert.IsEmpty(_lessons.Table);
+        Assert.IsEmpty(_subjects.Table);
+    }
+
+    [TestMethod]
     public async Task Handle_ProductSoldTheCourse_LinkCleared()
     {
         _productCourseService.Setup(x => x.GetProductByCourseId("course1")).ReturnsAsync(new Product { Id = "p1" });
