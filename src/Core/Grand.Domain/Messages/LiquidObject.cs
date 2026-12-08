@@ -54,6 +54,8 @@ public class LiquidObject
 
     public Drop? GuestOrderLink { get; set; }
 
+    public Drop? ContractWithdrawalLink { get; set; }
+
     public Drop? AskQuestion { get; set; }
 
     public Drop? VatValidationResult { get; set; }

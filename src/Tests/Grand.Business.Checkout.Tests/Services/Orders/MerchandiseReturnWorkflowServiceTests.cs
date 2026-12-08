@@ -810,6 +810,22 @@ public class MerchandiseReturnWorkflowServiceTests
         Assert.AreEqual("se1", merchandiseReturn.SeId);
         Assert.AreEqual("comments", merchandiseReturn.CustomerComments);
         Assert.AreEqual(MerchandiseReturnStatus.Pending, merchandiseReturn.MerchandiseReturnStatus);
+        //an ordinary return is no withdrawal from the contract
+        Assert.IsFalse(merchandiseReturn.ContractWithdrawal);
+    }
+
+    [TestMethod]
+    public async Task Submit_ContractWithdrawal_EveryReturnMarked()
+    {
+        TwoVendorOrder();
+        var request = SubmitRequest(new MerchandiseReturnSubmitItem("store-item", 1, null, null),
+            new MerchandiseReturnSubmitItem("vendor-item", 1, null, null));
+        request.ContractWithdrawal = true;
+
+        var result = await _service.Submit(request);
+
+        Assert.AreEqual(2, result.MerchandiseReturns.Count);
+        Assert.IsTrue(result.MerchandiseReturns.All(x => x.ContractWithdrawal));
     }
 
     [TestMethod]

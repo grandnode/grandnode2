@@ -18,11 +18,11 @@ public class MessageTemplateSeedTests
             .Concat(TagVar.Matches(text).Select(m => m.Groups[1].Value)));
 
     [TestMethod]
-    public void Build_Returns68UniqueTemplates()
+    public void Build_Returns70UniqueTemplates()
     {
         var templates = MessageTemplateSeed.Build("ea");
-        Assert.AreEqual(68, templates.Count);
-        Assert.AreEqual(68, templates.Select(t => t.Name).Distinct().Count());
+        Assert.AreEqual(70, templates.Count);
+        Assert.AreEqual(70, templates.Select(t => t.Name).Distinct().Count());
         Assert.IsTrue(templates.All(t => t.EmailAccountId == "ea"));
     }
 
