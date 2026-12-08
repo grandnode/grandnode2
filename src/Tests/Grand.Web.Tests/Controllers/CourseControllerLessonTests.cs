@@ -137,6 +137,17 @@ public class CourseControllerLessonTests
     }
 
     [TestMethod]
+    public async Task Approved_Published_LessonApproved()
+    {
+        var result = await _controller.Approved("lesson1");
+
+        _mediator.Verify(x => x.Send(It.Is<CourseLessonApprovedCommand>(c =>
+            c.Lesson == _lesson && c.Course == _course && c.Customer == _customer), It.IsAny<CancellationToken>()),
+            Times.Once);
+        Assert.AreEqual("{ result = True }", Assert.IsInstanceOfType<JsonResult>(result).Value?.ToString());
+    }
+
+    [TestMethod]
     public async Task Approved_Unpublished_NotApproved()
     {
         _lesson.Published = false;
