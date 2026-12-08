@@ -6,7 +6,6 @@ using Grand.Domain.Localization;
 using Grand.Web.Features.Handlers.Courses;
 using Grand.Web.Features.Models.Courses;
 using Grand.Web.Models.Course;
-using Grand.Web.Services;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -19,21 +18,23 @@ namespace Grand.Web.Tests.Features.Handlers.Courses;
 public class GetLessonHandlerTests
 {
     private readonly Course _course = new() { Id = "course1", Name = "course", LevelId = "level1" };
-    private readonly Mock<ICourseActionService> _courseActionService = new();
     private readonly GetLessonHandler _handler;
 
     public GetLessonHandlerTests()
     {
-        var outline = new CourseOutline(
-            [new CourseSubject { Id = "s1", Name = "Basics", CourseId = "course1" }],
-            [Lesson("l1"), Lesson("l2"), Lesson("l3")],
-            new HashSet<string> { "l1" });
-        var outlineService = new Mock<ICourseOutlineService>();
-        outlineService.Setup(x => x.GetOutline(_course, It.IsAny<Customer>())).ReturnsAsync(outline);
-        var levelService = new Mock<ICourseLevelService>();
-        levelService.Setup(x => x.GetById("level1")).ReturnsAsync(new CourseLevel { Id = "level1", Name = "Beginner" });
+        var subjects = new Mock<ICourseSubjectService>();
+        subjects.Setup(x => x.GetByCourseId("course1")).ReturnsAsync(new List<CourseSubject> {
+            new() { Id = "s1", Name = "Basics", CourseId = "course1" }
+        });
+        var lessons = new Mock<ICourseLessonService>();
+        lessons.Setup(x => x.GetPublishedInReadingOrder("course1"))
+            .ReturnsAsync(new List<CourseLesson> { Lesson("l1"), Lesson("l2"), Lesson("l3") });
+        var actions = new Mock<ICourseActionService>();
+        actions.Setup(x => x.GetCompletedLessonIds("c1", "course1")).ReturnsAsync(["l1"]);
+        var levels = new Mock<ICourseLevelService>();
+        levels.Setup(x => x.GetById("level1")).ReturnsAsync(new CourseLevel { Id = "level1", Name = "Beginner" });
 
-        _handler = new GetLessonHandler(levelService.Object, _courseActionService.Object, outlineService.Object,
+        _handler = new GetLessonHandler(levels.Object, subjects.Object, lessons.Object, actions.Object,
             new Mock<IPictureService>().Object);
     }
 
@@ -64,17 +65,16 @@ public class GetLessonHandlerTests
         Assert.AreEqual("l3", model.NextLesson?.Id);
         Assert.AreEqual("Basics", model.SubjectName);
         Assert.AreEqual("Beginner", model.CourseLevel);
+        Assert.IsFalse(model.Approved);
     }
 
     [TestMethod]
-    public async Task LessonInOutline_CompletionFromIt()
+    public async Task CompletedLesson_Approved()
     {
         var model = await Handle("l1");
 
         Assert.IsTrue(model.Approved);
         Assert.IsTrue(model.Lessons[0].Approved);
-        _courseActionService.Verify(x => x.CustomerLessonCompleted(It.IsAny<string>(), It.IsAny<string>()),
-            Times.Never);
     }
 
     [TestMethod]
@@ -93,6 +93,5 @@ public class GetLessonHandlerTests
         Assert.AreEqual(0, model.LessonNumber);
         Assert.IsNull(model.PreviousLesson);
         Assert.IsNull(model.NextLesson);
-        _courseActionService.Verify(x => x.CustomerLessonCompleted("c1", "unpublished"), Times.Once);
     }
 }

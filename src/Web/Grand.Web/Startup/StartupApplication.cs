@@ -11,7 +11,6 @@ public class StartupApplication : IStartupApplication
         //so it lives in the web layer and is resolved per request
         services.AddScoped<IGuestOrderGrantService, GuestOrderGrantService>();
         services.AddScoped<IContractWithdrawalLinkService, ContractWithdrawalLinkService>();
-        services.AddScoped<ICourseOutlineService, CourseOutlineService>();
     }
 
     public void Configure(WebApplication application, IWebHostEnvironment webHostEnvironment)

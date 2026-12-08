@@ -4,26 +4,32 @@ using Grand.Domain.Media;
 using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Courses;
 using Grand.Web.Models.Course;
-using Grand.Web.Services;
 using Grand.Mediator;
 
 namespace Grand.Web.Features.Handlers.Courses;
 
 public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
 {
+    private readonly ICourseActionService _courseActionService;
+    private readonly ICourseLessonService _courseLessonService;
     private readonly ICourseLevelService _courseLevelService;
-    private readonly ICourseOutlineService _courseOutlineService;
+    private readonly ICourseSubjectService _courseSubjectService;
+
     private readonly MediaSettings _mediaSettings;
     private readonly IPictureService _pictureService;
 
     public GetCourseHandler(
         ICourseLevelService courseLevelService,
-        ICourseOutlineService courseOutlineService,
+        ICourseSubjectService courseSubjectService,
+        ICourseLessonService courseLessonService,
+        ICourseActionService courseActionService,
         IPictureService pictureService,
         MediaSettings mediaSettings)
     {
         _courseLevelService = courseLevelService;
-        _courseOutlineService = courseOutlineService;
+        _courseSubjectService = courseSubjectService;
+        _courseLessonService = courseLessonService;
+        _courseActionService = courseActionService;
         _pictureService = pictureService;
         _mediaSettings = mediaSettings;
     }
@@ -35,14 +41,17 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
         model.PictureUrl = await _pictureService.GetPictureUrl(request.Course.PictureId,
             _mediaSettings.CourseThumbPictureSize, false);
 
-        var outline = await _courseOutlineService.GetOutline(request.Course, request.Customer);
-        foreach (var item in outline.Subjects)
+        var subjects = await _courseSubjectService.GetByCourseId(request.Course.Id);
+        foreach (var item in subjects)
             model.Subjects.Add(new CourseModel.Subject {
                 Id = item.Id,
                 Name = item.Name,
                 DisplayOrder = item.DisplayOrder
             });
-        foreach (var item in outline.Lessons)
+
+        var lessons = await _courseLessonService.GetPublishedInReadingOrder(request.Course.Id);
+        var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, request.Course.Id);
+        foreach (var item in lessons)
             model.Lessons.Add(new CourseModel.Lesson {
                 Id = item.Id,
                 SubjectId = item.SubjectId,
@@ -51,12 +60,12 @@ public class GetCourseHandler : IRequestHandler<GetCourse, CourseModel>
                 DisplayOrder = item.DisplayOrder,
                 PictureUrl = await _pictureService.GetPictureUrl(item.PictureId, _mediaSettings.LessonThumbPictureSize,
                     false),
-                Approved = outline.CompletedLessonIds.Contains(item.Id)
+                Approved = completed.Contains(item.Id)
             });
 
-        model.TotalLessons = outline.Lessons.Count;
-        model.CompletedLessons = outline.CompletedCount;
-        model.Approved = outline.Completed;
+        model.TotalLessons = model.Lessons.Count;
+        model.CompletedLessons = model.Lessons.Count(x => x.Approved);
+        model.Approved = model.TotalLessons > 0 && model.CompletedLessons == model.TotalLessons;
         model.ContinueLessonId = (model.Lessons.FirstOrDefault(x => !x.Approved) ?? model.Lessons.FirstOrDefault())?.Id;
         return model;
     }

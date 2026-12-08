@@ -3,7 +3,6 @@ using Grand.Business.Core.Interfaces.Storage;
 using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Courses;
 using Grand.Web.Models.Course;
-using Grand.Web.Services;
 using Grand.Mediator;
 
 namespace Grand.Web.Features.Handlers.Courses;
@@ -11,19 +10,22 @@ namespace Grand.Web.Features.Handlers.Courses;
 public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
 {
     private readonly ICourseActionService _courseActionService;
+    private readonly ICourseLessonService _courseLessonService;
     private readonly ICourseLevelService _courseLevelService;
-    private readonly ICourseOutlineService _courseOutlineService;
+    private readonly ICourseSubjectService _courseSubjectService;
     private readonly IPictureService _pictureService;
 
     public GetLessonHandler(
         ICourseLevelService courseLevelService,
+        ICourseSubjectService courseSubjectService,
+        ICourseLessonService courseLessonService,
         ICourseActionService courseActionService,
-        ICourseOutlineService courseOutlineService,
         IPictureService pictureService)
     {
         _courseLevelService = courseLevelService;
+        _courseSubjectService = courseSubjectService;
+        _courseLessonService = courseLessonService;
         _courseActionService = courseActionService;
-        _courseOutlineService = courseOutlineService;
         _pictureService = pictureService;
     }
 
@@ -56,38 +58,34 @@ public class GetLessonHandler : IRequestHandler<GetLesson, LessonModel>
             model.VideoFile = true;
 
         //the course outline, and where this lesson sits in it
-        var outline = await _courseOutlineService.GetOutline(request.Course, request.Customer);
-        foreach (var item in outline.Subjects)
+        var subjects = await _courseSubjectService.GetByCourseId(request.Course.Id);
+        foreach (var item in subjects)
             model.Subjects.Add(new CourseModel.Subject {
                 Id = item.Id,
                 Name = item.Name,
                 DisplayOrder = item.DisplayOrder
             });
-        foreach (var item in outline.Lessons)
+        var completed = await _courseActionService.GetCompletedLessonIds(request.Customer.Id, request.Course.Id);
+        foreach (var item in await _courseLessonService.GetPublishedInReadingOrder(request.Course.Id))
             model.Lessons.Add(new CourseModel.Lesson {
                 Id = item.Id,
                 SubjectId = item.SubjectId,
                 Name = item.Name,
                 DisplayOrder = item.DisplayOrder,
-                Approved = outline.CompletedLessonIds.Contains(item.Id)
+                Approved = completed.Contains(item.Id)
             });
-        model.LessonCount = outline.Lessons.Count;
-        model.CompletedLessons = outline.CompletedCount;
-        model.SubjectName = outline.Subjects.FirstOrDefault(x => x.Id == request.Lesson.SubjectId)?.Name;
+        model.LessonCount = model.Lessons.Count;
+        model.CompletedLessons = model.Lessons.Count(x => x.Approved);
+        model.SubjectName = subjects.FirstOrDefault(x => x.Id == request.Lesson.SubjectId)?.Name;
+        model.Approved = completed.Contains(request.Lesson.Id);
 
         //an unpublished lesson, seen by a course manager, is not in the outline
         var position = model.Lessons.ToList().FindIndex(x => x.Id == request.Lesson.Id);
         if (position >= 0)
         {
-            model.Approved = model.Lessons[position].Approved;
             model.LessonNumber = position + 1;
             model.PreviousLesson = position > 0 ? model.Lessons[position - 1] : null;
             model.NextLesson = position < model.Lessons.Count - 1 ? model.Lessons[position + 1] : null;
-        }
-        else
-        {
-            model.Approved = await _courseActionService.CustomerLessonCompleted(request.Customer.Id,
-                request.Lesson.Id);
         }
 
         return model;

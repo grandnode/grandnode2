@@ -6,7 +6,6 @@ using Grand.Domain.Localization;
 using Grand.Domain.Media;
 using Grand.Web.Features.Handlers.Customers;
 using Grand.Web.Features.Models.Customers;
-using Grand.Web.Services;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -18,8 +17,9 @@ namespace Grand.Web.Tests.Features.Handlers.Customers;
 [TestClass]
 public class GetCoursesHandlerTests
 {
+    private readonly Mock<ICourseActionService> _actions = new();
     private readonly Customer _customer = new() { Id = "c1" };
-    private readonly Mock<ICourseOutlineService> _outlineService = new();
+    private readonly Mock<ICourseLessonService> _lessons = new();
     private readonly GetCoursesHandler _handler;
 
     public GetCoursesHandlerTests()
@@ -30,23 +30,23 @@ public class GetCoursesHandlerTests
             new() { Id = "done", Name = "Done", SeName = "done" },
             new() { Id = "empty", Name = "Empty", SeName = "empty" }
         });
-        Outline("started", ["l1", "l2"], ["l1"]);
-        Outline("done", ["l3"], ["l3"]);
-        Outline("empty", [], []);
+        Course("started", ["l1", "l2"], ["l1"]);
+        Course("done", ["l3"], ["l3"]);
+        Course("empty", [], []);
 
         _handler = new GetCoursesHandler(courseService.Object, new Mock<ICourseLevelService>().Object,
-            _outlineService.Object, new Mock<IPictureService>().Object, new MediaSettings());
+            _lessons.Object, _actions.Object, new Mock<IPictureService>().Object, new MediaSettings());
     }
 
-    private void Outline(string courseId, string[] lessons, string[] completed)
+    private void Course(string courseId, string[] lessons, string[] completed)
     {
-        _outlineService.Setup(x => x.GetOutline(It.Is<Course>(c => c.Id == courseId), _customer)).ReturnsAsync(
-            new CourseOutline([], lessons.Select(id => new CourseLesson { Id = id, Name = id, CourseId = courseId })
-                .ToList(), completed.ToHashSet()));
+        _lessons.Setup(x => x.GetPublishedInReadingOrder(courseId)).ReturnsAsync(lessons
+            .Select(id => new CourseLesson { Id = id, Name = id, CourseId = courseId }).ToList());
+        _actions.Setup(x => x.GetCompletedLessonIds("c1", courseId)).ReturnsAsync(completed.ToList());
     }
 
     [TestMethod]
-    public async Task Courses_ProgressFromTheOutline()
+    public async Task Courses_ProgressOfPublishedLessons()
     {
         var model = await _handler.Handle(new GetCourses {
             Customer = _customer, Store = new Domain.Stores.Store { Id = "s1" }, Language = new Language { Id = "en" }
