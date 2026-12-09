@@ -55,5 +55,22 @@ public class DeleteOrderCommandHandlerTests
         var result = await _handler.Handle(command, CancellationToken.None);
         //Assert
         _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(), CancellationToken.None),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_CancelledOrder_DoesNotReturnGiftVouchersAgain()
+    {
+        //Arrange - cancelling the order already gave the gift vouchers back
+        var command = new DeleteOrderCommand { Order = new Order { OrderStatusId = (int)OrderStatusSystem.Cancelled } };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder(It.IsAny<string>())).ReturnsAsync(new List<Shipment>());
+        //Act
+        await _handler.Handle(command, CancellationToken.None);
+        //Assert
+        _mediatorMock.Verify(
+            c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
     }
 }

@@ -79,6 +79,8 @@ public class CancelOrderCommandHandlerTests
         _productReservationMock.Verify(c => c.CancelReservationsByOrderId("id"), Times.Once);
         _auctionMock.Verify(c => c.CancelBidByOrder("id"), Times.Once);
         _discountServiceMock.Verify(c => c.CancelDiscount("id"), Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.Is<ReturnBackRedeemedGiftVouchersCommand>(x => x.Order.Id == "id"),
+            default), Times.Once);
         _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), default));
     }
 }

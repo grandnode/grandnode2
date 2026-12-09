@@ -58,6 +58,10 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
             await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = request.Order },
                 cancellationToken);
 
+            //return back the amount taken from gift vouchers
+            await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order },
+                cancellationToken);
+
             //reduce (cancel) back loyalty points (previously awarded for this order)
             await _mediator.Send(new ReduceLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
 

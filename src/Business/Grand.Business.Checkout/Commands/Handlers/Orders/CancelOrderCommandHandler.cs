@@ -76,6 +76,9 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         //return (add) back redeemed loyalty points
         await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
 
+        //return back the amount taken from gift vouchers
+        await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order }, cancellationToken);
+
         //Adjust inventory
         foreach (var orderItem in request.Order.OrderItems)
         {
