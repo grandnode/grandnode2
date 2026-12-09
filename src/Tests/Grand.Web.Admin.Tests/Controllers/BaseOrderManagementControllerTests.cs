@@ -319,6 +319,24 @@ public class BaseOrderManagementControllerTests
     }
 
     [TestMethod]
+    public async Task ChangeOrderStatus_OrderCancelled_RefusesWithoutUpdate()
+    {
+        var order = new Order { Id = "o1", OrderStatusId = (int)OrderStatusSystem.Cancelled };
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        var result = await _controller.ChangeOrderStatus("o1",
+            new OrderModel { OrderStatusId = (int)OrderStatusSystem.Processing });
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        Assert.AreEqual((int)OrderStatusSystem.Cancelled, order.OrderStatusId);
+        _translationServiceMock.Verify(
+            t => t.GetResource("Admin.Orders.Fields.OrderStatus.Change.Cancelled"), Times.Once);
+        _orderServiceMock.Verify(s => s.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        _orderServiceMock.Verify(s => s.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task ChangeOrderStatus_OrdinaryChange_UpdatesOrder()
     {
         var order = new Order { Id = "o1", OrderStatusId = (int)OrderStatusSystem.Pending };
