@@ -3285,6 +3285,9 @@
 	<Resource Name="Course.Start" Area="Front">
 		<Value>Start the course</Value>
 	</Resource>
+	<Resource Name="Admin.Courses.Course.Subject.HasLessons" Area="Admin">
+		<Value>This subject has lessons. Move them to another subject or delete them first.</Value>
+	</Resource>
 	<Resource Name="Order.GoToCourse" Area="Front">
 		<Value>Go to the course</Value>
 	</Resource>

@@ -329,6 +329,11 @@ public class CourseController : BaseAdminController
         if (subject == null)
             throw new ArgumentException("No subject found with the specified id");
 
+        //a lesson left without its subject is not listed in the course any more
+        var lessons = await _courseLessonService.GetByCourseId(subject.CourseId);
+        if (lessons.Any(x => x.SubjectId == subject.Id))
+            return ErrorForKendoGridJson(_translationService.GetResource("Admin.Courses.Course.Subject.HasLessons"));
+
         await _courseSubjectService.Delete(subject);
 
         return new JsonResult("");
