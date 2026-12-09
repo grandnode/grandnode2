@@ -977,7 +977,7 @@ public partial class InstallationService : IInstallationService
             OrderBuilder<ExternalAuthentication>.Create().Ascending(x => x.CustomerId), CustomerId);
         //unique: one customer per external identity and store (the store is set only when customers are registered
         //per store) - makes linking an access token subject safe against concurrent requests (indexes are created
-        //for MongoDB only; LiteDB gets a non-unique one from the 2.5 migration)
+        //for MongoDB only; LiteDB gets it from the 2.5 migration)
         await dbContext.CreateIndex(_externalAuthenticationRepository,
             OrderBuilder<ExternalAuthentication>.Create().Ascending(x => x.ProviderSystemName)
                 .Ascending(x => x.ExternalIdentifier).Ascending(x => x.StoreId),
