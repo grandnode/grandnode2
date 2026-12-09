@@ -389,6 +389,24 @@ public class BaseOrderManagementControllerTests
     }
 
     [TestMethod]
+    [DataRow(0.0)]
+    [DataRow(-1.0)]
+    public async Task EditOrderTotals_RateNotPositive_RefusesWithoutUpdate(double rate)
+    {
+        var order = OrderInScope();
+        order.CurrencyRate = 1.5;
+        order.OrderTotal = 10.0;
+
+        var result = await _controller.EditOrderTotals("o1", new OrderModel { OrderTotalValue = 99.0, CurrencyRate = rate });
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        Assert.AreEqual(1.5, order.CurrencyRate);
+        Assert.AreEqual(10.0, order.OrderTotal);
+        _orderServiceMock.Verify(s => s.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        _orderServiceMock.Verify(s => s.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task SaveOrderItem_ScopeDenies_RedirectsToList_NoCommandSent()
     {
         var order = new Order { Id = "o1" };

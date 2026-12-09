@@ -74,6 +74,27 @@
             }
         }
 
+        //a currency rate of 0 or less (an emptied field posts 0) is refused: the field gets the
+        //order's rate back and says why
+        function checkCurrencyRate() {
+            var rate = document.getElementById('CurrencyRate').grandNumeric;
+            var message = $('#trEditOrderTotals [data-valmsg-for="CurrencyRate"]');
+            var valid = !rate || rate.value() > 0;
+            if (!valid) {
+                rate.value(@Json.Serialize(Model.CurrencyRate));
+                rate.text.classList.add('is-invalid');
+            }
+            message.text(valid ? '' : @Json.Serialize(Loc["Admin.Configuration.Currencies.Fields.Rate.Range"].Value))
+                .toggleClass('field-validation-error', !valid)
+                .toggleClass('field-validation-valid', valid);
+            return valid;
+        }
+
+        //a native listener: jQuery's focusout runs before the numeric field has read the input
+        $(function () {
+            document.getElementById('trEditOrderTotals').addEventListener('focusout', checkCurrencyRate);
+        });
+
     </script>
 
 @* What the order states is read as facts; the few things that can be changed here - the status,
@@ -475,7 +496,7 @@
     </div>
     <div class="d-flex flex-wrap gap-2 mt-3">
         <button type="submit" id="btnEditOrderTotals" onclick=" toggleOrderTotals(true);return false; " name="btnEditOrderTotals" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil"></i> @Loc["Admin.Orders.Fields.EditOrderTotals"]</button>
-        <input type="submit" name="btnSaveOrderTotals" asp-action="EditOrderTotals" value="@Loc["Admin.Orders.Fields.SaveOrderTotals"]" id="btnSaveOrderTotals" class="btn btn-outline-secondary btn-sm"
+        <input type="submit" name="btnSaveOrderTotals" asp-action="EditOrderTotals" value="@Loc["Admin.Orders.Fields.SaveOrderTotals"]" id="btnSaveOrderTotals" class="btn btn-outline-secondary btn-sm" onclick="return checkCurrencyRate();"
                data-grand-confirm="@Loc["Admin.Common.AreYouSure"]" data-confirm-title="@Loc["Admin.Orders.Fields.SaveOrderTotals"]"/>
         <input type="submit" name="btnCancelOrderTotals" value="@Loc["Admin.Orders.Fields.CancelOrderTotals"]" onclick=" toggleOrderTotals(false);return false; " id="btnCancelOrderTotals" class="btn btn-outline-secondary btn-sm"/>
     </div>

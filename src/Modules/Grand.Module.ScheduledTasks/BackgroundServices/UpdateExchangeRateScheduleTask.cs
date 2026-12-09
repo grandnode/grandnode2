@@ -38,7 +38,8 @@ public class UpdateExchangeRateScheduleTask : ScheduleTask, IScheduleTask
         var primaryCurrencyCode = primaryCurrency.CurrencyCode;
         var exchangeRates = await _exchangeRateService.GetCurrencyLiveRates(primaryCurrencyCode, cancellationToken);
 
-        foreach (var exchangeRate in exchangeRates)
+        //a provider's rate of 0 or less would be copied into every new order
+        foreach (var exchangeRate in exchangeRates.Where(x => x.Rate > 0))
         {
             var currency = await _currencyService.GetCurrencyByCode(exchangeRate.CurrencyCode);
             if (currency == null) continue;

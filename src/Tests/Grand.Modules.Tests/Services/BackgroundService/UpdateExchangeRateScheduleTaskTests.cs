@@ -39,6 +39,23 @@ public class UpdateExchangeRateScheduleTaskTests
     }
 
     [TestMethod]
+    public async Task Execute_RateNotPositive_LeavesTheCurrency()
+    {
+        _settings.AutoUpdateEnabled = true;
+        _currencyServiceMock.Setup(c => c.GetPrimaryExchangeRateCurrency())
+            .ReturnsAsync(new Currency { CurrencyCode = "EU" });
+        _exchangeRateServiceMock.Setup(c => c.GetCurrencyLiveRates(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Grand.Domain.Directory.ExchangeRate> {
+                new() { CurrencyCode = "PL", Rate = 0 }, new() { CurrencyCode = "US", Rate = -1 }
+            });
+        _currencyServiceMock.Setup(c => c.GetCurrencyByCode(It.IsAny<string>()))
+            .ReturnsAsync(new Currency { Rate = 10 });
+        await _task.Execute(CancellationToken.None);
+
+        _currencyServiceMock.Verify(c => c.UpdateCurrency(It.IsAny<Currency>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task Execute_AutoUpdateNotEnable_NotInvokeMethods()
     {
         _settings.AutoUpdateEnabled = false;
