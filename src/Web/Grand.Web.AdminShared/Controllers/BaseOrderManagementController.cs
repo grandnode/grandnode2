@@ -150,6 +150,14 @@ public abstract class BaseOrderManagementController(
             return RedirectToAction("Edit", "Order", new { id });
         }
 
+        //cancelling gave back the stock, loyalty points and gift vouchers, and a status change takes none of them
+        //again, so a reopened order would keep a total paid with them
+        if (order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+        {
+            Error(TranslationService.GetResource("Admin.Orders.Fields.OrderStatus.Change.Cancelled"));
+            return RedirectToAction("Edit", "Order", new { id });
+        }
+
         try
         {
             var status = await orderStatusService.GetByStatusId(model.OrderStatusId);

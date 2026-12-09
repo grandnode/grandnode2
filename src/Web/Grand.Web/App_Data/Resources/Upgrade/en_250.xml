@@ -339,6 +339,9 @@
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.AwaitingApproval" Area="Admin">
 		<Value>This order awaits approval: approve or reject it in the storefront, or cancel it.</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.Cancelled" Area="Admin">
+		<Value>A cancelled order cannot be reopened. Cancelling gave back its stock, loyalty points and gift vouchers, so place a new order instead.</Value>
+	</Resource>
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.ToAwaitingApproval" Area="Admin">
 		<Value>The status Awaiting approval cannot be set by hand. The checkout sets it for an order that needs an approval.</Value>
 	</Resource>
