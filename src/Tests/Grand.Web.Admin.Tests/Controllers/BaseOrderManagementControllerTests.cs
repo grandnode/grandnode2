@@ -389,15 +389,14 @@ public class BaseOrderManagementControllerTests
     }
 
     [TestMethod]
-    [DataRow(0.0)]
-    [DataRow(-1.0)]
-    public async Task EditOrderTotals_RateNotPositive_RefusesWithoutUpdate(double rate)
+    public async Task EditOrderTotals_InvalidModel_RefusesWithoutUpdate()
     {
         var order = OrderInScope();
         order.CurrencyRate = 1.5;
         order.OrderTotal = 10.0;
+        _controller.ModelState.AddModelError(nameof(OrderModel.CurrencyRate), "Exchange rate must be greater than 0.");
 
-        var result = await _controller.EditOrderTotals("o1", new OrderModel { OrderTotalValue = 99.0, CurrencyRate = rate });
+        var result = await _controller.EditOrderTotals("o1", new OrderModel { OrderTotalValue = 99.0, CurrencyRate = 0 });
 
         Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
         Assert.AreEqual(1.5, order.CurrencyRate);

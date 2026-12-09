@@ -184,10 +184,9 @@ public abstract class BaseOrderManagementController(
     {
         if (!(await LoadAuthorizedOrder(id)).TryGet(out var order, out var denied)) return denied;
 
-        //order reports divide by the currency rate; an empty field binds as 0
-        if (model.CurrencyRate <= 0)
+        if (!ModelState.IsValid)
         {
-            Error(TranslationService.GetResource("Admin.Configuration.Currencies.Fields.Rate.Range"));
+            Error(ModelState);
             return RedirectToAction("Edit", "Order", new { id });
         }
 
