@@ -336,8 +336,8 @@ public class BackgroundServiceTaskTests
                 }
             });
 
-        //the run stops one renewal interval before the lease runs out; the delays between renewals may each come
-        //late on a busy machine, so the interval leaves room for that
+        //the run stops at the latest one renewal interval before the lease runs out, so a renewal timer that
+        //comes late on a busy machine still finds the lease held
         var service = new BackgroundServiceTask(TaskName, _serviceProvider, TimeSpan.FromMilliseconds(500),
             TimeSpan.FromSeconds(2));
         using var cts = new CancellationTokenSource();

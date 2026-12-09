@@ -274,8 +274,10 @@ public class BackgroundServiceTask : BackgroundService
                 logger.LogWarning(exc, "Could not renew the lease of task {TaskName}", Name);
                 //stop while the lease still holds, not once it has run out: the task only notices
                 //between units of work, and until then another instance could already be running it.
-                //A renewal whose outcome is unknown counts as failed - stopping early is the safe side
-                if (DateTime.UtcNow.Add(_leaseRenewInterval) >= leasedUntilUtc)
+                //A renewal whose outcome is unknown counts as failed - stopping early is the safe side.
+                //The next check comes one interval later at the earliest and later still when the timer
+                //is late, so stop when it would come within two intervals of the end, not one
+                if (DateTime.UtcNow.Add(_leaseRenewInterval * 2) >= leasedUntilUtc)
                     await leaseCts.CancelAsync();
             }
     }
