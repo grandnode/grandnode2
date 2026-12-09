@@ -119,7 +119,8 @@ public class OrderController : BasePublicController
                 Order = order,
                 Customer = customer,
                 Store = _contextAccessor.StoreContext.CurrentStore,
-                Language = _contextAccessor.WorkContext.WorkingLanguage
+                Language = _contextAccessor.WorkContext.WorkingLanguage,
+                GuestLink = guestLink
             });
         model.GuestLink = guestLink;
         //a guest — the order's own customer on its cookie, or the customer of a grant link — has no account

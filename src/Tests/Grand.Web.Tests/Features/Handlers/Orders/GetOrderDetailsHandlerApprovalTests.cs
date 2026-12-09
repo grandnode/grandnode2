@@ -1,3 +1,4 @@
+using Grand.Business.Common.Services.Security;
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
@@ -5,13 +6,17 @@ using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
+using Grand.Domain.Courses;
 using Grand.Domain.Customers;
 using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Tax;
+using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Security;
 using Grand.Mediator;
 using Grand.Web.Common.Localization;
@@ -55,7 +60,9 @@ public class GetOrderDetailsHandlerApprovalTests
             new Mock<IOrderStatusService>().Object, new Mock<ICurrencyService>().Object,
             new Mock<IMediator>().Object, new CatalogSettings(), new OrderSettings(), new PdfSettings(),
             new TaxSettings(), new Mock<IEnumTranslationService>().Object, approvals.Object,
-            new CustomerSettings(), new Mock<IHtmlSanitizationService>().Object);
+            new CustomerSettings(), new Mock<IHtmlSanitizationService>().Object,
+            new Mock<ICourseService>().Object, new Mock<IGroupService>().Object, new CourseSettings(),
+            new AclService(new AccessControlConfig()));
     }
 
     private Task<OrderDetailsModel> Details(string customerId)

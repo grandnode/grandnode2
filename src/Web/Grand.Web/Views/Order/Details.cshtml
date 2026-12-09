@@ -529,6 +529,14 @@
                                                     <a href="@Url.RouteUrl("GetLicense", new { orderItemId = item.OrderItemGuid })">@Loc["DownloadableProducts.Fields.DownloadLicense"]</a>
                                                 </div>
                                             }
+                                            @if (!string.IsNullOrEmpty(item.CourseSeName))
+                                            {
+                                                <div class="course">
+                                                    <a href="@Url.RouteUrl("Course", new { SeName = item.CourseSeName })">
+                                                        <i class="b-icon bi bi-mortarboard me-1" aria-hidden="true"></i>@Loc["Order.GoToCourse"]
+                                                    </a>
+                                                </div>
+                                            }
                                             @await Component.InvokeAsync("Widget", new { widgetZone = "orderdetails_product_line", additionalData = item.Id })
                                         </div>
                                     </td>
