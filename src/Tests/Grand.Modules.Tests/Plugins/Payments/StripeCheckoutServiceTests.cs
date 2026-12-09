@@ -12,7 +12,7 @@ using Grand.Domain.Payments;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Mediator;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Payments.StripeCheckout;
@@ -27,7 +27,9 @@ public class StripeCheckoutServiceTests
     private const string WebhookSecret = "whsec_test";
 
     private FakeStripeHandler _handler;
+    private Mock<ILogger<StripeCheckoutService>> _logger;
     private Mock<IMediator> _mediator;
+    private Mock<IOrderService> _orderService;
     private Mock<IPaymentTransactionService> _paymentTransactionService;
     private Mock<IRecurringPaymentService> _recurringPaymentService;
     private TestStripeCheckoutService _service;
@@ -39,7 +41,9 @@ public class StripeCheckoutServiceTests
         _settingService = new Mock<ISettingService>();
         _settingService.Setup(s => s.LoadSetting<StripeCheckoutPaymentSettings>("s2"))
             .ReturnsAsync(new StripeCheckoutPaymentSettings { ApiKey = "sk_s2" });
+        _logger = new Mock<ILogger<StripeCheckoutService>>();
         _mediator = new Mock<IMediator>();
+        _orderService = new Mock<IOrderService>();
         _paymentTransactionService = new Mock<IPaymentTransactionService>();
         _recurringPaymentService = new Mock<IRecurringPaymentService>();
         var storeContext = new Mock<IStoreContext>();
@@ -51,7 +55,7 @@ public class StripeCheckoutServiceTests
             new StripeCheckoutPaymentSettings {
                 ApiKey = "sk_current", WebhookEndpointSecret = WebhookSecret, Line = "Order {0}"
             },
-            NullLogger<StripeCheckoutService>.Instance, _mediator.Object,
+            _logger.Object, _mediator.Object, _orderService.Object,
             _paymentTransactionService.Object, _recurringPaymentService.Object, _settingService.Object);
     }
 
@@ -441,11 +445,13 @@ public class StripeCheckoutServiceTests
     }
 
     private PaymentTransaction SetupInitialPayment(bool canMarkPaid = true, double amount = 19.99,
-        string paymentMethod = StripeCheckoutDefaults.ProviderSystemName)
+        string paymentMethod = StripeCheckoutDefaults.ProviderSystemName,
+        TransactionStatus status = TransactionStatus.Pending)
     {
         var transaction = new PaymentTransaction {
             Id = "t1", StoreId = "s2", CurrencyCode = "USD", TransactionAmount = amount,
-            PaymentMethodSystemName = paymentMethod
+            PaymentMethodSystemName = paymentMethod, OrderGuid = Order().OrderGuid, OrderCode = "1001",
+            TransactionStatus = status
         };
         _paymentTransactionService.Setup(x => x.GetOrderByGuid(Order().OrderGuid)).ReturnsAsync(transaction);
         _mediator.Setup(x => x.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), It.IsAny<CancellationToken>()))
@@ -548,15 +554,55 @@ public class StripeCheckoutServiceTests
             Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
     }
 
+    private void VerifyErrorLogged(Times times, params string[] fragments)
+    {
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((v, _) => fragments.All(f => v!.ToString()!.Contains(f))),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
+    }
+
     //a resent event, or one racing staff, finds the order paid already
     [TestMethod]
     public async Task WebHook_PaymentIntentForAnOrderPaidAlready_SucceedsWithoutPayingTwice()
     {
-        SetupInitialPayment(canMarkPaid: false);
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
+        _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
+            .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Paid });
 
         Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
 
         _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyErrorLogged(Times.Never());
+    }
+
+    //marking it paid failed after the payment was saved as paid: a resend cannot repair the order, staff must
+    [TestMethod]
+    public async Task WebHook_PaymentIntentForAPaidPaymentOfAnUnpaidOrder_LogsTheOrderForStaff()
+    {
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
+        _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
+            .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Pending });
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyErrorLogged(Times.Once(), "evt_1", "#1001", "pi_5", "manual attention");
+    }
+
+    //Stripe took the money for a payment the shop no longer takes: nothing is recorded, staff must refund it
+    [TestMethod]
+    [DataRow(TransactionStatus.Canceled)]
+    [DataRow(TransactionStatus.Voided)]
+    [DataRow(TransactionStatus.Refunded)]
+    public async Task WebHook_PaymentIntentForAPaymentThatCannotBePaid_LogsIt(TransactionStatus status)
+    {
+        SetupInitialPayment(canMarkPaid: false, status: status);
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _orderService.VerifyNoOtherCalls();
+        VerifyErrorLogged(Times.Once(), "evt_1", "#1001", "pi_5", status.ToString());
     }
 
     [TestMethod]
@@ -667,12 +713,13 @@ public class StripeCheckoutServiceTests
         FakeStripeHandler handler,
         IContextAccessor contextAccessor,
         StripeCheckoutPaymentSettings settings,
-        Microsoft.Extensions.Logging.ILogger<StripeCheckoutService> logger,
+        ILogger<StripeCheckoutService> logger,
         IMediator mediator,
+        IOrderService orderService,
         IPaymentTransactionService paymentTransactionService,
         IRecurringPaymentService recurringPaymentService,
         ISettingService settingService)
-        : StripeCheckoutService(contextAccessor, settings, logger, mediator, paymentTransactionService,
+        : StripeCheckoutService(contextAccessor, settings, logger, mediator, orderService, paymentTransactionService,
             recurringPaymentService, settingService)
     {
         protected override IStripeClient CreateStripeClient(string apiKey)

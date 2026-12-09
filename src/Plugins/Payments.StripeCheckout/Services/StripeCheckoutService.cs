@@ -34,6 +34,7 @@ public class StripeCheckoutService : IStripeCheckoutService
 
     private readonly ILogger<StripeCheckoutService> _logger;
     private readonly IMediator _mediator;
+    private readonly IOrderService _orderService;
     private readonly IPaymentTransactionService _paymentTransactionService;
     private readonly IRecurringPaymentService _recurringPaymentService;
     private readonly ISettingService _settingService;
@@ -45,6 +46,7 @@ public class StripeCheckoutService : IStripeCheckoutService
         StripeCheckoutPaymentSettings stripeCheckoutPaymentSettings,
         ILogger<StripeCheckoutService> logger,
         IMediator mediator,
+        IOrderService orderService,
         IPaymentTransactionService paymentTransactionService,
         IRecurringPaymentService recurringPaymentService,
         ISettingService settingService)
@@ -53,6 +55,7 @@ public class StripeCheckoutService : IStripeCheckoutService
         _stripeCheckoutPaymentSettings = stripeCheckoutPaymentSettings;
         _logger = logger;
         _mediator = mediator;
+        _orderService = orderService;
         _paymentTransactionService = paymentTransactionService;
         _recurringPaymentService = recurringPaymentService;
         _settingService = settingService;
@@ -381,9 +384,12 @@ public class StripeCheckoutService : IStripeCheckoutService
             if (!PaysTheOrder(paymentTransaction, paymentIntent.Amount, paymentIntent.Id))
                 return;
 
-            //paid by an earlier delivery of this event, or by staff
             if (!await _mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }))
+            {
+                //the webhook answers 200 either way: sending the event again cannot change what is logged here
+                await LogPaymentNotMarkedAsPaid(eventId, paymentTransaction, paymentIntent.Id);
                 return;
+            }
 
             try
             {
@@ -408,6 +414,28 @@ public class StripeCheckoutService : IStripeCheckoutService
         {
             _logger.LogError("order_guid can't get from metadata or orderGuid is not valid");
         }
+    }
+
+    private async Task LogPaymentNotMarkedAsPaid(string eventId, PaymentTransaction paymentTransaction,
+        string paymentIntentId)
+    {
+        if (paymentTransaction.TransactionStatus != TransactionStatus.Paid)
+        {
+            _logger.LogError("Stripe event {EventId}: payment {PaymentIntentId} took the money for order #{OrderCode}, " +
+                             "whose payment is {TransactionStatus}; nothing was recorded",
+                eventId, paymentIntentId, paymentTransaction.OrderCode, paymentTransaction.TransactionStatus);
+            return;
+        }
+
+        //paid by an earlier delivery of this event, or by staff
+        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+        if (order?.PaymentStatusId == PaymentStatus.Paid)
+            return;
+
+        //marking it paid failed after the payment was saved, so it cannot be done again
+        _logger.LogError("Stripe event {EventId}: the payment of order #{OrderCode} is recorded as paid by payment " +
+                         "{PaymentIntentId}, but the order is not; the order needs manual attention",
+            eventId, paymentTransaction.OrderCode, paymentIntentId);
     }
 
     private async Task<Session> CreateUrlSession(Order order)
