@@ -58,10 +58,6 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
             await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = request.Order },
                 cancellationToken);
 
-            //return back the amount taken from gift vouchers
-            await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order },
-                cancellationToken);
-
             //reduce (cancel) back loyalty points (previously awarded for this order)
             await _mediator.Send(new ReduceLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
 
@@ -80,6 +76,10 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
             //cancel bid
             await _auctionService.CancelBidByOrder(request.Order.Id);
         }
+
+        //return back the amount taken from gift vouchers; also for an order set to Cancelled by a status change,
+        //which skipped the cancel, while one cancelled the regular way has nothing left to return
+        await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order }, cancellationToken);
 
         //deactivate gift vouchers
         if (_orderSettings.DeactivateGiftVouchersAfterDeletingOrder)
