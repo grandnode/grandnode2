@@ -97,6 +97,32 @@ public class LiteDBContextTests
     }
 
     [TestMethod]
+    public async Task CreateIndex_UniqueWithFieldGivenByName_ThrowsAndLeavesNoUniqueIndex()
+    {
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
+            _context.CreateIndex(_repository,
+                OrderBuilder<SampleCollection>.Create().Ascending(x => x.Count).Ascending("Category.Name"),
+                "Count_CategoryName", true));
+
+        await _repository.InsertAsync(new SampleCollection { Count = 1 });
+        await _repository.InsertAsync(new SampleCollection { Count = 1 });
+        Assert.AreEqual(2, _repository.Table.Count(x => x.Count == 1));
+    }
+
+    [TestMethod]
+    public async Task CreateIndex_NonUniqueWithFieldGivenByName_IndexesTheOtherFields()
+    {
+        await _context.CreateIndex(_repository,
+            OrderBuilder<SampleCollection>.Create().Ascending(x => x.Count).Ascending("Category.Name"),
+            "Count_CategoryName");
+
+        await _repository.InsertAsync(new SampleCollection { Count = 1 });
+        await _repository.InsertAsync(new SampleCollection { Count = 1 });
+        Assert.IsTrue(_database.GetCollection("$indexes").Find("$.collection = 'SampleCollection'")
+            .Any(x => x["name"] == "Count" && !x["unique"].AsBoolean));
+    }
+
+    [TestMethod]
     public async Task InventoryIndexes_AllowManyNumbersPerProductAndYear()
     {
         var journal = new LiteDBRepository<InventoryJournal>(_database, new AuditInfoProvider());

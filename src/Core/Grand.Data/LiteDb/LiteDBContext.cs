@@ -43,9 +43,16 @@ public class LiteDBContext : IDatabaseContext
     {
         ArgumentNullException.ThrowIfNullOrEmpty(indexName);
         //duplicates on a unique index must reach the caller
+        var fields = orderBuilder.Fields.ToList();
+        //a field given by name is a path into an array of documents (e.g. "OrderItems.ProductId"); LiteDB indexes
+        //such a path element by element, so it cannot be a part of a unique key - fail rather than narrow the key
+        if (unique && fields.Any(x => x.selector == null))
+            throw new NotSupportedException(
+                $"LiteDB cannot build the unique index {indexName} over a field given by name");
+
         var col = _database.GetCollection<T>();
-        var selectors = orderBuilder.Fields.Where(x => x.selector != null).Select(x => x.selector!).ToList();
-        var compound = selectors.Count > 1;
+        var selectors = fields.Where(x => x.selector != null).Select(x => x.selector!).ToList();
+        var compound = fields.Count > 1;
 
         //LiteDB has no compound indexes - every field gets an index of its own for the lookups, unique only when it
         //is the whole key
