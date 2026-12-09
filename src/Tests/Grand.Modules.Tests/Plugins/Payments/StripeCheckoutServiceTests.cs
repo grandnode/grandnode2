@@ -536,6 +536,29 @@ public class StripeCheckoutServiceTests
         _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    //the customer paid: an order left pending must make the webhook fail, so Stripe sends the event again
+    [TestMethod]
+    public async Task WebHook_PaymentIntentMarkAsPaidFails_Throws_SoStripeSendsItAgain()
+    {
+        SetupInitialPayment();
+        _mediator.Setup(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+    }
+
+    //a resent event, or one racing staff, finds the order paid already
+    [TestMethod]
+    public async Task WebHook_PaymentIntentForAnOrderPaidAlready_SucceedsWithoutPayingTwice()
+    {
+        SetupInitialPayment(canMarkPaid: false);
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [TestMethod]
     public async Task WebHook_InvoicePaidForTheSubscriptionStartAgain_RecordsTheCycleWithoutPayingTwice()
     {

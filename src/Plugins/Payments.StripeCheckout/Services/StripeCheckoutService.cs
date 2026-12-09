@@ -200,12 +200,12 @@ public class StripeCheckoutService : IStripeCheckoutService
             throw;
         }
 
-        //a recurring payment event that fails throws, so the webhook answers with an error and Stripe sends it
-        //again; the recurring payment commands record each report once
+        //an event that fails throws, so the webhook answers with an error and Stripe sends it again; the recurring
+        //payment commands record each report once, and an order paid already is not paid again
         switch (stripeEvent.Type)
         {
             case EventTypes.PaymentIntentSucceeded:
-                await CreatePaymentTransaction(stripeEvent.Data.Object as PaymentIntent);
+                await CreatePaymentTransaction(stripeEvent.Id, stripeEvent.Data.Object as PaymentIntent);
                 return true;
             case EventTypes.CheckoutSessionCompleted:
                 await RecordSubscriptionStarted(stripeEvent.Data.Object as Session);
@@ -360,7 +360,7 @@ public class StripeCheckoutService : IStripeCheckoutService
                subscription.Metadata?.TryGetValue(RecurringPaymentIdKey, out recurringPaymentId) == true;
     }
 
-    private async Task CreatePaymentTransaction(PaymentIntent? paymentIntent)
+    private async Task CreatePaymentTransaction(string eventId, PaymentIntent? paymentIntent)
     {
         //a subscription's payments carry no order: its invoices record them
         if (paymentIntent?.Metadata?.ContainsKey(OrderGuidKey) != true)
@@ -381,6 +381,10 @@ public class StripeCheckoutService : IStripeCheckoutService
             if (!PaysTheOrder(paymentTransaction, paymentIntent.Amount, paymentIntent.Id))
                 return;
 
+            //paid by an earlier delivery of this event, or by staff
+            if (!await _mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }))
+                return;
+
             try
             {
                 paymentTransaction.AuthorizationTransactionId = paymentIntent.Id;
@@ -394,7 +398,10 @@ public class StripeCheckoutService : IStripeCheckoutService
             }
             catch (Exception e)
             {
-                _logger.LogError(e, "Error in CreatePaymentTransaction");
+                //the customer paid: the webhook answers with an error, so Stripe sends the event again
+                _logger.LogError(e, "Stripe event {EventId}: order #{OrderCode} could not be marked as paid by payment {PaymentIntentId}",
+                    eventId, paymentTransaction.OrderCode, paymentIntent.Id);
+                throw;
             }
         }
         else
