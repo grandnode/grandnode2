@@ -182,6 +182,19 @@ public class OrderReportServiceTests
     }
 
     [TestMethod]
+    public async Task GetOrderAverageReportLine_CurrencyRateNotPositive_LeavesTheOrderOutOfTheSums()
+    {
+        await _orderRepository.InsertAsync(new Order { OrderTotal = 10, CurrencyRate = 1 });
+        await _orderRepository.InsertAsync(new Order { OrderTotal = 30, CurrencyRate = 0 });
+        await _orderRepository.InsertAsync(new Order { OrderTotal = 30, CurrencyRate = double.NaN });
+
+        var result = await _service.GetOrderAverageReportLine();
+
+        Assert.AreEqual(3, result.CountOrders);
+        Assert.AreEqual(10, result.SumOrders);
+    }
+
+    [TestMethod]
     public async Task ProductsNeverSold_ExcludesSoldProducts()
     {
         var sold = new Product { Name = "a", Published = true, ProductTypeId = ProductType.SimpleProduct };

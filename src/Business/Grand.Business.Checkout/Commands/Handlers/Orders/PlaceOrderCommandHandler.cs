@@ -623,7 +623,10 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         details.Currency = customerCurrency;
         var primaryStoreCurrency = await _currencyService.GetPrimaryStoreCurrency() ??
                                    throw new GrandException("The primary store currency is not set");
-        details.CurrencyRate = Math.Round(customerCurrency.Rate / primaryStoreCurrency.Rate, 6);
+        var currencyRate = customerCurrency.Rate / primaryStoreCurrency.Rate;
+        //rounding a very small rate to 6 decimals would store 0, which order reports cannot divide by
+        var roundedCurrencyRate = Math.Round(currencyRate, 6);
+        details.CurrencyRate = roundedCurrencyRate > 0 ? roundedCurrencyRate : currencyRate;
         details.PrimaryCurrencyCode = primaryStoreCurrency.CurrencyCode;
 
         //customer language

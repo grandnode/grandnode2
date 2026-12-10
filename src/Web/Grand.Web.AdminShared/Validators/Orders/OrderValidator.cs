@@ -12,8 +12,8 @@ public class OrderValidator : BaseGrandValidator<OrderModel>
         IRequestTranslationService translationService)
         : base(validators)
     {
-        //order reports divide by the currency rate; an empty field binds as 0
-        RuleFor(x => x.CurrencyRate).GreaterThan(0)
+        //order reports divide by the currency rate; an empty field binds as 0, and the binder accepts NaN and Infinity
+        RuleFor(x => x.CurrencyRate).Must(rate => double.IsFinite(rate) && rate > 0)
             .WithMessage(translationService.GetResource("Admin.Configuration.Currencies.Fields.Rate.Range"));
     }
 }

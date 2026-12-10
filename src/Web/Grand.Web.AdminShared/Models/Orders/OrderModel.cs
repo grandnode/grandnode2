@@ -170,7 +170,7 @@ public class OrderModel : BaseEntityModel
     public string? CurrencyCode { get; set; }
 
     [GrandResourceDisplayName("Admin.Orders.Fields.CurrencyRate")]
-    [UIHint("DoubleN4")]
+    [UIHint("DoubleN6")]
     public double CurrencyRate { get; set; }
 
     //edit totals

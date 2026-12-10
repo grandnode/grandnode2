@@ -128,7 +128,7 @@ public class CurrencyController : BaseAdminController
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     public async Task<IActionResult> ApplyRate(string currencyCode, string rate)
     {
-        if (!double.TryParse(rate, NumberStyles.Float, CultureInfo.InvariantCulture, out var _rate) || _rate <= 0)
+        if (!double.TryParse(rate, NumberStyles.Float, CultureInfo.InvariantCulture, out var _rate) || !double.IsFinite(_rate) || _rate <= 0)
             return BadRequest();
 
         var currency = await _currencyService.GetCurrencyByCode(currencyCode);

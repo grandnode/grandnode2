@@ -22,7 +22,9 @@ public class OrderValidatorTests
     [TestMethod]
     [DataRow(0.0)]
     [DataRow(-1.0)]
-    public async Task CurrencyRateNotPositive_IsInvalid(double rate)
+    [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    public async Task CurrencyRateNotPositiveOrNotFinite_IsInvalid(double rate)
     {
         var result = await _validator.ValidateAsync(new OrderModel { CurrencyRate = rate });
 
