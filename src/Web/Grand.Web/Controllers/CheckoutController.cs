@@ -782,7 +782,9 @@ public class CheckoutController : BasePublicController
             if (order == null)
                 return RedirectToRoute("HomePage");
 
-            if (paymentTransaction.OrderGuid != order.OrderGuid)
+            //only the customer who placed the order continues to its payment, in the store it was placed in
+            if (order.Deleted || order.CustomerId != _contextAccessor.WorkContext.CurrentCustomer.Id ||
+                order.StoreId != _contextAccessor.StoreContext.CurrentStore.Id)
                 return RedirectToRoute("HomePage");
 
             var paymentMethod =
