@@ -57,4 +57,23 @@ public class CancelOrderItemCommandHandlerTests
             c => c.AdjustReserved(It.IsAny<Product>(), It.IsAny<int>(), It.IsAny<IList<CustomAttribute>>(),
                 It.IsAny<string>()), Times.Once);
     }
+
+    [TestMethod]
+    public async Task Handle_SetsCancelAmountToTheUnitPriceTimesTheCanceledQuantity()
+    {
+        var command = new CancelOrderItemCommand {
+            Order = new Order { Id = "id" },
+            OrderItem = new OrderItem {
+                Id = "item", Quantity = 4, OpenQty = 3, UnitPriceInclTax = 50, Status = OrderItemStatus.Open
+            }
+        };
+
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder(It.IsAny<string>())).ReturnsAsync(new List<Shipment>());
+        _productServiceMock.Setup(a => a.GetProductById(It.IsAny<string>(), false)).Returns(() =>
+            Task.FromResult(new Product { Id = "2", Published = true, Price = 10 }));
+        await _handler.Handle(command, default);
+
+        Assert.AreEqual(3, command.OrderItem.CancelQty);
+        Assert.AreEqual(150, command.OrderItem.CancelAmount);
+    }
 }
