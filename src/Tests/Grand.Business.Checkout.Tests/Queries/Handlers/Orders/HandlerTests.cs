@@ -205,10 +205,40 @@ public class HandlerTests
         var result = await canPartiallyRefundQueryHandler.Handle(
             new CanPartiallyRefundQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsTrue(result);
+    }
+
+    [TestMethod]
+    public async Task CanPartiallyRefundQueryHandler_PartialPaid_LimitsTheRefundToThePaidAmount()
+    {
+        var handler = new CanPartiallyRefundQueryHandler(_paymentServiceMock.Object);
+        var paymentTransaction = new PaymentTransaction
+            { TransactionStatus = TransactionStatus.PartialPaid, TransactionAmount = 100, PaidAmount = 30, RefundedAmount = 10 };
+
+        Assert.IsTrue(await handler.Handle(
+            new CanPartiallyRefundQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 20 },
+            CancellationToken.None));
+        Assert.IsFalse(await handler.Handle(
+            new CanPartiallyRefundQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 21 },
+            CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task CanPartiallyRefundOfflineQueryHandler_PartialPaid_LimitsTheRefundToThePaidAmount()
+    {
+        var handler = new CanPartiallyRefundOfflineQueryHandler();
+        var paymentTransaction = new PaymentTransaction
+            { TransactionStatus = TransactionStatus.PartialPaid, TransactionAmount = 100, PaidAmount = 30, RefundedAmount = 10 };
+
+        Assert.IsTrue(await handler.Handle(
+            new CanPartiallyRefundOfflineQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 20 },
+            CancellationToken.None));
+        Assert.IsFalse(await handler.Handle(
+            new CanPartiallyRefundOfflineQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 21 },
+            CancellationToken.None));
     }
 
     [TestMethod]
