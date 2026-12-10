@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -49,22 +50,16 @@ public class PartiallyRefundOfflineCommandHandler : IRequestHandler<PartiallyRef
             throw new GrandException("You can't partially refund (offline) this order");
 
         paymentTransaction.RefundedAmount += amountToRefund;
-        paymentTransaction.TransactionStatus = paymentTransaction.RefundedAmount >= paymentTransaction.TransactionAmount
-            ? TransactionStatus.Refunded
-            : TransactionStatus.PartiallyRefunded;
+        //refunded once all that was paid is back
+        paymentTransaction.TransactionStatus = paymentTransaction.TransactionStatusAfterRefund();
         await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
         var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
         ArgumentNullException.ThrowIfNull(order);
 
-        //total amount refunded
-        var totalAmountRefunded = order.RefundedAmount + amountToRefund;
-
         //update order info
-        order.RefundedAmount = totalAmountRefunded;
-        order.PaymentStatusId = order.RefundedAmount >= order.OrderTotal
-            ? PaymentStatus.Refunded
-            : PaymentStatus.PartiallyRefunded;
+        order.RefundedAmount += amountToRefund;
+        order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
         await _orderService.UpdateOrder(order);
 
 

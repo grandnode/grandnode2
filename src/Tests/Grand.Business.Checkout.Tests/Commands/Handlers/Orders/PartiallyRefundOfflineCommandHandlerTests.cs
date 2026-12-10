@@ -50,4 +50,25 @@ public class PartiallyRefundOfflineCommandHandlerTests
         _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
         _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Once);
     }
+
+    [TestMethod]
+    [DataRow(10, TransactionStatus.PartiallyRefunded, PaymentStatus.PartiallyRefunded)]
+    [DataRow(30, TransactionStatus.Refunded, PaymentStatus.Refunded)]
+    public async Task Handle_PartlyPaid_RefundedOnceAllThatWasPaidIsBack(double amount,
+        TransactionStatus transactionStatus, PaymentStatus paymentStatus)
+    {
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 30, TransactionStatus = TransactionStatus.PartialPaid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 30 };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundOfflineQuery>(), default)).ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+
+        await _handler.Handle(
+            new PartiallyRefundOfflineCommand { PaymentTransaction = transaction, AmountToRefund = amount }, default);
+
+        Assert.AreEqual(transactionStatus, transaction.TransactionStatus);
+        Assert.AreEqual(amount, order.RefundedAmount);
+        Assert.AreEqual(paymentStatus, order.PaymentStatusId);
+    }
 }

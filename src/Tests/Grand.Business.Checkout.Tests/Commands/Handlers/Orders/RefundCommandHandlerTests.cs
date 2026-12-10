@@ -59,4 +59,37 @@ public class RefundCommandHandlerTests
         _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
         _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Once);
     }
+
+    [TestMethod]
+    public async Task Handle_PartlyPaid_AllThatWasPaidBack_OrderRefunded()
+    {
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 30, TransactionStatus = TransactionStatus.PartialPaid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 30 };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(
+            new RefundPaymentResult { NewTransactionStatus = TransactionStatus.Refunded });
+
+        await _handler.Handle(new RefundCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        Assert.AreEqual(30, transaction.RefundedAmount);
+        Assert.AreEqual(30, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+    }
+
+    [TestMethod]
+    public async Task Handle_ProviderGivesNoStatus_TransactionRefunded()
+    {
+        //left pending, the transaction could be marked as paid again
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order { OrderTotal = 100 });
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(new RefundPaymentResult());
+
+        await _handler.Handle(new RefundCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+    }
 }

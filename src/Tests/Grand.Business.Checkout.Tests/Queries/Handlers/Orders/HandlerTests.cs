@@ -264,7 +264,7 @@ public class HandlerTests
         var result = await canRefundOfflineQueryHandler.Handle(
             new CanRefundOfflineQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsTrue(result);
@@ -286,6 +286,37 @@ public class HandlerTests
     }
 
     [TestMethod]
+    public async Task CanRefundQueryHandler_NothingPaid_False()
+    {
+        var canRefundQueryHandler = new CanRefundQueryHandler(_paymentServiceMock.Object);
+
+        var result = await canRefundQueryHandler.Handle(
+            new CanRefundQuery {
+                PaymentTransaction = new PaymentTransaction
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+            }, CancellationToken.None);
+
+        Assert.IsFalse(result);
+    }
+
+    [TestMethod]
+    [DataRow(TransactionStatus.PartialPaid, 30, true)]
+    [DataRow(TransactionStatus.Paid, 0, false)]
+    public async Task CanRefundOfflineQueryHandler_WhatWasPaid(TransactionStatus status, double paidAmount,
+        bool expected)
+    {
+        var canRefundOfflineQueryHandler = new CanRefundOfflineQueryHandler();
+
+        var result = await canRefundOfflineQueryHandler.Handle(
+            new CanRefundOfflineQuery {
+                PaymentTransaction = new PaymentTransaction
+                    { TransactionStatus = status, TransactionAmount = 100, PaidAmount = paidAmount }
+            }, CancellationToken.None);
+
+        Assert.AreEqual(expected, result);
+    }
+
+    [TestMethod]
     public async Task CanRefundQueryHandler_HandleTest_Paid_True()
     {
         //Arrange
@@ -294,7 +325,7 @@ public class HandlerTests
         var result = await canRefundQueryHandler.Handle(
             new CanRefundQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsTrue(result);

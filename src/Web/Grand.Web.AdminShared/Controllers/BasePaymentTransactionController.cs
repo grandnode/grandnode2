@@ -1,4 +1,5 @@
 using Grand.Business.Core.Commands.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Common.Directory;
@@ -209,7 +210,7 @@ public abstract class BasePaymentTransactionController(
             CanPartiallyPaidOffline = await mediator.Send(new CanPartiallyPaidOfflineQuery { PaymentTransaction = paymentTransaction, AmountToPaid = 0 }),
             CanVoid = await mediator.Send(new CanVoidQuery { PaymentTransaction = paymentTransaction }),
             CanVoidOffline = await mediator.Send(new CanVoidOfflineQuery { PaymentTransaction = paymentTransaction }),
-            MaxAmountToRefund = paymentTransaction.PaidAmount - paymentTransaction.RefundedAmount,
+            MaxAmountToRefund = paymentTransaction.AmountLeftToRefund(),
             MaxAmountToPaid = paymentTransaction.TransactionAmount - paymentTransaction.PaidAmount
         };
 
@@ -352,7 +353,7 @@ public abstract class BasePaymentTransactionController(
 
         var model = new PaymentTransactionModel {
             Id = paymentTransaction.Id,
-            MaxAmountToRefund = paymentTransaction.PaidAmount - paymentTransaction.RefundedAmount,
+            MaxAmountToRefund = paymentTransaction.AmountLeftToRefund(),
             CurrencyCode = paymentTransaction.CurrencyCode
         };
 
@@ -372,7 +373,7 @@ public abstract class BasePaymentTransactionController(
             if (amountToRefund <= 0)
                 throw new GrandException("Enter amount to refund");
 
-            var maxAmountToRefund = paymentTransaction.PaidAmount - paymentTransaction.RefundedAmount;
+            var maxAmountToRefund = paymentTransaction.AmountLeftToRefund();
             if (amountToRefund > maxAmountToRefund)
                 amountToRefund = maxAmountToRefund;
 

@@ -25,6 +25,10 @@ public class CanRefundQueryHandler : IRequestHandler<CanRefundQuery, bool>
         if (paymentTransaction.RefundedAmount > 0)
             return false;
 
+        //the refund gives back what was paid, so nothing paid leaves nothing to refund
+        if (paymentTransaction.PaidAmount <= 0)
+            return false;
+
         //if (order.OrderStatus == OrderStatus.Cancelled)
         //    return false;
         return paymentTransaction.TransactionStatus is TransactionStatus.Paid or TransactionStatus.PartialPaid
