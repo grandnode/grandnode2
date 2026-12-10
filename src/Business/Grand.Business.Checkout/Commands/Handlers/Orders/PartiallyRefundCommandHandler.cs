@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -78,12 +79,9 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
                 //total amount refunded
                 if (paymentTransaction.TransactionStatus == TransactionStatus.Refunded)
                 {
-                    var totalAmountRefunded = order.RefundedAmount + amountToRefund;
-
-                    order.RefundedAmount = totalAmountRefunded;
-                    order.PaymentStatusId = order.RefundedAmount == order.OrderTotal
-                        ? PaymentStatus.Refunded
-                        : PaymentStatus.PartiallyRefunded;
+                    //refunded once all that was paid is back
+                    order.RefundedAmount += amountToRefund;
+                    order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
                     await _orderService.UpdateOrder(order);
 
                     //check order status
