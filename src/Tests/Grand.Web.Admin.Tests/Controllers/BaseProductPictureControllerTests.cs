@@ -1,7 +1,10 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Localization;
+using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Media;
+using Grand.Domain.Permissions;
 using Grand.Web.AdminShared.Controllers;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Catalog;
@@ -9,6 +12,7 @@ using Grand.Web.AdminShared.Models.Orders;
 using Grand.Web.Common.DataSource;
 using Grand.Web.Common.Localization;
 using Grand.Web.Common.Security.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -251,5 +255,50 @@ public class BaseProductPictureControllerTests : ProductControllerTestsBase<Base
 
         Assert.IsInstanceOfType<JsonResult>(result);
         _productPictureViewModelServiceMock.Verify(s => s.DeleteProductPicture(It.IsAny<ProductModel.ProductPictureModel>()), Times.Never);
+    }
+
+    // --- ProductPictureAdd ----------------------------------------------------------------------------
+
+    [TestMethod]
+    public async Task ProductPictureAdd_ContentTypeFollowsFileExtension()
+    {
+        var product = new Product { Id = "p1" };
+        _permissionServiceMock.Setup(p => p.Authorize(PermissionSystemName.Pictures)).ReturnsAsync(true);
+        _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        var file = new Mock<IFormFile>();
+        file.Setup(f => f.FileName).Returns("picture.png");
+        file.Setup(f => f.ContentType).Returns("text/html");
+        file.Setup(f => f.OpenReadStream()).Returns(() => new MemoryStream([1, 2, 3]));
+        var pictureService = new Mock<IPictureService>();
+        pictureService.Setup(p => p.InsertPicture(It.IsAny<byte[]>(), It.IsAny<string>(), null, null, null, true,
+                Reference.Product, "p1", false))
+            .ReturnsAsync(new Picture { Id = "pic1" });
+
+        await _controller.ProductPictureAdd(new FormFileCollection { file.Object }, Reference.Product, "p1",
+            pictureService.Object, new MediaSettings { AllowedFileTypes = ".png" });
+
+        pictureService.Verify(p => p.InsertPicture(It.IsAny<byte[]>(), "image/png", null, null, null, true,
+            Reference.Product, "p1", false), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ProductPictureAdd_DisallowedExtension_DoesNotInsert()
+    {
+        var product = new Product { Id = "p1" };
+        _permissionServiceMock.Setup(p => p.Authorize(PermissionSystemName.Pictures)).ReturnsAsync(true);
+        _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        var file = new Mock<IFormFile>();
+        file.Setup(f => f.FileName).Returns("picture.html");
+        file.Setup(f => f.ContentType).Returns("image/png");
+        var pictureService = new Mock<IPictureService>();
+
+        await _controller.ProductPictureAdd(new FormFileCollection { file.Object }, Reference.Product, "p1",
+            pictureService.Object, new MediaSettings { AllowedFileTypes = ".png" });
+
+        pictureService.Verify(p => p.InsertPicture(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<Reference>(), It.IsAny<string>(),
+            It.IsAny<bool>()), Times.Never);
     }
 }

@@ -105,6 +105,32 @@ public class PictureServiceTests
     }
 
     [TestMethod]
+    [DataRow("image/jpeg", "jpeg")]
+    [DataRow("image/pjpeg", "jpg")]
+    [DataRow("image/png", "png")]
+    [DataRow("image/x-png", "png")]
+    [DataRow("image/gif", "gif")]
+    [DataRow("image/webp", "webp")]
+    [DataRow("image/x-icon", "ico")]
+    [DataRow("image/PNG", "PNG")]
+    [DataRow("text/html", "unknown")]
+    [DataRow("image/svg+xml", "unknown")]
+    [DataRow("image/html", "unknown")]
+    [DataRow("a/..\\..\\x.aspx", "unknown")]
+    public async Task LoadPictureBinary_FromFile_FileExtensionNamesImageFormatOnly(string mimeType, string extension)
+    {
+        string? path = null;
+        _mediaFileStoreMock.Setup(c => c.GetFileInfo(It.IsAny<string>()))
+            .Callback<string>(p => path = p)
+            .ReturnsAsync((IFileStoreEntry?)null);
+
+        await _service.LoadPictureBinary(new Picture { Id = "id", MimeType = mimeType }, false);
+
+        Assert.IsNotNull(path);
+        Assert.IsTrue(path.EndsWith($"/id_0.{extension}"), path);
+    }
+
+    [TestMethod]
     public async Task GetPictureUrl_InovkeCacheQuery()
     {
         await _service.GetPictureUrl("picture id");
