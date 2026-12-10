@@ -695,8 +695,8 @@ public class OrderViewModelService : IOrderViewModelService
         model.PaymentStatus = _enumTranslationService.GetTranslationEnum(order.PaymentStatusId);
         model.PaymentStatusEnum = order.PaymentStatusId;
 
-        // Vendor's original service never populated PaymentTransactionId, PrimaryStoreCurrencyCode
-        // or MaxAmountToRefund either - same gate as the totals block above (final review I2).
+        // Vendor's original service never populated PaymentTransactionId or PrimaryStoreCurrencyCode
+        // either - same gate as the totals block above (final review I2).
         if (_scope.DefaultVendorId is null)
         {
             var pt = await _paymentTransactionService.GetOrderByGuid(order.OrderGuid);
@@ -704,7 +704,6 @@ public class OrderViewModelService : IOrderViewModelService
                 model.PaymentTransactionId = pt.Id;
 
             model.PrimaryStoreCurrencyCode = order.PrimaryCurrencyCode;
-            model.MaxAmountToRefund = pt?.AmountLeftToRefund() ?? 0;
         }
 
         #endregion

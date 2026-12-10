@@ -130,7 +130,7 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     public async Task<RefundPaymentResult> Refund(RefundPaymentRequest refundPaymentRequest)
     {
         var result = new RefundPaymentResult {
-            //a partial refund leaves the status to the handler, which compares the refunded amount with the total
+            //a partial refund leaves the status to the handler, which compares the refunded amount with the paid amount
             NewTransactionStatus = refundPaymentRequest.IsPartialRefund
                 ? TransactionStatus.Pending
                 : TransactionStatus.Refunded
