@@ -99,6 +99,21 @@ public class RefundCommandHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_ProviderGivesNoStatus_TransactionRefunded()
+    {
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order { OrderTotal = 100 });
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(
+            new RefundPaymentResult());
+
+        await _handler.Handle(new RefundCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+    }
+
+    [TestMethod]
     public async Task Handle_CannotRefund_Throws_AndRefundsNothing()
     {
         //Arrange: part of the payment was refunded already, so a full refund would count it twice

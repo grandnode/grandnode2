@@ -132,6 +132,31 @@ public static class PaymentExtensions
     }
 
     /// <summary>
+    ///     Gets the status of a payment transaction after a refund: refunded once all that was paid is back
+    /// </summary>
+    /// <param name="paymentTransaction">Payment transaction, with the refund counted in its refunded amount</param>
+    /// <returns>Refunded or partially refunded</returns>
+    public static TransactionStatus TransactionStatusAfterRefund(this PaymentTransaction paymentTransaction)
+    {
+        return paymentTransaction.AmountLeftToRefund() > 0
+            ? TransactionStatus.PartiallyRefunded
+            : TransactionStatus.Refunded;
+    }
+
+    /// <summary>
+    ///     Gets the payment status of an order after a refund of its payment transaction: refunded once all that was
+    ///     paid is back
+    /// </summary>
+    /// <param name="paymentTransaction">Payment transaction, with the refund counted in its refunded amount</param>
+    /// <returns>Refunded or partially refunded</returns>
+    public static PaymentStatus PaymentStatusAfterRefund(this PaymentTransaction paymentTransaction)
+    {
+        return paymentTransaction.AmountLeftToRefund() > 0
+            ? PaymentStatus.PartiallyRefunded
+            : PaymentStatus.Refunded;
+    }
+
+    /// <summary>
     ///     Amounts paid or refunded in parts add up with floating-point residue (0.1 + 0.2 is not 0.3), which is
     ///     rounded off so that a transaction settled in full has nothing left. No currency has six decimals.
     /// </summary>

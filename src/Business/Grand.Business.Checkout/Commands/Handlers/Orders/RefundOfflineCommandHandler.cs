@@ -52,9 +52,7 @@ public class RefundOfflineCommandHandler : IRequestHandler<RefundOfflineCommand,
         var amountToRefund = paymentTransaction.PaidAmount;
 
         paymentTransaction.RefundedAmount += amountToRefund;
-        paymentTransaction.TransactionStatus = paymentTransaction.AmountLeftToRefund() > 0
-            ? TransactionStatus.PartiallyRefunded
-            : TransactionStatus.Refunded;
+        paymentTransaction.TransactionStatus = paymentTransaction.TransactionStatusAfterRefund();
         await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
 
@@ -63,9 +61,7 @@ public class RefundOfflineCommandHandler : IRequestHandler<RefundOfflineCommand,
 
         //update order info
         order.RefundedAmount += amountToRefund;
-        order.PaymentStatusId = paymentTransaction.AmountLeftToRefund() > 0
-            ? PaymentStatus.PartiallyRefunded
-            : PaymentStatus.Refunded;
+        order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
 
         await _orderService.UpdateOrder(order);
         await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,

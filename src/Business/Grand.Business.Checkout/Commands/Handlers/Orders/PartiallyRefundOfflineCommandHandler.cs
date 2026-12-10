@@ -53,10 +53,7 @@ public class PartiallyRefundOfflineCommandHandler : IRequestHandler<PartiallyRef
             throw new GrandException("You can't partially refund (offline) this order");
 
         paymentTransaction.RefundedAmount += amountToRefund;
-        //refunded once all that was paid is back
-        paymentTransaction.TransactionStatus = paymentTransaction.AmountLeftToRefund() > 0
-            ? TransactionStatus.PartiallyRefunded
-            : TransactionStatus.Refunded;
+        paymentTransaction.TransactionStatus = paymentTransaction.TransactionStatusAfterRefund();
         await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
         var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
@@ -64,9 +61,7 @@ public class PartiallyRefundOfflineCommandHandler : IRequestHandler<PartiallyRef
 
         //update order info
         order.RefundedAmount += amountToRefund;
-        order.PaymentStatusId = paymentTransaction.AmountLeftToRefund() > 0
-            ? PaymentStatus.PartiallyRefunded
-            : PaymentStatus.Refunded;
+        order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
         await _orderService.UpdateOrder(order);
         await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
             amountToRefund, command.CreatedBy, command.Reference, command.Note);

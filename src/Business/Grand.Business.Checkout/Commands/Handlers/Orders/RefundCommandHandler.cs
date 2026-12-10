@@ -66,18 +66,20 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
             result = await _paymentService.Refund(request);
             if (result.Success)
             {
-                paymentTransaction.TransactionStatus = result.NewTransactionStatus;
                 paymentTransaction.RefundedAmount += request.AmountToRefund;
+                //a provider that gives no status leaves the one the refunded amount comes to, as the partial
+                //refund sets it: a transaction left pending could be marked as paid again
+                paymentTransaction.TransactionStatus = result.NewTransactionStatus != TransactionStatus.Pending
+                    ? result.NewTransactionStatus
+                    : paymentTransaction.TransactionStatusAfterRefund();
                 await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
                 var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
                 ArgumentNullException.ThrowIfNull(order);
 
-                //update order info: refunded once all that was paid is back
+                //update order info
                 order.RefundedAmount += request.AmountToRefund;
-                order.PaymentStatusId = paymentTransaction.AmountLeftToRefund() > 0
-                    ? PaymentStatus.PartiallyRefunded
-                    : PaymentStatus.Refunded;
+                order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
                 await _orderService.UpdateOrder(order);
                 await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
                     request.AmountToRefund, command.CreatedBy);

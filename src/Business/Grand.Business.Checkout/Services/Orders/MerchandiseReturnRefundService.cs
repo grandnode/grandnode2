@@ -400,7 +400,7 @@ public class MerchandiseReturnRefundService(
         var underWay = refunded.Select(x => x.Refund).OfType<MerchandiseReturnRefund>()
             .Where(x => x.RefundedOnUtc == null && x.PaymentTransactionId == transaction.Id)
             .Sum(x => x.Amount);
-        return rounding.Round(transaction.PaidAmount - transaction.RefundedAmount - underWay);
+        return rounding.Round(transaction.AmountLeftToRefund() - underWay);
     }
 
     private static string Format(double amount)

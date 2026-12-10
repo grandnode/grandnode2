@@ -77,9 +77,7 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
                 //refund sets it: a transaction left pending could not be refunded again
                 paymentTransaction.TransactionStatus = result.NewTransactionStatus != TransactionStatus.Pending
                     ? result.NewTransactionStatus
-                    : paymentTransaction.AmountLeftToRefund() > 0
-                        ? TransactionStatus.PartiallyRefunded
-                        : TransactionStatus.Refunded;
+                    : paymentTransaction.TransactionStatusAfterRefund();
                 await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
                 var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
@@ -88,9 +86,7 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
                 //total amount refunded: every partial refund counts, whatever status the provider gave the
                 //transaction, as the offline partial refund counts it; refunded once all that was paid is back
                 order.RefundedAmount += amountToRefund;
-                order.PaymentStatusId = paymentTransaction.AmountLeftToRefund() > 0
-                    ? PaymentStatus.PartiallyRefunded
-                    : PaymentStatus.Refunded;
+                order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
                 await _orderService.UpdateOrder(order);
                 await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
                     amountToRefund, command.CreatedBy, command.Reference, command.Note);
