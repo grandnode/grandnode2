@@ -28,7 +28,7 @@ public class CanPartiallyRefundQueryHandler : IRequestHandler<CanPartiallyRefund
         //if (order.OrderStatus == OrderStatus.Cancelled)
         //    return false;
 
-        var canBeRefunded = paymentTransaction.TransactionAmount - paymentTransaction.RefundedAmount;
+        var canBeRefunded = paymentTransaction.PaidAmount - paymentTransaction.RefundedAmount;
         if (canBeRefunded <= 0)
             return false;
 

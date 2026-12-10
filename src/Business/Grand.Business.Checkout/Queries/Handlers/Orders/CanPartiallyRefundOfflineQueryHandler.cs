@@ -16,7 +16,7 @@ public class CanPartiallyRefundOfflineQueryHandler : IRequestHandler<CanPartiall
         if (paymentTransaction.TransactionAmount == 0)
             return Task.FromResult(false);
 
-        var canBeRefunded = paymentTransaction.TransactionAmount - paymentTransaction.RefundedAmount;
+        var canBeRefunded = paymentTransaction.PaidAmount - paymentTransaction.RefundedAmount;
         if (canBeRefunded <= 0)
             return Task.FromResult(false);
 
