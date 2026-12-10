@@ -388,7 +388,7 @@ public class MerchandiseReturnRefundService(
     }
 
     /// <summary>
-    ///     What is left to refund of the payment. The refunds of the order's other returns not settled yet are kept off
+    ///     What is left to refund of what was paid. The refunds of the order's other returns not settled yet are kept off
     ///     it, whether the transaction counts them already or not: what is left is never more than it is
     /// </summary>
     private static double Left(PaymentTransaction transaction, IEnumerable<MerchandiseReturn> refunded,
@@ -397,7 +397,7 @@ public class MerchandiseReturnRefundService(
         var underWay = refunded.Select(x => x.Refund).OfType<MerchandiseReturnRefund>()
             .Where(x => x.RefundedOnUtc == null && x.PaymentTransactionId == transaction.Id)
             .Sum(x => x.Amount);
-        return rounding.Round(transaction.TransactionAmount - transaction.RefundedAmount - underWay);
+        return rounding.Round(transaction.PaidAmount - transaction.RefundedAmount - underWay);
     }
 
     private static string Format(double amount)

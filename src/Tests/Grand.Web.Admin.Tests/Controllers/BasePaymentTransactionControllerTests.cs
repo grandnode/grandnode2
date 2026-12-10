@@ -392,7 +392,7 @@ public class BasePaymentTransactionControllerTests
         _mediatorMock.Setup(m => m.Send(It.IsAny<CanPartiallyRefundOfflineQuery>(), default)).ReturnsAsync(true);
         var model = await EditModel(transaction, null);
         Assert.IsNotNull(model);
-        Assert.AreEqual(90, model.AmountRefundable);
+        Assert.AreEqual(30, model.AmountRefundable);
         Assert.AreEqual(model.MaxAmountToRefund, model.AmountRefundable);
     }
 

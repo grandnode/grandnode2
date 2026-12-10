@@ -119,7 +119,8 @@ public static class PaymentExtensions
     }
 
     /// <summary>
-    ///     Gets what is left to refund of a payment transaction
+    ///     Gets what is left to refund of a payment transaction: only what was paid can be given back, so a partly
+    ///     paid transaction refunds no more than its payments
     /// </summary>
     /// <param name="paymentTransaction">Payment transaction</param>
     /// <returns>The amount, never below zero</returns>
@@ -127,7 +128,7 @@ public static class PaymentExtensions
     {
         ArgumentNullException.ThrowIfNull(paymentTransaction);
 
-        return AmountLeft(paymentTransaction.TransactionAmount, paymentTransaction.RefundedAmount);
+        return AmountLeft(paymentTransaction.PaidAmount, paymentTransaction.RefundedAmount);
     }
 
     /// <summary>
