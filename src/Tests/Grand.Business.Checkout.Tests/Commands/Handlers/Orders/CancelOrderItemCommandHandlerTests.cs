@@ -60,6 +60,23 @@ public class CancelOrderItemCommandHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_SetsCancelAmountToTheUnitPriceTimesTheCanceledQuantity()
+    {
+        SetupShipmentsAndProduct(ProductType.SimpleProduct);
+        var command = new CancelOrderItemCommand {
+            Order = new Order { Id = "id" },
+            OrderItem = new OrderItem {
+                Id = "item", Quantity = 4, OpenQty = 3, UnitPriceInclTax = 50, Status = OrderItemStatus.Open
+            }
+        };
+
+        await _handler.Handle(command, default);
+
+        Assert.AreEqual(3, command.OrderItem.CancelQty);
+        Assert.AreEqual(150, command.OrderItem.CancelAmount);
+    }
+
+    [TestMethod]
     public async Task Handle_Reservation_FreesTheItemsSlotsAfterTheOrderIsSaved()
     {
         SetupShipmentsAndProduct(ProductType.Reservation);

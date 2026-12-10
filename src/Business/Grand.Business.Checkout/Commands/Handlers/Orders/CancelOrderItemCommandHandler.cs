@@ -60,7 +60,7 @@ public class CancelOrderItemCommandHandler : IRequestHandler<CancelOrderItemComm
 
         request.OrderItem.CancelQty = request.OrderItem.OpenQty;
         request.OrderItem.CancelAmount =
-            Math.Round(request.OrderItem.UnitPriceInclTax / request.OrderItem.CancelQty, 2);
+            Math.Round(request.OrderItem.UnitPriceInclTax * request.OrderItem.CancelQty, 2);
         request.OrderItem.OpenQty = 0;
         request.OrderItem.Status = OrderItemStatus.Close;
 
