@@ -106,11 +106,12 @@ public class PaymentExtensionsTests
     }
 
     [TestMethod]
-    public void AmountLeftToRefund_IsTheTransactionAmountLessTheRefunds_NeverBelowZero()
+    public void AmountLeftToRefund_IsThePaidAmountLessTheRefunds_NeverBelowZero()
     {
-        Assert.AreEqual(90, new PaymentTransaction { TransactionAmount = 100, PaidAmount = 40, RefundedAmount = 10 }
+        Assert.AreEqual(30, new PaymentTransaction { TransactionAmount = 100, PaidAmount = 40, RefundedAmount = 10 }
             .AmountLeftToRefund());
-        Assert.AreEqual(0, new PaymentTransaction { TransactionAmount = 100, RefundedAmount = 120 }.AmountLeftToRefund());
+        Assert.AreEqual(0, new PaymentTransaction { TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 120 }
+            .AmountLeftToRefund());
     }
 
     [TestMethod]

@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -65,20 +66,20 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
             result = await _paymentService.Refund(request);
             if (result.Success)
             {
-                paymentTransaction.TransactionStatus = result.NewTransactionStatus;
                 paymentTransaction.RefundedAmount += request.AmountToRefund;
+                //a provider that gives no status leaves the one the refunded amount comes to, as the partial
+                //refund sets it: a transaction left pending could be marked as paid again
+                paymentTransaction.TransactionStatus = result.NewTransactionStatus != TransactionStatus.Pending
+                    ? result.NewTransactionStatus
+                    : paymentTransaction.TransactionStatusAfterRefund();
                 await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
                 var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
                 ArgumentNullException.ThrowIfNull(order);
 
-                var totalAmountRefunded = order.RefundedAmount + request.AmountToRefund;
-
                 //update order info
-                order.RefundedAmount = totalAmountRefunded;
-                order.PaymentStatusId = order.RefundedAmount == order.OrderTotal
-                    ? PaymentStatus.Refunded
-                    : PaymentStatus.PartiallyRefunded;
+                order.RefundedAmount += request.AmountToRefund;
+                order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
                 await _orderService.UpdateOrder(order);
                 await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
                     request.AmountToRefund, command.CreatedBy);

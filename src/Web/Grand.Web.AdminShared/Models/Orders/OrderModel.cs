@@ -293,7 +293,6 @@ public class OrderModel : BaseEntityModel
     [GrandResourceDisplayName("Admin.Orders.Fields.PartialRefund.AmountToRefund")]
     public double AmountToRefund { get; set; }
 
-    public double MaxAmountToRefund { get; set; }
     public string? PrimaryStoreCurrencyCode { get; set; }
 
     //workflow info

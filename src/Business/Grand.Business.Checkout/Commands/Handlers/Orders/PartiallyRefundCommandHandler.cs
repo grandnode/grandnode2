@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -76,20 +77,16 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
                 //refund sets it: a transaction left pending could not be refunded again
                 paymentTransaction.TransactionStatus = result.NewTransactionStatus != TransactionStatus.Pending
                     ? result.NewTransactionStatus
-                    : paymentTransaction.RefundedAmount >= paymentTransaction.TransactionAmount
-                        ? TransactionStatus.Refunded
-                        : TransactionStatus.PartiallyRefunded;
+                    : paymentTransaction.TransactionStatusAfterRefund();
                 await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
                 var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
                 ArgumentNullException.ThrowIfNull(order);
 
                 //total amount refunded: every partial refund counts, whatever status the provider gave the
-                //transaction, as the offline partial refund counts it
+                //transaction, as the offline partial refund counts it; refunded once all that was paid is back
                 order.RefundedAmount += amountToRefund;
-                order.PaymentStatusId = order.RefundedAmount >= order.OrderTotal
-                    ? PaymentStatus.Refunded
-                    : PaymentStatus.PartiallyRefunded;
+                order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
                 await _orderService.UpdateOrder(order);
                 await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
                     amountToRefund, command.CreatedBy, command.Reference, command.Note);

@@ -48,7 +48,7 @@ public class MerchandiseReturnRefundServiceTests
         _stored = Return("r1", MerchandiseReturnStatus.Received, ("a", 2));
         _orderReturns = [_stored];
         _transaction = new PaymentTransaction {
-            Id = "t1", TransactionAmount = 300, TransactionStatus = TransactionStatus.Paid
+            Id = "t1", TransactionAmount = 300, PaidAmount = 300, TransactionStatus = TransactionStatus.Paid
         };
 
         _merchandiseReturnService = new Mock<IMerchandiseReturnService>();
@@ -220,12 +220,26 @@ public class MerchandiseReturnRefundServiceTests
         _order.OrderDiscount = 20;
         Assert.IsNotNull(_transaction);
         _transaction.TransactionAmount = 180;
+        _transaction.PaidAmount = 180;
 
         var quote = await _service.GetQuote(_stored, _order);
 
         Assert.AreEqual(200, quote.ItemsAmount);
         Assert.AreEqual(200, quote.Amount);
         Assert.AreEqual(180, quote.MaxAmount);
+    }
+
+    [TestMethod]
+    public async Task GetQuote_PaymentPartlyPaid_AtMostWhatWasPaid()
+    {
+        Assert.IsNotNull(_transaction);
+        _transaction.TransactionStatus = TransactionStatus.PartialPaid;
+        _transaction.PaidAmount = 50;
+
+        var quote = await _service.GetQuote(_stored, _order);
+
+        Assert.AreEqual(200, quote.Amount);
+        Assert.AreEqual(50, quote.MaxAmount);
     }
 
     [TestMethod]
@@ -252,6 +266,20 @@ public class MerchandiseReturnRefundServiceTests
 
         Assert.AreEqual(0, quote.Amount);
         Assert.AreEqual(MerchandiseReturnErrors.NothingToRefund, quote.Error);
+    }
+
+    [TestMethod]
+    public async Task GetQuote_PaymentNotTakenYet_RefundNotAllowed()
+    {
+        //cash on delivery returned before it was paid: nothing went in, so nothing was refunded either
+        Assert.IsNotNull(_transaction);
+        _transaction.TransactionStatus = TransactionStatus.Pending;
+        _transaction.PaidAmount = 0;
+
+        var quote = await _service.GetQuote(_stored, _order);
+
+        Assert.AreEqual(0, quote.MaxAmount);
+        Assert.AreEqual(MerchandiseReturnErrors.RefundNotAllowed, quote.Error);
     }
 
     [TestMethod]

@@ -66,7 +66,7 @@ public class PartiallyRefundCommandHandlerTests
     {
         //the provider leaves the transaction partially refunded: the order still counts what went back
         var order = new Order { OrderTotal = 100, RefundedAmount = 10, CustomerLanguageId = "lang" };
-        var transaction = new PaymentTransaction { Id = "t1", TransactionAmount = 100, RefundedAmount = 10 };
+        var transaction = new PaymentTransaction { Id = "t1", TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 10 };
         var command = new PartiallyRefundCommand { PaymentTransaction = transaction, AmountToRefund = 30 };
         _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundQuery>(), default)).ReturnsAsync(true);
         _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
@@ -93,7 +93,8 @@ public class PartiallyRefundCommandHandlerTests
     {
         //left pending, the transaction could not be refunded again
         var transaction = new PaymentTransaction {
-            Id = "t1", TransactionAmount = 100, RefundedAmount = 10, TransactionStatus = TransactionStatus.Paid
+            Id = "t1", TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 10,
+            TransactionStatus = TransactionStatus.Paid
         };
         _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundQuery>(), default)).ReturnsAsync(true);
         _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order { OrderTotal = 100 });
@@ -110,7 +111,7 @@ public class PartiallyRefundCommandHandlerTests
     public async Task Handle_LastPartOfTheTotal_OrderRefunded()
     {
         var order = new Order { OrderTotal = 100, RefundedAmount = 70 };
-        var transaction = new PaymentTransaction { Id = "t1", TransactionAmount = 100, RefundedAmount = 70 };
+        var transaction = new PaymentTransaction { Id = "t1", TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 70 };
         _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundQuery>(), default)).ReturnsAsync(true);
         _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
         _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(
@@ -121,6 +122,26 @@ public class PartiallyRefundCommandHandlerTests
             CancellationToken.None);
 
         Assert.AreEqual(100, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+    }
+
+    [TestMethod]
+    public async Task Handle_PartlyPaid_AllThatWasPaidBack_Refunded()
+    {
+        var order = new Order { OrderTotal = 100, PaidAmount = 30 };
+        var transaction = new PaymentTransaction {
+            Id = "t1", TransactionAmount = 100, PaidAmount = 30, TransactionStatus = TransactionStatus.PartialPaid
+        };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundQuery>(), default)).ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(new RefundPaymentResult());
+        _paymentTransactionMock.Setup(x => x.GetById("t1")).ReturnsAsync(transaction);
+
+        await _handler.Handle(new PartiallyRefundCommand { PaymentTransaction = transaction, AmountToRefund = 30 },
+            CancellationToken.None);
+
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+        Assert.AreEqual(30, order.RefundedAmount);
         Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
     }
 
