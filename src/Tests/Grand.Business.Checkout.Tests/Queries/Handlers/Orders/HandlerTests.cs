@@ -283,10 +283,38 @@ public class HandlerTests
         var result = await canRefundOfflineQueryHandler.Handle(
             new CanRefundOfflineQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsTrue(result);
+    }
+
+    [TestMethod]
+    public async Task CanRefundOfflineQueryHandler_PartialPaid_True()
+    {
+        var canRefundOfflineQueryHandler = new CanRefundOfflineQueryHandler();
+
+        var result = await canRefundOfflineQueryHandler.Handle(
+            new CanRefundOfflineQuery {
+                PaymentTransaction = new PaymentTransaction
+                    { TransactionStatus = TransactionStatus.PartialPaid, TransactionAmount = 100, PaidAmount = 30 }
+            }, CancellationToken.None);
+
+        Assert.IsTrue(result);
+    }
+
+    [TestMethod]
+    public async Task CanRefundOfflineQueryHandler_PaidWithNothingPaidRecorded_False()
+    {
+        var canRefundOfflineQueryHandler = new CanRefundOfflineQueryHandler();
+
+        var result = await canRefundOfflineQueryHandler.Handle(
+            new CanRefundOfflineQuery {
+                PaymentTransaction = new PaymentTransaction
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+            }, CancellationToken.None);
+
+        Assert.IsFalse(result);
     }
 
     [TestMethod]
@@ -313,10 +341,24 @@ public class HandlerTests
         var result = await canRefundQueryHandler.Handle(
             new CanRefundQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsTrue(result);
+    }
+
+    [TestMethod]
+    public async Task CanRefundQueryHandler_PaidWithNothingPaidRecorded_False()
+    {
+        var canRefundQueryHandler = new CanRefundQueryHandler(_paymentServiceMock.Object);
+
+        var result = await canRefundQueryHandler.Handle(
+            new CanRefundQuery {
+                PaymentTransaction = new PaymentTransaction
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
+            }, CancellationToken.None);
+
+        Assert.IsFalse(result);
     }
 
     [TestMethod]
