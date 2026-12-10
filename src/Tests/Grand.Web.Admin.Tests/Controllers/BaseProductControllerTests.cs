@@ -7,6 +7,7 @@ using Grand.Business.Core.Interfaces.ExportImport;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Media;
 using Grand.Domain.Permissions;
 using Grand.Infrastructure.Mapper;
@@ -2233,6 +2234,29 @@ public class BaseProductControllerTests
     // ProductControllerTests): reaching its HasAccess check requires a non-empty IFormFileCollection and
     // a prior Pictures-permission check via IPermissionService, disproportionate setup for what is
     // otherwise the same one-line HasAccess condition covered everywhere else in this region.
+
+    [TestMethod]
+    public async Task ProductPictureAdd_ContentTypeFollowsFileExtension()
+    {
+        var product = new Product { Id = "p1" };
+        _permissionServiceMock.Setup(p => p.Authorize(PermissionSystemName.Pictures)).ReturnsAsync(true);
+        _productServiceMock.Setup(p => p.GetProductById("p1", It.IsAny<bool>())).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        var file = new Mock<IFormFile>();
+        file.Setup(f => f.FileName).Returns("picture.png");
+        file.Setup(f => f.ContentType).Returns("text/html");
+        file.Setup(f => f.OpenReadStream()).Returns(() => new MemoryStream([1, 2, 3]));
+        var pictureService = new Mock<IPictureService>();
+        pictureService.Setup(p => p.InsertPicture(It.IsAny<byte[]>(), It.IsAny<string>(), null, null, null, true,
+                Reference.Product, "p1", false))
+            .ReturnsAsync(new Picture { Id = "pic1" });
+
+        await _controller.ProductPictureAdd(new FormFileCollection { file.Object }, Reference.Product, "p1",
+            pictureService.Object, new MediaSettings { AllowedFileTypes = ".png" });
+
+        pictureService.Verify(p => p.InsertPicture(It.IsAny<byte[]>(), "image/png", null, null, null, true,
+            Reference.Product, "p1", false), Times.Once);
+    }
 
     // --- ProductPictureList --------------------------------------------------------------------------
 
