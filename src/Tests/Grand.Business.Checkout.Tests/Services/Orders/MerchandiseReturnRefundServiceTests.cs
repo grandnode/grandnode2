@@ -269,6 +269,20 @@ public class MerchandiseReturnRefundServiceTests
     }
 
     [TestMethod]
+    public async Task GetQuote_PaymentNotTakenYet_RefundNotAllowed()
+    {
+        //cash on delivery returned before it was paid: nothing went in, so nothing was refunded either
+        Assert.IsNotNull(_transaction);
+        _transaction.TransactionStatus = TransactionStatus.Pending;
+        _transaction.PaidAmount = 0;
+
+        var quote = await _service.GetQuote(_stored, _order);
+
+        Assert.AreEqual(0, quote.MaxAmount);
+        Assert.AreEqual(MerchandiseReturnErrors.RefundNotAllowed, quote.Error);
+    }
+
+    [TestMethod]
     public async Task GetQuote_PaymentRefundedAlready_NothingToRefund()
     {
         Assert.IsNotNull(_transaction);

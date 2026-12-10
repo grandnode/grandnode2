@@ -283,7 +283,7 @@ public class HandlerTests
         var result = await canRefundOfflineQueryHandler.Handle(
             new CanRefundOfflineQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsTrue(result);
@@ -313,7 +313,7 @@ public class HandlerTests
         var result = await canRefundQueryHandler.Handle(
             new CanRefundQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsTrue(result);
@@ -388,7 +388,7 @@ public class HandlerTests
         var result = await canVoidQueryHandler.Handle(
             new CanVoidQuery {
                 PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10, PaidAmount = 10 }
+                    { TransactionStatus = TransactionStatus.Paid, TransactionAmount = 10 }
             }, CancellationToken.None);
         //Assert
         Assert.IsFalse(result);

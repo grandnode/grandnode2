@@ -704,7 +704,7 @@ public class OrderViewModelService : IOrderViewModelService
                 model.PaymentTransactionId = pt.Id;
 
             model.PrimaryStoreCurrencyCode = order.PrimaryCurrencyCode;
-            model.MaxAmountToRefund = order.OrderTotal - order.RefundedAmount;
+            model.MaxAmountToRefund = pt?.AmountLeftToRefund() ?? 0;
         }
 
         #endregion

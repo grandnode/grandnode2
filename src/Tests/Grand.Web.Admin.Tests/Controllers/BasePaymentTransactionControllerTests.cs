@@ -499,7 +499,7 @@ public class BasePaymentTransactionControllerTests
     [TestMethod]
     public async Task PartiallyRefundPopup_Post_Success_SetsModelRefreshPage()
     {
-        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, RefundedAmount = 0 };
+        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 0 };
         _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
         _mediatorMock.Setup(m => m.Send(It.IsAny<PartiallyRefundOfflineCommand>(), default)).ReturnsAsync(true);
 
@@ -509,12 +509,14 @@ public class BasePaymentTransactionControllerTests
         Assert.IsNotNull(result);
         var resultModel = result!.Model as PaymentTransactionModel;
         Assert.IsTrue(resultModel!.RefreshPage);
+        _mediatorMock.Verify(m => m.Send(It.Is<PartiallyRefundOfflineCommand>(c => c.AmountToRefund == 50), default),
+            Times.Once);
     }
 
     [TestMethod]
     public async Task PartiallyRefundPopup_Post_ZeroAmount_ErrorsAndDoesNotSetRefreshPage()
     {
-        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, RefundedAmount = 0 };
+        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 0 };
         _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
 
         var model = new PaymentTransactionModel { AmountToRefund = 0 };
@@ -864,14 +866,14 @@ public class BasePaymentTransactionControllerTests
     [TestMethod]
     public async Task PartiallyRefundPopup_Post_Offline_SendsStaffReferenceAndNote()
     {
-        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100 };
+        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 100 };
         _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
         _mediatorMock.Setup(m => m.Send(It.IsAny<PartiallyRefundOfflineCommand>(), default)).ReturnsAsync(true);
 
         await _controller.PartiallyRefundPopup("pt-1", false,
             new PaymentTransactionModel { AmountToRefund = 20, Reference = "RF-1", Note = "Damaged box" });
 
-        _mediatorMock.Verify(m => m.Send(It.Is<PartiallyRefundOfflineCommand>(c =>
+        _mediatorMock.Verify(m => m.Send(It.Is<PartiallyRefundOfflineCommand>(c => c.AmountToRefund == 20 &&
             c.CreatedBy == "staff@shop.com" && c.Reference == "RF-1" && c.Note == "Damaged box"), default), Times.Once);
     }
 

@@ -35,7 +35,7 @@ public class RefundOfflineCommandHandlerTests
     }
 
     [TestMethod]
-    public async Task Handle_RecordsRefundOfTheTransactionAmount()
+    public async Task Handle_RecordsRefundOfThePaidAmount()
     {
         //Arrange
         var transaction = new PaymentTransaction { TransactionAmount = 100, PaidAmount = 100, CurrencyCode = "EUR" };
@@ -50,6 +50,26 @@ public class RefundOfflineCommandHandlerTests
         //Assert
         _historyMock.Verify(x => x.Record(transaction, It.IsAny<Order>(), PaymentTransactionEntryType.Refund, 100,
             "staff@shop.com", "RF-9", "By transfer"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidLessThanTheTotal_RefundsWhatWasPaid_AndIsRefunded()
+    {
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 30, TransactionStatus = TransactionStatus.Paid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 30, CustomerLanguageId = "lang" };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanRefundOfflineQuery>(), default)).ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+
+        await _handler.Handle(new RefundOfflineCommand { PaymentTransaction = transaction }, default);
+
+        Assert.AreEqual(30, transaction.RefundedAmount);
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+        Assert.AreEqual(30, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+        _historyMock.Verify(x => x.Record(transaction, order, PaymentTransactionEntryType.Refund, 30,
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
     }
 
     [TestMethod]

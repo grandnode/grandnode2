@@ -225,7 +225,10 @@ public class MerchandiseReturnRefundService(
         quote.MaxAmount = Math.Max(0, Math.Min(quote.Amount, Left(transaction, refunded, rounding)));
         if (quote.MaxAmount <= 0)
         {
-            quote.Error = MerchandiseReturnErrors.NothingToRefund;
+            //a payment not taken yet has nothing to refund, but not because it was refunded already
+            quote.Error = transaction.PaidAmount > 0
+                ? MerchandiseReturnErrors.NothingToRefund
+                : MerchandiseReturnErrors.RefundNotAllowed;
             return (quote, transaction, rounding);
         }
 

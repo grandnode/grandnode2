@@ -82,6 +82,23 @@ public class RefundCommandHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_PartlyPaid_AllThatWasPaidBack_OrderRefunded()
+    {
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 30, TransactionStatus = TransactionStatus.PartialPaid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 30 };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(
+            new RefundPaymentResult { NewTransactionStatus = TransactionStatus.Refunded });
+
+        await _handler.Handle(new RefundCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        Assert.AreEqual(30, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+    }
+
+    [TestMethod]
     public async Task Handle_CannotRefund_Throws_AndRefundsNothing()
     {
         //Arrange: part of the payment was refunded already, so a full refund would count it twice

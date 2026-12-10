@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -47,31 +48,28 @@ public class RefundOfflineCommandHandler : IRequestHandler<RefundOfflineCommand,
         if (!canRefundOffline)
             throw new GrandException("You can't refund this payment transaction");
 
-        paymentTransaction.RefundedAmount += paymentTransaction.TransactionAmount;
-        paymentTransaction.TransactionStatus = paymentTransaction.RefundedAmount >= paymentTransaction.TransactionAmount
-            ? TransactionStatus.Refunded
-            : TransactionStatus.PartiallyRefunded;
+        //only what was paid goes back, as the online refund gives it back
+        var amountToRefund = paymentTransaction.PaidAmount;
+
+        paymentTransaction.RefundedAmount += amountToRefund;
+        paymentTransaction.TransactionStatus = paymentTransaction.AmountLeftToRefund() > 0
+            ? TransactionStatus.PartiallyRefunded
+            : TransactionStatus.Refunded;
         await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
 
         var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
         ArgumentNullException.ThrowIfNull(order);
 
-        //amount to refund
-        var amountToRefund = order.OrderTotal;
-
-        //total amount refunded
-        var totalAmountRefunded = order.RefundedAmount + amountToRefund;
-
         //update order info
-        order.RefundedAmount = totalAmountRefunded;
-        order.PaymentStatusId = order.RefundedAmount >= order.OrderTotal
-            ? PaymentStatus.Refunded
-            : PaymentStatus.PartiallyRefunded;
+        order.RefundedAmount += amountToRefund;
+        order.PaymentStatusId = paymentTransaction.AmountLeftToRefund() > 0
+            ? PaymentStatus.PartiallyRefunded
+            : PaymentStatus.Refunded;
 
         await _orderService.UpdateOrder(order);
         await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
-            paymentTransaction.TransactionAmount, request.CreatedBy, request.Reference, request.Note);
+            amountToRefund, request.CreatedBy, request.Reference, request.Note);
 
 
         //check order status

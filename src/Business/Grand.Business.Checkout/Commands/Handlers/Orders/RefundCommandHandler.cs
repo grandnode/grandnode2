@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -72,13 +73,11 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
                 var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
                 ArgumentNullException.ThrowIfNull(order);
 
-                var totalAmountRefunded = order.RefundedAmount + request.AmountToRefund;
-
-                //update order info
-                order.RefundedAmount = totalAmountRefunded;
-                order.PaymentStatusId = order.RefundedAmount == order.OrderTotal
-                    ? PaymentStatus.Refunded
-                    : PaymentStatus.PartiallyRefunded;
+                //update order info: refunded once all that was paid is back
+                order.RefundedAmount += request.AmountToRefund;
+                order.PaymentStatusId = paymentTransaction.AmountLeftToRefund() > 0
+                    ? PaymentStatus.PartiallyRefunded
+                    : PaymentStatus.Refunded;
                 await _orderService.UpdateOrder(order);
                 await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
                     request.AmountToRefund, command.CreatedBy);
