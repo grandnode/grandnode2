@@ -212,7 +212,7 @@ public class BasePaymentTransactionControllerTests
     [TestMethod]
     public async Task PartiallyRefundPopup_Post_Success_SetsModelRefreshPage()
     {
-        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, RefundedAmount = 0 };
+        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 0 };
         _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
         _mediatorMock.Setup(m => m.Send(It.IsAny<PartiallyRefundOfflineCommand>(), default)).ReturnsAsync(true);
 
@@ -227,7 +227,7 @@ public class BasePaymentTransactionControllerTests
     [TestMethod]
     public async Task PartiallyRefundPopup_Post_ZeroAmount_ErrorsAndDoesNotSetRefreshPage()
     {
-        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, RefundedAmount = 0 };
+        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 100, RefundedAmount = 0 };
         _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
 
         var model = new PaymentTransactionModel { AmountToRefund = 0 };
@@ -236,6 +236,31 @@ public class BasePaymentTransactionControllerTests
         Assert.IsNotNull(result);
         var resultModel = result!.Model as PaymentTransactionModel;
         Assert.IsFalse(resultModel!.RefreshPage);
+    }
+
+    [TestMethod]
+    public async Task PartiallyRefundPopup_Post_PartlyPaid_RefundsNoMoreThanThePaidAmount()
+    {
+        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 30, RefundedAmount = 10 };
+        _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
+        _mediatorMock.Setup(m => m.Send(It.IsAny<PartiallyRefundOfflineCommand>(), default)).ReturnsAsync(true);
+
+        var model = new PaymentTransactionModel { AmountToRefund = 100 };
+        await _controller.PartiallyRefundPopup("pt-1", false, model);
+
+        _mediatorMock.Verify(m => m.Send(It.Is<PartiallyRefundOfflineCommand>(c => c.AmountToRefund == 20), default), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task PartiallyRefundPopup_Get_MaxAmountToRefund_IsThePaidAmountLessTheRefunds()
+    {
+        var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 30, RefundedAmount = 10 };
+        _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
+
+        var result = await _controller.PartiallyRefundPopup("pt-1", false) as ViewResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(20, (result!.Model as PaymentTransactionModel)!.MaxAmountToRefund);
     }
 
     [TestMethod]

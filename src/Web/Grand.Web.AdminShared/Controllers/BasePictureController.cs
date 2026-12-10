@@ -22,6 +22,8 @@ public abstract class BasePictureController(
     MediaSettings mediaSettings)
     : BaseController
 {
+    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+
     [HttpPost]
     public virtual async Task<IActionResult> AsyncUpload(IFormFile file, Reference reference = Reference.None, string objectId = "")
     {
@@ -39,15 +41,14 @@ public abstract class BasePictureController(
             });
 
         var fileName = Path.GetFileName(file.FileName);
-        var contentType = file.ContentType;
-        if (!FileExtensions.GetAllowedMediaFileTypes(mediaSettings.AllowedFileTypes).IsAllowedMediaFileType(Path.GetExtension(fileName)))
+        //the content type follows the allowed extension, not the one sent with the file
+        if (!FileExtensions.GetAllowedMediaFileTypes(mediaSettings.AllowedFileTypes).IsAllowedMediaFileType(Path.GetExtension(fileName)) ||
+            !ContentTypes.TryGetContentType(fileName, out var contentType))
             return Json(new {
                 success = false,
                 pictureId = "",
                 imageUrl = ""
             });
-        if (string.IsNullOrEmpty(contentType))
-            _ = new FileExtensionContentTypeProvider().TryGetContentType(fileName, out contentType);
 
         var fileBinary = file.GetDownloadBits();
         var picture =

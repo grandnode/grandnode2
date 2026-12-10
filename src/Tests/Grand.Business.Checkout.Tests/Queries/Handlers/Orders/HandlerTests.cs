@@ -212,6 +212,36 @@ public class HandlerTests
     }
 
     [TestMethod]
+    public async Task CanPartiallyRefundQueryHandler_PartialPaid_LimitsTheRefundToThePaidAmount()
+    {
+        var handler = new CanPartiallyRefundQueryHandler(_paymentServiceMock.Object);
+        var paymentTransaction = new PaymentTransaction
+            { TransactionStatus = TransactionStatus.PartialPaid, TransactionAmount = 100, PaidAmount = 30, RefundedAmount = 10 };
+
+        Assert.IsTrue(await handler.Handle(
+            new CanPartiallyRefundQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 20 },
+            CancellationToken.None));
+        Assert.IsFalse(await handler.Handle(
+            new CanPartiallyRefundQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 21 },
+            CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task CanPartiallyRefundOfflineQueryHandler_PartialPaid_LimitsTheRefundToThePaidAmount()
+    {
+        var handler = new CanPartiallyRefundOfflineQueryHandler();
+        var paymentTransaction = new PaymentTransaction
+            { TransactionStatus = TransactionStatus.PartialPaid, TransactionAmount = 100, PaidAmount = 30, RefundedAmount = 10 };
+
+        Assert.IsTrue(await handler.Handle(
+            new CanPartiallyRefundOfflineQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 20 },
+            CancellationToken.None));
+        Assert.IsFalse(await handler.Handle(
+            new CanPartiallyRefundOfflineQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 21 },
+            CancellationToken.None));
+    }
+
+    [TestMethod]
     public async Task CanPartiallyRefundQueryHandler_HandleTest_Pending_False()
     {
         //Arrange
@@ -253,44 +283,6 @@ public class HandlerTests
             }, CancellationToken.None);
         //Assert
         Assert.IsFalse(result);
-    }
-
-    [TestMethod]
-    [DataRow(30, true)]
-    [DataRow(30.01, false)]
-    [DataRow(100, false)]
-    public async Task CanPartiallyRefundQueryHandler_PartialPaid_AtMostWhatWasPaid(double amountToRefund,
-        bool expected)
-    {
-        var canPartiallyRefundQueryHandler = new CanPartiallyRefundQueryHandler(_paymentServiceMock.Object);
-
-        var result = await canPartiallyRefundQueryHandler.Handle(
-            new CanPartiallyRefundQuery {
-                PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.PartialPaid, TransactionAmount = 100, PaidAmount = 30 },
-                AmountToRefund = amountToRefund
-            }, CancellationToken.None);
-
-        Assert.AreEqual(expected, result);
-    }
-
-    [TestMethod]
-    [DataRow(30, true)]
-    [DataRow(30.01, false)]
-    [DataRow(100, false)]
-    public async Task CanPartiallyRefundOfflineQueryHandler_PartialPaid_AtMostWhatWasPaid(double amountToRefund,
-        bool expected)
-    {
-        var canPartiallyRefundOfflineQueryHandler = new CanPartiallyRefundOfflineQueryHandler();
-
-        var result = await canPartiallyRefundOfflineQueryHandler.Handle(
-            new CanPartiallyRefundOfflineQuery {
-                PaymentTransaction = new PaymentTransaction
-                    { TransactionStatus = TransactionStatus.PartialPaid, TransactionAmount = 100, PaidAmount = 30 },
-                AmountToRefund = amountToRefund
-            }, CancellationToken.None);
-
-        Assert.AreEqual(expected, result);
     }
 
     [TestMethod]

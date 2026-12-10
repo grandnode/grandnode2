@@ -45,6 +45,8 @@ public abstract class BaseProductController(
     IAdminDataScope<Product> scope)
     : BaseController
 {
+    private static readonly FileExtensionContentTypeProvider ContentTypes = new();
+
     protected virtual void EditWarningCheck(Product product) { }
 
     protected ITranslationService TranslationService => translationService;
@@ -1419,12 +1421,11 @@ public abstract class BaseProductController(
         foreach (var file in files)
         {
             var fileName = Path.GetFileName(file.FileName);
-            var contentType = file.ContentType;
             var fileExtension = Path.GetExtension(fileName);
-            if (string.IsNullOrEmpty(contentType))
-                _ = new FileExtensionContentTypeProvider().TryGetContentType(fileName, out contentType);
 
-            if (FileExtensions.GetAllowedMediaFileTypes(mediaSettings.AllowedFileTypes).IsAllowedMediaFileType(fileExtension))
+            //the content type follows the allowed extension, not the one sent with the file
+            if (FileExtensions.GetAllowedMediaFileTypes(mediaSettings.AllowedFileTypes).IsAllowedMediaFileType(fileExtension) &&
+                ContentTypes.TryGetContentType(fileName, out var contentType))
             {
                 var fileBinary = file.GetDownloadBits();
                 //insert picture
