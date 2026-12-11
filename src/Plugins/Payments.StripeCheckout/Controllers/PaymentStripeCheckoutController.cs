@@ -45,7 +45,10 @@ public class PaymentStripeCheckoutController : BasePaymentController
         }
         catch (Exception e)
         {
-            return BadRequest(e.Message);
+            //the error answer makes Stripe show the endpoint failing and send the event again; the log is where the
+            //store owner sees why, a wrong or rotated signing secret included, and the answer gives the caller nothing
+            _logger.LogError(e, "Stripe webhook: the event could not be processed");
+            return BadRequest();
         }
     }
 

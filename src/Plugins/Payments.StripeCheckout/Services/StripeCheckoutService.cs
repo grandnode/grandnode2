@@ -189,19 +189,9 @@ public class StripeCheckoutService : IStripeCheckoutService
 
     public async Task<bool> WebHookProcessPayment(string stripeSignature, string json)
     {
-        Event stripeEvent;
-        try
-        {
-            stripeEvent = EventUtility.ConstructEvent(json, stripeSignature,
-                _stripeCheckoutPaymentSettings.WebhookEndpointSecret);
-        }
-        catch (StripeException e)
-        {
-            //the webhook answers with an error, so Stripe shows the endpoint failing and sends the event again: a wrong
-            //or rotated signing secret must not drop payments silently
-            _logger.LogError(e, "Stripe webhook: the event's signature could not be verified");
-            throw;
-        }
+        //a signature that cannot be verified throws, and the webhook logs it as any other failed event
+        var stripeEvent = EventUtility.ConstructEvent(json, stripeSignature,
+            _stripeCheckoutPaymentSettings.WebhookEndpointSecret);
 
         //an event that fails throws, so the webhook answers with an error and Stripe sends it again; the recurring
         //payment commands record each report once, and an order paid already is not paid again
