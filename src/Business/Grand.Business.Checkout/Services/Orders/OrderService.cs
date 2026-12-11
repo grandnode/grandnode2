@@ -332,6 +332,10 @@ public class OrderService : IOrderService
             {
                 await _mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true });
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception e)
             {
                 //one order that cannot be cancelled must not stop the rest

@@ -188,6 +188,20 @@ public class OrderServiceTests
     }
 
     [TestMethod]
+    public async Task CancelExpiredOrders_CancelledWhileCancellingAnOrder_IsNotSwallowed()
+    {
+        //the last order: only the catch itself can let the cancellation out, no later token check would
+        _orderRepositoryMock.Setup(c => c.Table).Returns(new List<Order> { NewExpiredOrder("1") }.AsQueryable());
+        using var cts = new CancellationTokenSource();
+        _mediatorMock.Setup(c => c.Send(It.IsAny<CancelOrderCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => cts.Cancel())
+            .ThrowsAsync(new OperationCanceledException(cts.Token));
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7), cts.Token));
+    }
+
+    [TestMethod]
     public async Task CancelExpiredOrders_OrderWithoutApproval_IsCancelled()
     {
         _orderRepositoryMock.Setup(c => c.Table).Returns(new List<Order> { NewExpiredOrder("1") }.AsQueryable());

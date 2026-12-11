@@ -134,8 +134,9 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         {
             _logger.LogError(e, "Order {OrderId}: the payment could not be cancelled with {PaymentMethod}", order.Id,
                 payment.PaymentMethodSystemName);
+            //the provider's message stays in the log only - it may carry gateway details
             await _orderService.InsertOrderNote(new OrderNote {
-                Note = $"The payment could not be cancelled with {payment.PaymentMethodSystemName}: {e.Message}",
+                Note = $"The payment could not be cancelled with {payment.PaymentMethodSystemName}, cancel it with the payment provider",
                 DisplayToCustomer = false,
                 OrderId = order.Id
             });
