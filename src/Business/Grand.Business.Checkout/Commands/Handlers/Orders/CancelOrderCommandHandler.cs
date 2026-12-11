@@ -6,7 +6,9 @@ using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Domain.Orders;
+using Grand.Domain.Payments;
 using Grand.Mediator;
+using Microsoft.Extensions.Logging;
 
 namespace Grand.Business.Checkout.Commands.Handlers.Orders;
 
@@ -15,6 +17,7 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     private readonly IAuctionService _auctionService;
     private readonly IDiscountService _discountService;
     private readonly IInventoryManageService _inventoryManageService;
+    private readonly ILogger<CancelOrderCommandHandler> _logger;
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
     private readonly IPaymentService _paymentService;
@@ -33,7 +36,8 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         IAuctionService auctionService,
         IDiscountService discountService,
         IPaymentService paymentService,
-        IPaymentTransactionService paymentTransactionService)
+        IPaymentTransactionService paymentTransactionService,
+        ILogger<CancelOrderCommandHandler> logger)
     {
         _mediator = mediator;
         _orderService = orderService;
@@ -45,6 +49,7 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         _discountService = discountService;
         _paymentService = paymentService;
         _paymentTransactionService = paymentTransactionService;
+        _logger = logger;
     }
 
     public async Task<bool> Handle(CancelOrderCommand request, CancellationToken cancellationToken)
@@ -107,11 +112,34 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         //cancel payments
         var payment = await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid);
         if (payment != null)
-            await _paymentService.CancelPayment(payment);
+            await CancelPayment(request.Order, payment);
 
         //event notification
         await _mediator.Publish(new OrderCancelledEvent(request.Order), cancellationToken);
 
         return true;
+    }
+
+    /// <summary>
+    ///     The order is already cancelled and saved, so a payment provider that fails (or is uninstalled)
+    ///     must not stop the cancellation from completing
+    /// </summary>
+    private async Task CancelPayment(Order order, PaymentTransaction payment)
+    {
+        try
+        {
+            await _paymentService.CancelPayment(payment);
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Order {OrderId}: the payment could not be cancelled with {PaymentMethod}", order.Id,
+                payment.PaymentMethodSystemName);
+            //the provider's message stays in the log only - it may carry gateway details
+            await _orderService.InsertOrderNote(new OrderNote {
+                Note = $"The payment could not be cancelled with {payment.PaymentMethodSystemName}, cancel it with the payment provider",
+                DisplayToCustomer = false,
+                OrderId = order.Id
+            });
+        }
     }
 }

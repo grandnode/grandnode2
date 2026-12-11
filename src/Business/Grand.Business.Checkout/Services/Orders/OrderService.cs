@@ -9,6 +9,7 @@ using Grand.Domain.Shipping;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
 using Grand.SharedKernel;
+using Microsoft.Extensions.Logging;
 
 namespace Grand.Business.Checkout.Services.Orders;
 
@@ -26,16 +27,19 @@ public class OrderService : IOrderService
     /// <param name="orderNoteRepository">Order note repository</param>
     /// <param name="orderApprovalRepository">Order approval repository</param>
     /// <param name="mediator">Mediator</param>
+    /// <param name="logger">Logger</param>
     public OrderService(IRepository<Order> orderRepository,
         IRepository<OrderNote> orderNoteRepository,
         IRepository<OrderApproval> orderApprovalRepository,
-        IMediator mediator
+        IMediator mediator,
+        ILogger<OrderService> logger
     )
     {
         _orderRepository = orderRepository;
         _orderNoteRepository = orderNoteRepository;
         _orderApprovalRepository = orderApprovalRepository;
         _mediator = mediator;
+        _logger = logger;
     }
 
     #endregion
@@ -51,6 +55,7 @@ public class OrderService : IOrderService
     private readonly IRepository<OrderNote> _orderNoteRepository;
     private readonly IRepository<OrderApproval> _orderApprovalRepository;
     private readonly IMediator _mediator;
+    private readonly ILogger<OrderService> _logger;
 
     #endregion
 
@@ -323,7 +328,19 @@ public class OrderService : IOrderService
         foreach (var order in orders.Where(o => !approvedRecently.Contains(o.Id)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await _mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true });
+            try
+            {
+                await _mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true });
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                //one order that cannot be cancelled must not stop the rest
+                _logger.LogError(e, "Expired order {OrderId} could not be cancelled", order.Id);
+            }
         }
     }
 

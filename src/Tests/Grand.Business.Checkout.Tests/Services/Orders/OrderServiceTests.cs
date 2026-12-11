@@ -8,6 +8,7 @@ using Grand.Domain.Shipping;
 using Grand.Infrastructure.Events;
 using Grand.Mediator;
 using Grand.SharedKernel;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using System.Linq.Expressions;
@@ -33,7 +34,7 @@ public class OrderServiceTests
         _orderApprovalRepositoryMock = new Mock<IRepository<OrderApproval>>();
         _orderApprovalRepositoryMock.Setup(c => c.Table).Returns(() => _orderApprovals.AsQueryable());
         _service = new OrderService(_orderRepositoryMock.Object, _orderNoteRepositoryMock.Object,
-            _orderApprovalRepositoryMock.Object, _mediatorMock.Object);
+            _orderApprovalRepositoryMock.Object, _mediatorMock.Object, new Mock<ILogger<OrderService>>().Object);
     }
 
     [TestMethod]
@@ -169,6 +170,35 @@ public class OrderServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
         _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "2"),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CancelExpiredOrders_OneOrderFails_CancelsTheRest()
+    {
+        _orderRepositoryMock.Setup(c => c.Table)
+            .Returns(new List<Order> { NewExpiredOrder("1"), NewExpiredOrder("2") }.AsQueryable());
+        _mediatorMock.Setup(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1"),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new GrandException("Payment method couldn't be loaded"));
+
+        await _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7));
+
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "2"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CancelExpiredOrders_CancelledWhileCancellingAnOrder_IsNotSwallowed()
+    {
+        //the last order: only the catch itself can let the cancellation out, no later token check would
+        _orderRepositoryMock.Setup(c => c.Table).Returns(new List<Order> { NewExpiredOrder("1") }.AsQueryable());
+        using var cts = new CancellationTokenSource();
+        _mediatorMock.Setup(c => c.Send(It.IsAny<CancelOrderCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => cts.Cancel())
+            .ThrowsAsync(new OperationCanceledException(cts.Token));
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7), cts.Token));
     }
 
     [TestMethod]
