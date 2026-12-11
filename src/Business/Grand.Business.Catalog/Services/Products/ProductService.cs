@@ -676,33 +676,28 @@ public class ProductService : IProductService
     {
         ArgumentNullException.ThrowIfNull(access);
 
-        var query = from p in _productRepository.Table
-                    select p;
+        if (string.IsNullOrEmpty(parentGroupedProductId))
+            return new List<Product>();
 
-        query = query.Where(p => p.ParentGroupedProductId == parentGroupedProductId);
+        //the identifiers are cached for every viewer; availability, ACL, publishing and vendor are checked
+        //against the cached products on each call
+        var productIds = await _cacheBase.GetAsync(
+            string.Format(CacheKey.PRODUCTS_ASSOCIATED_KEY, parentGroupedProductId), async () =>
+            {
+                var query = _productRepository.Table
+                    .Where(p => p.ParentGroupedProductId == parentGroupedProductId)
+                    .OrderBy(p => p.DisplayOrder)
+                    .Select(p => p.Id);
+                return await _productRepository.ToListAsync(query);
+            });
 
-        if (!access.ShowHidden) query = query.Where(p => p.Published);
-        if (!access.ShowHidden)
-        {
-            var nowUtc = DateTime.UtcNow;
-            //available dates
-            query = query.Where(p =>
-                (p.AvailableStartDateTimeUtc == null || p.AvailableStartDateTimeUtc < nowUtc) &&
-                (p.AvailableEndDateTimeUtc == null || p.AvailableEndDateTimeUtc > nowUtc));
-        }
+        var products = await GetProductsByIds(productIds.ToArray(), access);
 
-        //vendor filtering
-        if (!string.IsNullOrEmpty(vendorId)) query = query.Where(p => p.VendorId == vendorId);
-
-        var products = query.OrderBy(x => x.DisplayOrder).ToList();
-
-        //ACL mapping
-        if (!access.ShowHidden)
-            products = products.Where(x => _aclService.Authorize(x, access.Customer)).ToList();
-        //Store acl
-        products = products.Where(x => _aclService.Authorize(x, access.StoreId)).ToList();
-
-        return await Task.FromResult(products);
+        //a product that has left this grouped product since the identifiers were cached is skipped
+        return products.Where(p =>
+            p.ParentGroupedProductId == parentGroupedProductId &&
+            (access.ShowHidden || p.Published) &&
+            (string.IsNullOrEmpty(vendorId) || p.VendorId == vendorId)).ToList();
     }
 
     /// <summary>
@@ -729,7 +724,8 @@ public class ProductService : IProductService
 
         await _productRepository.UpdateManyAsync(x => x.Id == product.Id, update);
 
-        await _mediator.Publish(new ProductChangedEvent(product.Id));
+        //the product may have left another grouped product, which the event cannot name
+        await _mediator.Publish(new ProductChangedEvent(product.Id, listsChanged: true));
 
         //event notification
         await _mediator.EntityUpdated(product);

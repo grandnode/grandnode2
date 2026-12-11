@@ -59,6 +59,7 @@ public class ProductCacheEventHandlerTests
         _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_HOMEPAGE_PATTERN, true), Times.Once);
         _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_LISTING_PATTERN_KEY, true), Times.Once);
         _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_CUSTOMER_TAG_PATTERN, true), Times.Once);
+        _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_ASSOCIATED_PATTERN_KEY, true), Times.Once);
         _cacheMock.VerifyNoOtherCalls();
     }
 }

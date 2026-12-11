@@ -16,6 +16,19 @@ public static partial class CacheKey
     public static string PRODUCTS_BY_ID_KEY => "Grand.product.id-{0}";
 
     /// <summary>
+    ///     Key for caching the identifiers of a grouped product's associated products, ordered by display order
+    /// </summary>
+    /// <remarks>
+    ///     {0} : parent grouped product ID
+    /// </remarks>
+    public static string PRODUCTS_ASSOCIATED_KEY => "Grand.product.associated-{0}";
+
+    /// <summary>
+    ///     Key pattern to clear cache
+    /// </summary>
+    public static string PRODUCTS_ASSOCIATED_PATTERN_KEY => "Grand.product.associated";
+
+    /// <summary>
     ///     Key for caching the total count and the filterable specification option ids of a storefront product listing
     /// </summary>
     /// <remarks>
