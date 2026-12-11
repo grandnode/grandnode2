@@ -7,6 +7,7 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Localization;
+using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.SharedKernel;
 using Grand.Mediator;
@@ -59,72 +60,83 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
         if (!canPartiallyRefund)
             throw new GrandException("Cannot do partial refund for order.");
 
-        var request = new RefundPaymentRequest { PaymentTransaction = paymentTransaction };
-        RefundPaymentResult? result = null;
+        var request = new RefundPaymentRequest {
+            PaymentTransaction = paymentTransaction,
+            AmountToRefund = amountToRefund,
+            IsPartialRefund = true
+        };
+        RefundPaymentResult result;
         try
         {
-            request.AmountToRefund = amountToRefund;
-            request.IsPartialRefund = true;
-
-            result = await _paymentService.Refund(request);
-
-            if (result.Success)
-            {
-                paymentTransaction = await _paymentTransactionService.GetById(paymentTransaction.Id) ??
-                                     throw new GrandException("The payment transaction was deleted while it was processed");
-                paymentTransaction.RefundedAmount += amountToRefund;
-                //a provider that gives no status leaves the one the refunded amount comes to, as the offline partial
-                //refund sets it: a transaction left pending could not be refunded again
-                paymentTransaction.TransactionStatus = result.NewTransactionStatus != TransactionStatus.Pending
-                    ? result.NewTransactionStatus
-                    : paymentTransaction.TransactionStatusAfterRefund();
-                await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
-
-                var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
-                ArgumentNullException.ThrowIfNull(order);
-
-                //total amount refunded: every partial refund counts, whatever status the provider gave the
-                //transaction, as the offline partial refund counts it; refunded once all that was paid is back
-                order.RefundedAmount += amountToRefund;
-                order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
-                await _orderService.UpdateOrder(order);
-                await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
-                    amountToRefund, command.CreatedBy, command.Reference, command.Note);
-
-                //check order status
-                await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
-
-                //notifications
-                await _orderMessageProviderService.SendOrderRefundedStoreOwnerMessage(order, amountToRefund,
-                    _languageSettings.DefaultAdminLanguageId);
-
-                await _orderMessageProviderService.SendOrderRefundedCustomerMessage(order, amountToRefund,
-                    order.CustomerLanguageId);
-
-                //raise event       
-                await _mediator.Publish(new PaymentTransactionRefundedEvent(paymentTransaction, amountToRefund),
-                    cancellationToken);
-            }
+            result = await _paymentService.Refund(request) ??
+                     throw new GrandException("The payment provider returned no result");
         }
         catch (Exception exc)
         {
-            result ??= new RefundPaymentResult();
-            result.AddError($"Error: {exc.Message}. Full exception: {exc}");
+            _logger.LogError(exc, "Error refunding order #{PaymentTransactionOrderCode}", paymentTransaction.OrderCode);
+            return [$"Error: {exc.Message}"];
         }
 
-        //process errors
-        var error = "";
-        for (var i = 0; i < result.Errors.Count; i++)
+        if (!result.Success)
         {
-            error += $"Error {i}: {result.Errors[i]}";
-            if (i != result.Errors.Count - 1)
-                error += ". ";
+            _logger.LogError("Error refunding order #{PaymentTransactionOrderCode}. Error: {Error}",
+                paymentTransaction.OrderCode, string.Join(". ", result.Errors));
+            return result.Errors;
         }
 
-        if (string.IsNullOrEmpty(error)) return result.Errors;
+        Order? order;
+        try
+        {
+            paymentTransaction = await _paymentTransactionService.GetById(paymentTransaction.Id) ??
+                                 throw new GrandException("The payment transaction was deleted while it was processed");
+            paymentTransaction.RefundedAmount += amountToRefund;
+            //a provider that gives no status leaves the one the refunded amount comes to, as the offline partial
+            //refund sets it: a transaction left pending could not be refunded again
+            paymentTransaction.TransactionStatus = result.NewTransactionStatus != TransactionStatus.Pending
+                ? result.NewTransactionStatus
+                : paymentTransaction.TransactionStatusAfterRefund();
+            await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
-        _logger.LogError("Error refunding order #{PaymentTransactionOrderCode}. Error: {Error}",
-            paymentTransaction.OrderCode, error);
+            order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+            ArgumentNullException.ThrowIfNull(order);
+
+            //total amount refunded: every partial refund counts, whatever status the provider gave the
+            //transaction, as the offline partial refund counts it; refunded once all that was paid is back
+            order.RefundedAmount += amountToRefund;
+            order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
+            await _orderService.UpdateOrder(order);
+            await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
+                amountToRefund, command.CreatedBy, command.Reference, command.Note);
+
+            //check order status
+            await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
+        }
+        catch (Exception exc)
+        {
+            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
+                "refunded", exc)];
+        }
+
+        //the refund is saved: a notice or a handler that fails does not make it read as not saved
+        try
+        {
+            //notifications
+            await _orderMessageProviderService.SendOrderRefundedStoreOwnerMessage(order, amountToRefund,
+                _languageSettings.DefaultAdminLanguageId);
+
+            await _orderMessageProviderService.SendOrderRefundedCustomerMessage(order, amountToRefund,
+                order.CustomerLanguageId);
+
+            //raise event
+            await _mediator.Publish(new PaymentTransactionRefundedEvent(paymentTransaction, amountToRefund),
+                cancellationToken);
+        }
+        catch (Exception exc)
+        {
+            _logger.LogError(exc, "Order #{PaymentTransactionOrderCode} was refunded, but the notices could not be sent",
+                paymentTransaction.OrderCode);
+        }
+
         return result.Errors;
     }
 }

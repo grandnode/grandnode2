@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Checkout.Commands.Handlers.Orders;
 using Grand.Business.Core.Commands.Checkout.Orders;
+using Grand.Business.Core.Events.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -121,5 +122,71 @@ public class VoidCommandHandlerTests
 
         //Assert
         VerifyNothingRecorded();
+    }
+
+    [TestMethod]
+    public async Task Handle_GatewayDidItButNotSaved_LogsCritical_AndRecordsTheErrorOnTheTransaction()
+    {
+        //the gateway voided the payment, so the error must not read as a refusal the admin would try again
+        var transaction = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        var stored = new PaymentTransaction { Id = "pt1", TransactionAmount = 100, PaidAmount = 100 };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanVoidQuery>(), default)).ReturnsAsync(true);
+        _paymentServiceMock.Setup(x => x.Void(It.IsAny<PaymentTransaction>())).ReturnsAsync(new VoidPaymentResult { NewTransactionStatus = TransactionStatus.Voided });
+        _paymentTransactionMock.Setup(x => x.GetById("pt1")).ReturnsAsync(stored);
+        var exception = new InvalidOperationException("database down");
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ThrowsAsync(exception);
+
+        var errors = await _handler.Handle(new VoidCommand { PaymentTransaction = transaction },
+            CancellationToken.None);
+
+        Assert.AreEqual(1, errors.Count);
+        StringAssert.Contains(errors[0], "The payment gateway voided the payment");
+        _paymentTransactionMock.Verify(x => x.SetError("pt1", It.Is<List<string>>(e => e.Contains(errors[0]))),
+            Times.Once);
+        _loggerMock.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_GatewayThrows_LogsTheException_AndSavesNothing()
+    {
+        var transaction = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanVoidQuery>(), default)).ReturnsAsync(true);
+        var exception = new InvalidOperationException("gateway timeout");
+        _paymentServiceMock.Setup(x => x.Void(It.IsAny<PaymentTransaction>())).ThrowsAsync(exception);
+
+        var errors = await _handler.Handle(new VoidCommand { PaymentTransaction = transaction },
+            CancellationToken.None);
+
+        Assert.AreEqual(1, errors.Count);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        _paymentTransactionMock.Verify(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_GatewayRefuses_NotificationFails_ReturnsTheGatewayErrors()
+    {
+        var transaction = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Authorized
+        };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanVoidQuery>(), default)).ReturnsAsync(true);
+        var refused = new VoidPaymentResult();
+        refused.AddError("declined");
+        var exception = new InvalidOperationException("handler failed");
+        _paymentServiceMock.Setup(x => x.Void(It.IsAny<PaymentTransaction>())).ReturnsAsync(refused);
+        _mediatorMock.Setup(x => x.Publish(It.IsAny<VoidPaymentTransactionDetailsEvent<VoidPaymentResult, PaymentTransaction>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+
+        var errors = await _handler.Handle(new VoidCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { "declined" }, errors.ToArray());
+        _paymentTransactionMock.Verify(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 }
