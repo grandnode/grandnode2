@@ -45,4 +45,34 @@ public class OrderPlacedEventHandlerTests
         _customerServiceMock.Verify(c => c.UpdateCustomerField(order.CustomerId, x => x.HasContributions, true),
             Times.Once);
     }
+
+    [TestMethod]
+    public async Task Handle_HasContributionsWriteFails_ThrowsException()
+    {
+        //Arrange
+        var order = new Order { CustomerId = "1" };
+        _customerServiceMock
+            .Setup(c => c.UpdateCustomerField(order.CustomerId, x => x.HasContributions, true))
+            .ThrowsAsync(new InvalidOperationException());
+        var notification = new OrderPlacedEvent(order);
+        //Act & Assert
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            _orderPlacedEventHandler.Handle(notification, CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task Handle_ProductAlsoPurchasedInsertFails_ThrowsException()
+    {
+        //Arrange
+        var order = new Order();
+        order.OrderItems.Add(new OrderItem { ProductId = "1" });
+        order.OrderItems.Add(new OrderItem { ProductId = "2" });
+        _productAlsoPurchasedRepository
+            .Setup(c => c.InsertAsync(It.IsAny<ProductAlsoPurchased>()))
+            .ThrowsAsync(new InvalidOperationException());
+        var notification = new OrderPlacedEvent(order);
+        //Act & Assert
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            _orderPlacedEventHandler.Handle(notification, CancellationToken.None));
+    }
 }
