@@ -562,7 +562,7 @@ public class ProductServiceTests
         //Arrange 
         await insertSampleProducts();
         //Act
-        var result = _productService.GetCategoryProductNumber(new Customer(), ["1"]);
+        var result = await _productService.GetCategoryProductNumber(new Customer(), ["1"]);
 
         //Assert
         Assert.AreEqual(1, result);
