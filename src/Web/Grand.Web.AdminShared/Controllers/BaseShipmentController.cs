@@ -1,4 +1,4 @@
-﻿using Grand.Business.Core.Commands.Checkout.Shipping;
+using Grand.Business.Core.Commands.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
@@ -547,70 +547,50 @@ public abstract class BaseShipmentController(
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> SetAsShippedSelected(ICollection<string> selectedIds)
+    public Task<IActionResult> SetAsShippedSelected(ICollection<string> selectedIds)
     {
-        var shipments = new List<Shipment>();
-        if (selectedIds != null) shipments.AddRange(await shipmentService.GetShipmentsByIds(selectedIds.ToArray()));
-
-        var accessibleShipments = new List<Shipment>();
-        foreach (var s in shipments)
-            if (await scope.HasAccess(s))
-                accessibleShipments.Add(s);
-
-        var notUpdated = new List<Shipment>();
-        foreach (var shipment in accessibleShipments)
-            try
-            {
-                await mediator.Send(new ShipCommand { Shipment = shipment, NotifyCustomer = true });
-            }
-            catch (Exception exc)
-            {
-                logger.LogError(exc, "Shipment {ShipmentId} could not be set as shipped", shipment.Id);
-                notUpdated.Add(shipment);
-            }
-
-        return SelectedUpdatedResult(notUpdated);
+        return UpdateSelected(selectedIds, s => !s.ShippedDateUtc.HasValue,
+            s => mediator.Send(new ShipCommand { Shipment = s, NotifyCustomer = true }), "shipped");
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> SetAsDeliveredSelected(ICollection<string> selectedIds)
+    public Task<IActionResult> SetAsDeliveredSelected(ICollection<string> selectedIds)
+    {
+        return UpdateSelected(selectedIds, s => s.ShippedDateUtc.HasValue && !s.DeliveryDateUtc.HasValue,
+            s => mediator.Send(new DeliveryCommand { Shipment = s, NotifyCustomer = true }), "delivered");
+    }
+
+    //a shipment already in that state is left out, as the command refuses it; one that fails is logged and listed
+    //for the admin with the reason, as the command may have stopped halfway
+    private async Task<IActionResult> UpdateSelected(ICollection<string> selectedIds, Func<Shipment, bool> pending,
+        Func<Shipment, Task> update, string done)
     {
         var shipments = new List<Shipment>();
         if (selectedIds != null) shipments.AddRange(await shipmentService.GetShipmentsByIds(selectedIds.ToArray()));
 
-        var accessibleShipments = new List<Shipment>();
-        foreach (var s in shipments)
-            if (await scope.HasAccess(s))
-                accessibleShipments.Add(s);
-
-        var notUpdated = new List<Shipment>();
-        foreach (var shipment in accessibleShipments)
+        var errors = new List<string>();
+        foreach (var shipment in shipments)
+        {
+            if (!pending(shipment) || !await scope.HasAccess(shipment))
+                continue;
             try
             {
-                await mediator.Send(new DeliveryCommand { Shipment = shipment, NotifyCustomer = true });
+                await update(shipment);
             }
-            catch (Exception exc)
+            catch (Exception exc) when (!IsRequestAborted(exc))
             {
-                logger.LogError(exc, "Shipment {ShipmentId} could not be set as delivered", shipment.Id);
-                notUpdated.Add(shipment);
+                logger.LogError(exc, "Shipment {ShipmentId} could not be set as {Done}", shipment.Id, done);
+                errors.Add($"{shipment.ShipmentNumber} ({exc.Message})");
             }
+        }
 
-        return SelectedUpdatedResult(notUpdated);
-    }
-
-    //the shipments a bulk action could not update, so the admin does not take them as shipped or delivered
-    private JsonResult SelectedUpdatedResult(List<Shipment> notUpdated)
-    {
-        if (notUpdated.Count == 0)
+        if (errors.Count == 0)
             return Json(new { Result = true });
 
-        return Json(new {
-            Result = false,
-            Error = string.Format(
-                translationService.GetResource($"{scope.ResourceKeyPrefix}.Orders.Shipments.SelectedNotUpdated"),
-                string.Join(", ", notUpdated.Select(s => s.ShipmentNumber)))
-        });
+        return ErrorForKendoGridJson(string.Format(
+            translationService.GetResource($"{scope.ResourceKeyPrefix}.Orders.Shipments.SelectedNotUpdated"),
+            string.Join(", ", errors)));
     }
 
     #endregion

@@ -1,4 +1,4 @@
-﻿using Grand.Business.Core.Commands.Checkout.Shipping;
+using Grand.Business.Core.Commands.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
@@ -772,7 +772,7 @@ public class BaseShipmentControllerTests
         var jsonResult = result as JsonResult;
         Assert.IsNotNull(jsonResult);
         //the shipments that failed reach the admin and the log; the others are updated
-        Assert.AreEqual(new { Result = false, Error = "Not updated: 11" }.ToString(), jsonResult.Value?.ToString());
+        Assert.AreEqual("Not updated: 11 (boom)", (jsonResult.Value as DataSourceResult)?.Errors);
         _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment1), It.IsAny<CancellationToken>()), Times.Once);
@@ -783,8 +783,8 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task SetAsDeliveredSelected_FiltersToAccessibleShipments()
     {
-        var accessibleShipment = new Shipment { Id = "s1" };
-        var deniedShipment = new Shipment { Id = "s2" };
+        var accessibleShipment = new Shipment { Id = "s1", ShippedDateUtc = DateTime.UtcNow };
+        var deniedShipment = new Shipment { Id = "s2", ShippedDateUtc = DateTime.UtcNow };
         _shipmentServiceMock
             .Setup(s => s.GetShipmentsByIds(new[] { "s1", "s2" }))
             .ReturnsAsync((IList<Shipment>)new List<Shipment> { accessibleShipment, deniedShipment });
@@ -801,6 +801,51 @@ public class BaseShipmentControllerTests
         Assert.IsNotNull(jsonResult);
         _mediatorMock.Verify(m => m.Send(It.Is<DeliveryCommand>(c => c.Shipment == accessibleShipment), It.IsAny<CancellationToken>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<DeliveryCommand>(c => c.Shipment == deniedShipment), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task SetAsShippedSelected_AllShipped_AnswersSuccess_AndLeavesShippedOnesOut()
+    {
+        var pending = new Shipment { Id = "s1" };
+        var shipped = new Shipment { Id = "s2", ShippedDateUtc = DateTime.UtcNow };
+        _shipmentServiceMock
+            .Setup(s => s.GetShipmentsByIds(new[] { "s1", "s2" }))
+            .ReturnsAsync((IList<Shipment>)new List<Shipment> { pending, shipped });
+        _scopeMock.Setup(s => s.HasAccess(It.IsAny<Shipment>())).ReturnsAsync(true);
+        _mediatorMock.Setup(m => m.Send(It.IsAny<ShipCommand>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await _controller.SetAsShippedSelected(new List<string> { "s1", "s2" });
+
+        //a shipment shipped already is refused by the command, so it is no failure to report
+        Assert.AreEqual(new { Result = true }.ToString(), (result as JsonResult)?.Value?.ToString());
+        _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == shipped), It.IsAny<CancellationToken>()), Times.Never);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task SetAsDeliveredSelected_CommandFails_LogsAndReportsTheShipment()
+    {
+        var notShipped = new Shipment { Id = "s1" };
+        var delivered = new Shipment { Id = "s2", ShippedDateUtc = DateTime.UtcNow, DeliveryDateUtc = DateTime.UtcNow };
+        var failing = new Shipment { Id = "s3", ShipmentNumber = 13, ShippedDateUtc = DateTime.UtcNow };
+        _shipmentServiceMock
+            .Setup(s => s.GetShipmentsByIds(new[] { "s1", "s2", "s3" }))
+            .ReturnsAsync((IList<Shipment>)new List<Shipment> { notShipped, delivered, failing });
+        _scopeMock.Setup(s => s.HasAccess(It.IsAny<Shipment>())).ReturnsAsync(true);
+        _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Vendor");
+        _translationServiceMock.Setup(t => t.GetResource("Vendor.Orders.Shipments.SelectedNotUpdated"))
+            .Returns("Failed: {0}");
+        var exception = new Exception("Order cannot be loaded");
+        _mediatorMock.Setup(m => m.Send(It.IsAny<DeliveryCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+
+        var result = await _controller.SetAsDeliveredSelected(new List<string> { "s1", "s2", "s3" });
+
+        Assert.AreEqual("Failed: 13 (Order cannot be loaded)", ((result as JsonResult)?.Value as DataSourceResult)?.Errors);
+        _mediatorMock.Verify(m => m.Send(It.IsAny<DeliveryCommand>(), It.IsAny<CancellationToken>()), Times.Once);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [TestMethod]
