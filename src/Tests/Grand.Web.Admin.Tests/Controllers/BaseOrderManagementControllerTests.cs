@@ -407,6 +407,23 @@ public class BaseOrderManagementControllerTests
     }
 
     [TestMethod]
+    public async Task EditOrderTotals_InvalidModel_RefusesWithoutUpdate()
+    {
+        var order = OrderInScope();
+        order.CurrencyRate = 1.5;
+        order.OrderTotal = 10.0;
+        _controller.ModelState.AddModelError(nameof(OrderModel.CurrencyRate), "Exchange rate must be greater than 0.");
+
+        var result = await _controller.EditOrderTotals("o1", new OrderModel { OrderTotalValue = 99.0, CurrencyRate = 0 });
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        Assert.AreEqual(1.5, order.CurrencyRate);
+        Assert.AreEqual(10.0, order.OrderTotal);
+        _orderServiceMock.Verify(s => s.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        _orderServiceMock.Verify(s => s.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task SaveOrderItem_ScopeDenies_RedirectsToList_NoCommandSent()
     {
         var order = new Order { Id = "o1" };

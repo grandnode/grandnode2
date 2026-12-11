@@ -192,6 +192,12 @@ public abstract class BaseOrderManagementController(
     {
         if (!(await LoadAuthorizedOrder(id)).TryGet(out var order, out var denied)) return denied;
 
+        if (!ModelState.IsValid)
+        {
+            Error(ModelState);
+            return RedirectToAction("Edit", "Order", new { id });
+        }
+
         order.OrderSubtotalInclTax = model.OrderSubtotalInclTaxValue;
         order.OrderSubtotalExclTax = model.OrderSubtotalExclTaxValue;
         order.OrderSubTotalDiscountInclTax = model.OrderSubTotalDiscountInclTaxValue;
