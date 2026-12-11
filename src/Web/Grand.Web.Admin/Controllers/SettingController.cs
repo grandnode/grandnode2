@@ -731,12 +731,13 @@ public class SettingController(
         //captcha settings
         var captchaSettings = await settingService.LoadSetting<CaptchaSettings>(storeScope);
         captchaSettings = model.SecuritySettings.ToEntity(captchaSettings);
-        await settingService.SaveSetting(captchaSettings, storeScope);
         if (captchaSettings.Enabled &&
             (string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPublicKey) ||
              string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPrivateKey)))
-            //captcha is enabled but the keys are not entered
+            //a captcha without its keys would reject every form it protects, the login included: keep the old one
             Error("Captcha is enabled but the appropriate keys are not entered");
+        else
+            await settingService.SaveSetting(captchaSettings, storeScope);
 
         //PDF settings
         var pdfSettings = await settingService.LoadSetting<PdfSettings>(storeScope);
