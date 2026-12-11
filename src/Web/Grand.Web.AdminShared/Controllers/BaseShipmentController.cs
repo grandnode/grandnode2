@@ -16,6 +16,7 @@ using Grand.Web.Common.Extensions;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.AdminShared.Controllers;
@@ -32,7 +33,8 @@ public abstract class BaseShipmentController(
     IDateTimeService dateTimeService,
     IMediator mediator,
     IAdminDataScope<Shipment> scope,
-    IAdminDataScope<Order> orderScope)
+    IAdminDataScope<Order> orderScope,
+    ILogger<BaseShipmentController> logger)
     : BaseController
 {
     // Exposed for host-specific concrete subclasses (Admin's EditUserFields action needs these
@@ -545,52 +547,50 @@ public abstract class BaseShipmentController(
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> SetAsShippedSelected(ICollection<string> selectedIds)
+    public Task<IActionResult> SetAsShippedSelected(ICollection<string> selectedIds)
     {
-        var shipments = new List<Shipment>();
-        if (selectedIds != null) shipments.AddRange(await shipmentService.GetShipmentsByIds(selectedIds.ToArray()));
-
-        var accessibleShipments = new List<Shipment>();
-        foreach (var s in shipments)
-            if (await scope.HasAccess(s))
-                accessibleShipments.Add(s);
-
-        foreach (var shipment in accessibleShipments)
-            try
-            {
-                await mediator.Send(new ShipCommand { Shipment = shipment, NotifyCustomer = true });
-            }
-            catch
-            {
-                //ignore any exception
-            }
-
-        return Json(new { Result = true });
+        return UpdateSelected(selectedIds, s => !s.ShippedDateUtc.HasValue,
+            s => mediator.Send(new ShipCommand { Shipment = s, NotifyCustomer = true }), "shipped");
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> SetAsDeliveredSelected(ICollection<string> selectedIds)
+    public Task<IActionResult> SetAsDeliveredSelected(ICollection<string> selectedIds)
+    {
+        return UpdateSelected(selectedIds, s => s.ShippedDateUtc.HasValue && !s.DeliveryDateUtc.HasValue,
+            s => mediator.Send(new DeliveryCommand { Shipment = s, NotifyCustomer = true }), "delivered");
+    }
+
+    //a shipment already in that state is left out, as the command refuses it; one that fails is logged and listed
+    //for the admin with the reason, as the command may have stopped halfway
+    private async Task<IActionResult> UpdateSelected(ICollection<string> selectedIds, Func<Shipment, bool> pending,
+        Func<Shipment, Task> update, string done)
     {
         var shipments = new List<Shipment>();
         if (selectedIds != null) shipments.AddRange(await shipmentService.GetShipmentsByIds(selectedIds.ToArray()));
 
-        var accessibleShipments = new List<Shipment>();
-        foreach (var s in shipments)
-            if (await scope.HasAccess(s))
-                accessibleShipments.Add(s);
-
-        foreach (var shipment in accessibleShipments)
+        var errors = new List<string>();
+        foreach (var shipment in shipments)
+        {
+            if (!pending(shipment) || !await scope.HasAccess(shipment))
+                continue;
             try
             {
-                await mediator.Send(new DeliveryCommand { Shipment = shipment, NotifyCustomer = true });
+                await update(shipment);
             }
-            catch
+            catch (Exception exc) when (!IsRequestAborted(exc))
             {
-                //ignore any exception
+                logger.LogError(exc, "Shipment {ShipmentId} could not be set as {Done}", shipment.Id, done);
+                errors.Add($"{shipment.ShipmentNumber} ({exc.Message})");
             }
+        }
 
-        return Json(new { Result = true });
+        if (errors.Count == 0)
+            return Json(new { Result = true });
+
+        return ErrorForKendoGridJson(string.Format(
+            translationService.GetResource($"{scope.ResourceKeyPrefix}.Orders.Shipments.SelectedNotUpdated"),
+            string.Join(", ", errors)));
     }
 
     #endregion
