@@ -172,6 +172,17 @@ public static class CacheKeyConst
     public const string CATEGORY_CHILD_IDENTIFIERS_MODEL_KEY = "Grand.category.childidentifiers-{0}-{1}-{2}.pres";
 
     /// <summary>
+    ///     Key for the number of products shown next to a category
+    /// </summary>
+    /// <remarks>
+    ///     {0} : category id
+    ///     {1} : comma separated list of customer groups
+    ///     {2} : current store ID
+    ///     {3} : including subcategories
+    /// </remarks>
+    public const string CATEGORY_PRODUCT_NUMBER_MODEL_KEY = "Grand.category.productnumber-{0}-{1}-{2}-{3}.pres";
+
+    /// <summary>
     ///     Key for ProductBreadcrumbModel caching
     /// </summary>
     /// <remarks>

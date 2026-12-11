@@ -498,7 +498,7 @@ public class ProductService : IProductService
     /// <param name="ignoreAcl">Ignore acl</param>
     /// <param name="ignoreStore">Ignore store</param>
     /// <returns>Product number</returns>
-    public virtual int GetCategoryProductNumber(Customer customer, IList<string>? categoryIds = null,
+    public virtual async Task<int> GetCategoryProductNumber(Customer customer, IList<string>? categoryIds = null,
         string storeId = "", bool ignoreAcl = true, bool ignoreStore = true)
     {
         //validate "categoryIds" parameter
@@ -529,7 +529,7 @@ public class ProductService : IProductService
                     where !p.LimitedToStores || p.Stores.Contains(storeId)
                     select p;
 
-        return Convert.ToInt32(query.Count());
+        return await _productRepository.CountAsync(query);
     }
 
     /// <summary>
