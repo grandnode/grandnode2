@@ -43,9 +43,11 @@ public class PaymentStripeCheckoutController : BasePaymentController
             await _stripeCheckoutService.WebHookProcessPayment(stripeSignature, json);
             return Ok();
         }
-        catch (Exception e)
+        catch (Exception)
         {
-            return BadRequest(e.Message);
+            //the error answer makes Stripe show the endpoint failing and send the event again; the service logged
+            //why, with the event's id, and the answer gives the caller nothing
+            return BadRequest();
         }
     }
 

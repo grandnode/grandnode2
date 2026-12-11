@@ -707,6 +707,23 @@ public class StripeCheckoutServiceTests
             _service.WebHookProcessPayment("t=1,v1=00", """{"id":"evt_1","object":"event"}"""));
 
         _mediator.VerifyNoOtherCalls();
+        //a warning without the stack: anyone can post to the webhook, and a wrong secret must still show
+        _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), null,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task WebHook_EventFails_LogsTheErrorWithTheEventId_AndThrows()
+    {
+        var exception = new InvalidOperationException("database down");
+        _paymentTransactionService.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ThrowsAsync(exception);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("evt_1")), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     private class TestStripeCheckoutService(
