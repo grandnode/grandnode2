@@ -1,4 +1,4 @@
-using Grand.Business.Core.Commands.Checkout.Shipping;
+﻿using Grand.Business.Core.Commands.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
@@ -38,9 +38,10 @@ public class BaseShipmentControllerTests
         IDateTimeService dateTimeService,
         IMediator mediator,
         IAdminDataScope<Shipment> scope,
-        IAdminDataScope<Order> orderScope)
+        IAdminDataScope<Order> orderScope,
+        ILogger<BaseShipmentController> logger)
         : BaseShipmentController(shipmentViewModelService, orderService, translationService,
-            contextAccessor, pdfService, shipmentService, dateTimeService, mediator, scope, orderScope)
+            contextAccessor, pdfService, shipmentService, dateTimeService, mediator, scope, orderScope, logger)
     {
         public Task<Access<Shipment>> LoadAuthorizedShipmentPublic(string id) =>
             LoadAuthorizedShipment(id);
@@ -55,6 +56,7 @@ public class BaseShipmentControllerTests
     private Mock<IMediator> _mediatorMock;
     private Mock<IPdfService> _pdfServiceMock;
     private Mock<IRequestTranslationService> _translationServiceMock;
+    private readonly Mock<ILogger<BaseShipmentController>> _loggerMock = new();
 
     public BaseShipmentControllerTests()
     {
@@ -89,7 +91,8 @@ public class BaseShipmentControllerTests
             dateTimeServiceMock.Object,
             _mediatorMock.Object,
             _scopeMock.Object,
-            _orderScopeMock.Object);
+            _orderScopeMock.Object,
+            _loggerMock.Object);
 
         var httpContext = new DefaultHttpContext();
         var loggerFactoryMock = new Mock<ILoggerFactory>();
@@ -741,9 +744,9 @@ public class BaseShipmentControllerTests
     }
 
     [TestMethod]
-    public async Task SetAsShippedSelected_FiltersToAccessibleShipments_IgnoresPerItemExceptions()
+    public async Task SetAsShippedSelected_FiltersToAccessibleShipments_LogsAndReportsPerItemExceptions()
     {
-        var accessibleShipment1 = new Shipment { Id = "s1" };
+        var accessibleShipment1 = new Shipment { Id = "s1", ShipmentNumber = 11 };
         var accessibleShipment2 = new Shipment { Id = "s2" };
         var deniedShipment = new Shipment { Id = "s3" };
         _shipmentServiceMock
@@ -753,17 +756,25 @@ public class BaseShipmentControllerTests
         _scopeMock.Setup(s => s.HasAccess(accessibleShipment2)).ReturnsAsync(true);
         _scopeMock.Setup(s => s.HasAccess(deniedShipment)).ReturnsAsync(false);
 
+        var exception = new Exception("boom");
         _mediatorMock
             .Setup(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment1), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new Exception("boom"));
+            .ThrowsAsync(exception);
         _mediatorMock
             .Setup(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment2), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Admin");
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Orders.Shipments.SelectedNotUpdated"))
+            .Returns("Not updated: {0}");
 
         var result = await _controller.SetAsShippedSelected(new List<string> { "s1", "s2", "s3" });
 
         var jsonResult = result as JsonResult;
         Assert.IsNotNull(jsonResult);
+        //the shipments that failed reach the admin and the log; the others are updated
+        Assert.AreEqual(new { Result = false, Error = "Not updated: 11" }.ToString(), jsonResult.Value?.ToString());
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment1), It.IsAny<CancellationToken>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment2), It.IsAny<CancellationToken>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == deniedShipment), It.IsAny<CancellationToken>()), Times.Never);

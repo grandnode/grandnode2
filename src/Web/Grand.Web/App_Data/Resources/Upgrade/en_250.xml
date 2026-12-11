@@ -3294,4 +3294,10 @@
 	<Resource Name="Order.GoToCourse" Area="Front">
 		<Value>Go to the course</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.Shipments.SelectedNotUpdated" Area="Admin">
+		<Value>These shipments could not be updated: {0}. The error is in the log.</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
+		<Value>These shipments could not be updated: {0}. The error is in the log.</Value>
+	</Resource>
 </Language>

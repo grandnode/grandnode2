@@ -1,4 +1,4 @@
-using Grand.Business.Core.Commands.Checkout.Shipping;
+﻿using Grand.Business.Core.Commands.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
@@ -16,6 +16,7 @@ using Grand.Web.Common.Extensions;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.AdminShared.Controllers;
@@ -32,7 +33,8 @@ public abstract class BaseShipmentController(
     IDateTimeService dateTimeService,
     IMediator mediator,
     IAdminDataScope<Shipment> scope,
-    IAdminDataScope<Order> orderScope)
+    IAdminDataScope<Order> orderScope,
+    ILogger<BaseShipmentController> logger)
     : BaseController
 {
     // Exposed for host-specific concrete subclasses (Admin's EditUserFields action needs these
@@ -555,17 +557,19 @@ public abstract class BaseShipmentController(
             if (await scope.HasAccess(s))
                 accessibleShipments.Add(s);
 
+        var notUpdated = new List<Shipment>();
         foreach (var shipment in accessibleShipments)
             try
             {
                 await mediator.Send(new ShipCommand { Shipment = shipment, NotifyCustomer = true });
             }
-            catch
+            catch (Exception exc)
             {
-                //ignore any exception
+                logger.LogError(exc, "Shipment {ShipmentId} could not be set as shipped", shipment.Id);
+                notUpdated.Add(shipment);
             }
 
-        return Json(new { Result = true });
+        return SelectedUpdatedResult(notUpdated);
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
@@ -580,17 +584,33 @@ public abstract class BaseShipmentController(
             if (await scope.HasAccess(s))
                 accessibleShipments.Add(s);
 
+        var notUpdated = new List<Shipment>();
         foreach (var shipment in accessibleShipments)
             try
             {
                 await mediator.Send(new DeliveryCommand { Shipment = shipment, NotifyCustomer = true });
             }
-            catch
+            catch (Exception exc)
             {
-                //ignore any exception
+                logger.LogError(exc, "Shipment {ShipmentId} could not be set as delivered", shipment.Id);
+                notUpdated.Add(shipment);
             }
 
-        return Json(new { Result = true });
+        return SelectedUpdatedResult(notUpdated);
+    }
+
+    //the shipments a bulk action could not update, so the admin does not take them as shipped or delivered
+    private JsonResult SelectedUpdatedResult(List<Shipment> notUpdated)
+    {
+        if (notUpdated.Count == 0)
+            return Json(new { Result = true });
+
+        return Json(new {
+            Result = false,
+            Error = string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Orders.Shipments.SelectedNotUpdated"),
+                string.Join(", ", notUpdated.Select(s => s.ShipmentNumber)))
+        });
     }
 
     #endregion

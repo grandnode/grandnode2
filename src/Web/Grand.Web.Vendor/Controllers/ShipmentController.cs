@@ -1,4 +1,4 @@
-using Grand.Business.Core.Interfaces.Checkout.Orders;
+﻿using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Pdf;
@@ -11,6 +11,7 @@ using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.Common.Filters;
 using Grand.Web.Vendor.Extensions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.Vendor.Controllers;
@@ -29,6 +30,7 @@ public class ShipmentController(
     IDateTimeService dateTimeService,
     IMediator mediator,
     IAdminDataScope<Shipment> scope,
-    IAdminDataScope<Order> orderScope)
+    IAdminDataScope<Order> orderScope,
+    ILogger<BaseShipmentController> logger)
     : BaseShipmentController(shipmentViewModelService, orderService, translationService,
-        contextAccessor, pdfService, shipmentService, dateTimeService, mediator, scope, orderScope);
+        contextAccessor, pdfService, shipmentService, dateTimeService, mediator, scope, orderScope, logger);
