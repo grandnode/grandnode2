@@ -1,0 +1,48 @@
+name: Frontend CI
+
+on:
+  push:
+    branches: [ develop, main ]
+  pull_request:
+    branches: [ develop, main ]
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: |
+          src/Web/Grand.SharedUIResources/adminapp/package-lock.json
+          src/Web/Grand.Web/vueapp/package-lock.json
+    - name: Admin panels - install
+      working-directory: src/Web/Grand.SharedUIResources/adminapp
+      run: npm ci
+    - name: Admin panels - lint
+      working-directory: src/Web/Grand.SharedUIResources/adminapp
+      run: npm run lint
+    - name: Admin panels - unit tests
+      working-directory: src/Web/Grand.SharedUIResources/adminapp
+      run: npm test
+    - name: Admin panels - build
+      working-directory: src/Web/Grand.SharedUIResources/adminapp
+      run: npm run build
+    - name: Storefront - install
+      working-directory: src/Web/Grand.Web/vueapp
+      run: npm ci
+    - name: Storefront - build
+      working-directory: src/Web/Grand.Web/vueapp
+      run: npm run build
+    # The bundles are committed with their source, so a rebuild must leave them as they are.
+    # --intent-to-add makes a bundle the build wrote but nobody committed show up in the diff too.
+    - name: Committed bundles match the sources
+      run: |
+        bundles="src/Web/Grand.SharedUIResources/wwwroot/administration/bundles src/Web/Grand.Web/wwwroot/bundles"
+        git add --intent-to-add -- $bundles
+        git diff --stat --exit-code -- $bundles
