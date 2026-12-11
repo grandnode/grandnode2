@@ -1061,9 +1061,6 @@ public partial class InstallationService : IInstallationService
 
     private async Task CreateTables(string? local)
     {
-        if (string.IsNullOrEmpty(local))
-            return;
-
         try
         {
             var configuration = _serviceProvider.GetRequiredService<IConfiguration>();
@@ -1074,12 +1071,16 @@ public partial class InstallationService : IInstallationService
             if (dataSettings.DbProvider != DbProvider.LiteDB)
             {
                 dbContext = _serviceProvider.GetRequiredService<IDatabaseFactoryContext>().GetDatabaseContext(configuration[SettingsConstants.ConnectionStrings]);
-                var typeSearcher = _serviceProvider.GetRequiredService<ITypeSearcher>();
-                var q = typeSearcher.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "Grand.Domain");
+                //no collation chosen: the collections are created on the first write, with the server's default
+                if (!string.IsNullOrEmpty(local))
+                {
+                    var typeSearcher = _serviceProvider.GetRequiredService<ITypeSearcher>();
+                    var q = typeSearcher.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "Grand.Domain");
 
-                foreach (var item in q!.GetTypes())
-                    if (item.BaseType != null && item.IsClass && item.BaseType == typeof(BaseEntity))
-                        await dbContext.CreateTable(item.Name, local);
+                    foreach (var item in q!.GetTypes())
+                        if (item.BaseType != null && item.IsClass && item.BaseType == typeof(BaseEntity))
+                            await dbContext.CreateTable(item.Name, local);
+                }
 
                 await CreateIndexes(dbContext, dataSettings);
             }
