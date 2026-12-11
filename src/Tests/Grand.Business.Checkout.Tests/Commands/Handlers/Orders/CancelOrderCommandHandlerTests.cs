@@ -7,8 +7,11 @@ using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Domain.Orders;
+using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
+using Grand.SharedKernel;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -44,7 +47,8 @@ public class CancelOrderCommandHandlerTests
         _handler = new CancelOrderCommandHandler(_mediatorMock.Object, _orderServiceMock.Object,
             _shipmentServiceMock.Object,
             _productServiceMock.Object, _inventoryMock.Object, _productReservationMock.Object, _auctionMock.Object,
-            _discountServiceMock.Object, _paymentService.Object, _paymentTransactionService.Object);
+            _discountServiceMock.Object, _paymentService.Object, _paymentTransactionService.Object,
+            new Mock<ILogger<CancelOrderCommandHandler>>().Object);
     }
 
     [TestMethod]
@@ -82,5 +86,23 @@ public class CancelOrderCommandHandlerTests
         _mediatorMock.Verify(c => c.Send(It.Is<ReturnBackRedeemedGiftVouchersCommand>(x => x.Order.Id == "id"),
             default), Times.Once);
         _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), default));
+    }
+
+    [TestMethod]
+    public async Task Handle_PaymentMethodUninstalled_CompletesTheCancellationAndAddsANote()
+    {
+        var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        var payment = new PaymentTransaction { PaymentMethodSystemName = "Payments.Uninstalled" };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        _paymentService.Setup(c => c.CancelPayment(payment))
+            .ThrowsAsync(new GrandException("Payment method couldn't be loaded"));
+
+        var result = await _handler.Handle(new CancelOrderCommand { Order = order }, default);
+
+        Assert.IsTrue(result);
+        _orderServiceMock.Verify(c => c.InsertOrderNote(It.Is<OrderNote>(x =>
+            x.OrderId == "id" && !x.DisplayToCustomer && x.Note != null && x.Note.Contains("Payments.Uninstalled"))), Times.Once);
+        _mediatorMock.Verify(c => c.Publish(It.Is<OrderCancelledEvent>(x => x.Order == order), default), Times.Once);
     }
 }
