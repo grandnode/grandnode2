@@ -132,8 +132,8 @@ public static class CoreTestConfiguration
         if (!string.IsNullOrEmpty(ConnectionString.DatabaseName))
             return new DatabaseNamespace(ConnectionString.DatabaseName);
 
-        var timestamp = DateTime.Now.ToString("MMddHHmm");
-        return new DatabaseNamespace("Tests" + timestamp);
+        //one database per test process: test projects run in parallel and drop the collections they use
+        return new DatabaseNamespace("Tests" + Guid.NewGuid().ToString("N"));
     }
 
     public static DatabaseNamespace GetDatabaseNamespaceForTestFixture()
