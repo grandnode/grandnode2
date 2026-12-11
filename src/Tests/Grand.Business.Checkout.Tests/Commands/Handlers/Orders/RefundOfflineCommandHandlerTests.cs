@@ -53,6 +53,51 @@ public class RefundOfflineCommandHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_FullRefund_TransactionAndOrderRefunded()
+    {
+        //Arrange
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 100, PaymentStatusId = PaymentStatus.Paid };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanRefundOfflineQuery>(), default)).ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+
+        //Act
+        var result = await _handler.Handle(new RefundOfflineCommand { PaymentTransaction = transaction }, default);
+
+        //Assert
+        Assert.IsTrue(result);
+        Assert.AreEqual(100, transaction.RefundedAmount);
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+        Assert.AreEqual(100, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(transaction), Times.Once);
+        _orderServiceMock.Verify(c => c.UpdateOrder(order), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidMoreThanTheOrderTotal_RefundsWhatWasPaid_AndIsRefunded()
+    {
+        //Arrange: the status follows what the transaction paid, not the order total
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 120, PaidAmount = 120, TransactionStatus = TransactionStatus.Paid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 120, PaymentStatusId = PaymentStatus.Paid };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanRefundOfflineQuery>(), default)).ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+
+        //Act
+        await _handler.Handle(new RefundOfflineCommand { PaymentTransaction = transaction }, default);
+
+        //Assert
+        Assert.AreEqual(120, transaction.RefundedAmount);
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+        Assert.AreEqual(120, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+    }
+
+    [TestMethod]
     public async Task Handle_PaidLessThanTheTotal_RefundsWhatWasPaid_AndIsRefunded()
     {
         var transaction = new PaymentTransaction {
