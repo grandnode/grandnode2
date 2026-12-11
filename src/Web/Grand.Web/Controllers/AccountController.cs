@@ -853,7 +853,12 @@ public class AccountController : BasePublicController
             if (customer.BillingAddress?.Id == address.Id)
                 await _customerService.UpdateBillingAddress(address, customer.Id);
             if (customer.ShippingAddress?.Id == address.Id)
+            {
                 await _customerService.UpdateShippingAddress(address, customer.Id);
+                //the shipping method and its rate were chosen for the address as it was
+                await _customerService.ResetCheckoutData(customer, _contextAccessor.StoreContext.CurrentStore.Id,
+                    clearLoyaltyPoints: false, clearPayment: false);
+            }
 
             return RedirectToRoute("CustomerAddresses");
         }
