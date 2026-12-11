@@ -210,4 +210,47 @@ public class PartiallyRefundCommandHandlerTests
             It.IsAny<PaymentTransactionEntryType>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>()), Times.Never);
     }
+
+    [TestMethod]
+    public async Task Handle_GatewayDidItButNotSaved_LogsCritical_AndRecordsTheErrorOnTheTransaction()
+    {
+        //the gateway refunded the payment, so the error must not read as a refusal the admin would try again
+        var transaction = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        var stored = new PaymentTransaction { Id = "pt1", TransactionAmount = 100, PaidAmount = 100 };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundQuery>(), default)).ReturnsAsync(true);
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(new RefundPaymentResult { NewTransactionStatus = TransactionStatus.PartiallyRefunded });
+        _paymentTransactionMock.Setup(x => x.GetById("pt1")).ReturnsAsync(stored);
+        var exception = new InvalidOperationException("database down");
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ThrowsAsync(exception);
+
+        var errors = await _handler.Handle(new PartiallyRefundCommand { PaymentTransaction = transaction, AmountToRefund = 30 },
+            CancellationToken.None);
+
+        Assert.AreEqual(1, errors.Count);
+        StringAssert.Contains(errors[0], "The payment gateway refunded the payment");
+        CollectionAssert.Contains(stored.Errors.ToList(), errors[0]);
+        _loggerMock.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_GatewayThrows_LogsTheException_AndSavesNothing()
+    {
+        var transaction = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundQuery>(), default)).ReturnsAsync(true);
+        var exception = new InvalidOperationException("gateway timeout");
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ThrowsAsync(exception);
+
+        var errors = await _handler.Handle(new PartiallyRefundCommand { PaymentTransaction = transaction, AmountToRefund = 30 },
+            CancellationToken.None);
+
+        Assert.AreEqual(1, errors.Count);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        _paymentTransactionMock.Verify(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
 }

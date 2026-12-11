@@ -46,56 +46,54 @@ public class VoidCommandHandler : IRequestHandler<VoidCommand, IList<string>>
         if (!canVoid)
             throw new GrandException("Cannot do void for order.");
 
-        VoidPaymentResult? result = null;
+        VoidPaymentResult result;
         try
         {
             result = await _paymentService.Void(paymentTransaction);
-
-            //event notification
-            await _mediator.VoidPaymentTransactionDetailsEvent(result, paymentTransaction);
-
-            if (result.Success)
-            {
-                //update order info
-                paymentTransaction.TransactionStatus = result.NewTransactionStatus;
-                await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
-
-                var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
-                ArgumentNullException.ThrowIfNull(order);
-
-                //a provider that voids later leaves the transaction as it was: nothing is voided yet
-                if (paymentTransaction.TransactionStatus == TransactionStatus.Voided)
-                {
-                    await _paymentTransactionHistoryService.Record(paymentTransaction, order,
-                        PaymentTransactionEntryType.Void, paymentTransaction.TransactionAmount, command.CreatedBy);
-
-                    order.PaymentStatusId = PaymentStatus.Voided;
-                    await _orderService.UpdateOrder(order);
-
-                    //check order status
-                    await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
-                }
-            }
         }
         catch (Exception exc)
         {
-            result ??= new VoidPaymentResult();
-            result.AddError($"Error: {exc.Message}. Full exception: {exc}");
+            _logger.LogError(exc, "Error voiding order #{PaymentTransactionOrderCode}", paymentTransaction.OrderCode);
+            return [$"Error: {exc.Message}"];
         }
 
-        //process errors
-        var error = "";
-        for (var i = 0; i < result.Errors.Count; i++)
+        try
         {
-            error += $"Error {i}: {result.Errors[i]}";
-            if (i != result.Errors.Count - 1)
-                error += ". ";
+            //event notification
+            await _mediator.VoidPaymentTransactionDetailsEvent(result, paymentTransaction);
+            if (!result.Success)
+            {
+                _logger.LogError("Error voiding order #{PaymentTransactionOrderCode}. Error: {Error}",
+                    paymentTransaction.OrderCode, string.Join(". ", result.Errors));
+                return result.Errors;
+            }
+
+            //update order info
+            paymentTransaction.TransactionStatus = result.NewTransactionStatus;
+            await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
+
+            var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+            ArgumentNullException.ThrowIfNull(order);
+
+            //a provider that voids later leaves the transaction as it was: nothing is voided yet
+            if (paymentTransaction.TransactionStatus == TransactionStatus.Voided)
+            {
+                await _paymentTransactionHistoryService.Record(paymentTransaction, order,
+                    PaymentTransactionEntryType.Void, paymentTransaction.TransactionAmount, command.CreatedBy);
+
+                order.PaymentStatusId = PaymentStatus.Voided;
+                await _orderService.UpdateOrder(order);
+
+                //check order status
+                await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
+            }
+        }
+        catch (Exception exc) when (result.Success)
+        {
+            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
+                "voided", exc)];
         }
 
-        if (string.IsNullOrEmpty(error)) return result.Errors;
-
-        _logger.LogError("Error voiding order #{PaymentTransactionOrderCode}. Error: {Error}",
-            paymentTransaction.OrderCode, error);
         return result.Errors;
     }
 }
