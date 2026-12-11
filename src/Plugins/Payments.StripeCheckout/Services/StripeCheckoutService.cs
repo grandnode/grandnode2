@@ -189,29 +189,49 @@ public class StripeCheckoutService : IStripeCheckoutService
 
     public async Task<bool> WebHookProcessPayment(string stripeSignature, string json)
     {
-        //a signature that cannot be verified throws, and the webhook logs it as any other failed event
-        var stripeEvent = EventUtility.ConstructEvent(json, stripeSignature,
-            _stripeCheckoutPaymentSettings.WebhookEndpointSecret);
+        Event stripeEvent;
+        try
+        {
+            stripeEvent = EventUtility.ConstructEvent(json, stripeSignature,
+                _stripeCheckoutPaymentSettings.WebhookEndpointSecret);
+        }
+        catch (Exception e)
+        {
+            //a wrong or rotated signing secret must not drop payments silently; a warning without the stack, as anyone
+            //can post to the webhook
+            _logger.LogWarning("Stripe webhook: the event could not be verified: {Error}", e.Message);
+            throw;
+        }
 
         //an event that fails throws, so the webhook answers with an error and Stripe sends it again; the recurring
         //payment commands record each report once, and an order paid already is not paid again
-        switch (stripeEvent.Type)
+        try
         {
-            case EventTypes.PaymentIntentSucceeded:
-                await CreatePaymentTransaction(stripeEvent.Id, stripeEvent.Data.Object as PaymentIntent);
-                return true;
-            case EventTypes.CheckoutSessionCompleted:
-                await RecordSubscriptionStarted(stripeEvent.Data.Object as Session);
-                return true;
-            case EventTypes.InvoicePaid:
-                await RecordInvoicePaid(stripeEvent.Data.Object as Invoice);
-                return true;
-            case EventTypes.InvoicePaymentFailed:
-                await RecordInvoiceFailed(stripeEvent.Data.Object as Invoice);
-                return true;
-            case EventTypes.CustomerSubscriptionDeleted:
-                await RecordSubscriptionEnded(stripeEvent.Data.Object as Subscription);
-                return true;
+            switch (stripeEvent.Type)
+            {
+                case EventTypes.PaymentIntentSucceeded:
+                    await CreatePaymentTransaction(stripeEvent.Id, stripeEvent.Data.Object as PaymentIntent);
+                    return true;
+                case EventTypes.CheckoutSessionCompleted:
+                    await RecordSubscriptionStarted(stripeEvent.Data.Object as Session);
+                    return true;
+                case EventTypes.InvoicePaid:
+                    await RecordInvoicePaid(stripeEvent.Data.Object as Invoice);
+                    return true;
+                case EventTypes.InvoicePaymentFailed:
+                    await RecordInvoiceFailed(stripeEvent.Data.Object as Invoice);
+                    return true;
+                case EventTypes.CustomerSubscriptionDeleted:
+                    await RecordSubscriptionEnded(stripeEvent.Data.Object as Subscription);
+                    return true;
+            }
+        }
+        catch (Exception e)
+        {
+            //the event id finds the delivery in the Stripe dashboard
+            _logger.LogError(e, "Stripe webhook: the event {EventId} of type {EventType} could not be processed",
+                stripeEvent.Id, stripeEvent.Type);
+            throw;
         }
 
         return false;

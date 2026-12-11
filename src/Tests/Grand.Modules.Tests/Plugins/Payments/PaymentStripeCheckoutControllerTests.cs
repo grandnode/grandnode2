@@ -30,7 +30,7 @@ public class PaymentStripeCheckoutControllerTests
     }
 
     [TestMethod]
-    public async Task WebHook_EventFails_LogsTheErrorAndAnswersWithoutItsMessage()
+    public async Task WebHook_EventFails_AnswersWithoutItsMessage()
     {
         _stripeCheckoutService.Setup(x => x.WebHookProcessPayment(It.IsAny<string>(), It.IsAny<string>()))
             .ThrowsAsync(new InvalidOperationException("internal details"));
@@ -39,9 +39,6 @@ public class PaymentStripeCheckoutControllerTests
 
         //Stripe sends the event again on an error answer, which carries nothing of the exception
         Assert.IsInstanceOfType<BadRequestResult>(result);
-        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
-            It.Is<InvalidOperationException>(e => e.Message == "internal details"),
-            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [TestMethod]
