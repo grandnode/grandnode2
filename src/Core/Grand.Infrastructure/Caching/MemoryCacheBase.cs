@@ -34,8 +34,8 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 
     protected readonly ConcurrentDictionary<string, SemaphoreSlim> CacheEntries = new();
 
-    //the value being read for a key right now; a removal of the key cancels it, so the value is not stored
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _loads = new();
+    //the values being read for a key right now; a removal of the key cancels them, so they are not stored
+    private readonly ConcurrentDictionary<string, KeyLoads> _loads = new();
 
     #endregion
 
@@ -92,7 +92,7 @@ public class MemoryCacheBase : ICacheBase, IDisposable
     public virtual async Task RemoveAsync(string key, bool publisher = true)
     {
         _cache.Remove(key);
-        CancelLoad(key);
+        if (_loads.TryGetValue(key, out var loads)) CancelLoads(loads);
 
         if (publisher)
             await _mediator.Publish(new EntityCacheEvent(key, CacheEvent.RemoveKey));
@@ -103,8 +103,8 @@ public class MemoryCacheBase : ICacheBase, IDisposable
         var entriesToRemove = CacheEntries.Where(x => x.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         foreach (var cacheEntries in entriesToRemove) _cache.Remove(cacheEntries.Key);
 
-        var loadsToCancel = _loads.Keys.Where(x => x.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-        foreach (var load in loadsToCancel) CancelLoad(load);
+        foreach (var (key, loads) in _loads)
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) CancelLoads(loads);
 
         if (publisher)
             await _mediator.Publish(new EntityCacheEvent(prefix, CacheEvent.RemovePrefix));
@@ -159,27 +159,59 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 
     private async Task<T> AcquireAndSetEntry<T>(string key, Func<Task<T>> acquire, int cacheTime)
     {
-        //the callers hold the key's semaphore, so this is the only load of the key
+        //the key's semaphore does not make this the only read of the key: the eviction callback of an
+        //older entry can drop the semaphore while it is held, so every read in progress is tracked
         var resetToken = _resetCacheToken.Token;
-        var load = new CancellationTokenSource();
-        _loads[key] = load;
+        var (loads, loadToken) = StartLoad(key);
         try
         {
             var cacheEntry = await acquire();
-            SetEntry(key, cacheEntry, cacheTime, resetToken, load.Token);
+            SetEntry(key, cacheEntry, cacheTime, resetToken, loadToken);
             return cacheEntry;
         }
         finally
         {
-            _loads.TryRemove(new KeyValuePair<string, CancellationTokenSource>(key, load));
+            EndLoad(key, loads);
         }
     }
 
-    //not disposed, for the same reason as the reset token in Clear
-    private void CancelLoad(string key)
+    private (KeyLoads loads, CancellationToken token) StartLoad(string key)
     {
-        if (_loads.TryGetValue(key, out var load))
-            load.Cancel();
+        while (true)
+        {
+            var loads = _loads.GetOrAdd(key, _ => new KeyLoads());
+            lock (loads)
+            {
+                //the last read of the key has just ended and dropped it
+                if (loads.Count < 0) continue;
+                loads.Count++;
+                return (loads, loads.Source.Token);
+            }
+        }
+    }
+
+    private void EndLoad(string key, KeyLoads loads)
+    {
+        lock (loads)
+        {
+            if (--loads.Count > 0) return;
+            loads.Count = -1;
+            _loads.TryRemove(new KeyValuePair<string, KeyLoads>(key, loads));
+        }
+    }
+
+    //the reads started after the removal get a new source, so their values are stored
+    private static void CancelLoads(KeyLoads loads)
+    {
+        CancellationTokenSource source;
+        lock (loads)
+        {
+            source = loads.Source;
+            loads.Source = new CancellationTokenSource();
+        }
+
+        //not disposed, for the same reason as the reset token in Clear
+        source.Cancel();
     }
 
     /// <param name="resetToken">
@@ -221,6 +253,12 @@ public class MemoryCacheBase : ICacheBase, IDisposable
         CacheEntries.TryRemove(cacheKey, out _);
         if (_cache.TryGetValue(cacheKey, out _))
             CacheEntries.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
+    }
+
+    private sealed class KeyLoads
+    {
+        public CancellationTokenSource Source = new();
+        public int Count;
     }
 
     #endregion
