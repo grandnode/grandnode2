@@ -34,6 +34,9 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 
     protected readonly ConcurrentDictionary<string, SemaphoreSlim> CacheEntries = new();
 
+    //the values being read for a key right now; a removal of the key cancels them, so they are not stored
+    private readonly ConcurrentDictionary<string, KeyLoads> _loads = new();
+
     #endregion
 
     #region Methods
@@ -57,11 +60,7 @@ public class MemoryCacheBase : ICacheBase, IDisposable
         try
         {
             if (!_cache.TryGetValue(key, out cacheEntry))
-            {
-                var resetToken = _resetCacheToken.Token;
-                cacheEntry = await acquire();
-                SetEntry(key, cacheEntry, cacheTime, resetToken);
-            }
+                cacheEntry = await AcquireAndSetEntry(key, acquire, cacheTime);
         }
         finally
         {
@@ -82,10 +81,7 @@ public class MemoryCacheBase : ICacheBase, IDisposable
         await semaphore.WaitAsync();
         try
         {
-            var resetToken = _resetCacheToken.Token;
-            var cacheEntry = await acquire();
-            SetEntry(key, cacheEntry, cacheTime, resetToken);
-            return cacheEntry;
+            return await AcquireAndSetEntry(key, acquire, cacheTime);
         }
         finally
         {
@@ -96,6 +92,7 @@ public class MemoryCacheBase : ICacheBase, IDisposable
     public virtual async Task RemoveAsync(string key, bool publisher = true)
     {
         _cache.Remove(key);
+        if (_loads.TryGetValue(key, out var loads)) CancelLoads(loads);
 
         if (publisher)
             await _mediator.Publish(new EntityCacheEvent(key, CacheEvent.RemoveKey));
@@ -105,6 +102,9 @@ public class MemoryCacheBase : ICacheBase, IDisposable
     {
         var entriesToRemove = CacheEntries.Where(x => x.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         foreach (var cacheEntries in entriesToRemove) _cache.Remove(cacheEntries.Key);
+
+        foreach (var (key, loads) in _loads)
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) CancelLoads(loads);
 
         if (publisher)
             await _mediator.Publish(new EntityCacheEvent(prefix, CacheEvent.RemovePrefix));
@@ -157,13 +157,74 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 
     #region Utilities
 
+    private async Task<T> AcquireAndSetEntry<T>(string key, Func<Task<T>> acquire, int cacheTime)
+    {
+        //the key's semaphore does not make this the only read of the key: the eviction callback of an
+        //older entry can drop the semaphore while it is held, so every read in progress is tracked
+        var resetToken = _resetCacheToken.Token;
+        var (loads, loadToken) = StartLoad(key);
+        try
+        {
+            var cacheEntry = await acquire();
+            SetEntry(key, cacheEntry, cacheTime, resetToken, loadToken);
+            return cacheEntry;
+        }
+        finally
+        {
+            EndLoad(key, loads);
+        }
+    }
+
+    private (KeyLoads loads, CancellationToken token) StartLoad(string key)
+    {
+        while (true)
+        {
+            var loads = _loads.GetOrAdd(key, _ => new KeyLoads());
+            lock (loads)
+            {
+                //the last read of the key has just ended and dropped it
+                if (loads.Count < 0) continue;
+                loads.Count++;
+                return (loads, loads.Source.Token);
+            }
+        }
+    }
+
+    private void EndLoad(string key, KeyLoads loads)
+    {
+        lock (loads)
+        {
+            if (--loads.Count > 0) return;
+            loads.Count = -1;
+            _loads.TryRemove(new KeyValuePair<string, KeyLoads>(key, loads));
+        }
+    }
+
+    //the reads started after the removal get a new source, so their values are stored
+    private static void CancelLoads(KeyLoads loads)
+    {
+        CancellationTokenSource source;
+        lock (loads)
+        {
+            source = loads.Source;
+            loads.Source = new CancellationTokenSource();
+        }
+
+        //not disposed, for the same reason as the reset token in Clear
+        source.Cancel();
+    }
+
     /// <param name="resetToken">
     ///     The reset token taken before the value was read: a Clear while it was read has cancelled it,
     ///     and an entry with a cancelled token is not stored - so a value read before the Clear does not outlive it
     /// </param>
-    private void SetEntry<T>(string key, T value, int cacheTime, CancellationToken resetToken)
+    /// <param name="loadToken">
+    ///     The token of this read of the key: a removal of the key while it was read has cancelled it,
+    ///     so a value read before the removal does not outlive it either
+    /// </param>
+    private void SetEntry<T>(string key, T value, int cacheTime, CancellationToken resetToken, CancellationToken loadToken)
     {
-        _cache.Set(key, value, GetMemoryCacheEntryOptions(cacheTime, resetToken));
+        _cache.Set(key, value, GetMemoryCacheEntryOptions(cacheTime, resetToken, loadToken));
 
         //the eviction callback of an older entry under this key may have dropped the key meanwhile;
         //an entry refused at the size limit is not stored, so it is not tracked either
@@ -171,11 +232,12 @@ public class MemoryCacheBase : ICacheBase, IDisposable
             CacheEntries.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
     }
 
-    private MemoryCacheEntryOptions GetMemoryCacheEntryOptions(int cacheTime, CancellationToken resetToken)
+    private MemoryCacheEntryOptions GetMemoryCacheEntryOptions(int cacheTime, CancellationToken resetToken, CancellationToken loadToken)
     {
         //each entry counts as one key against the size limit
         var options = new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(cacheTime), Size = 1 }
             .AddExpirationToken(new CancellationChangeToken(resetToken))
+            .AddExpirationToken(new CancellationChangeToken(loadToken))
             .RegisterPostEvictionCallback(PostEvictionCallback);
 
         return options;
@@ -191,6 +253,12 @@ public class MemoryCacheBase : ICacheBase, IDisposable
         CacheEntries.TryRemove(cacheKey, out _);
         if (_cache.TryGetValue(cacheKey, out _))
             CacheEntries.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
+    }
+
+    private sealed class KeyLoads
+    {
+        public CancellationTokenSource Source = new();
+        public int Count;
     }
 
     #endregion
