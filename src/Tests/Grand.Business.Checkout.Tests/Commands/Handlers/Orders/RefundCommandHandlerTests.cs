@@ -45,22 +45,72 @@ public class RefundCommandHandlerTests
     }
 
     [TestMethod]
-    public async Task HandleTest()
+    public async Task Handle_FullRefund_TransactionAndOrderRefunded()
     {
         //Arrange
-        var command = new RefundCommand { PaymentTransaction = new PaymentTransaction() };
-        _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyRefundQuery>(), default))
-            .ReturnsAsync(true);
-        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order());
-        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).Returns(
-            Task.FromResult(new RefundPaymentResult { NewTransactionStatus = TransactionStatus.Refunded }));
-        _paymentTransactionMock.Setup(x => x.GetById(It.IsAny<string>()))
-            .ReturnsAsync(new PaymentTransaction());
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 100, PaymentStatusId = PaymentStatus.Paid };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(
+            new RefundPaymentResult { NewTransactionStatus = TransactionStatus.Refunded });
+
         //Act
-        var result = await _handler.Handle(command, CancellationToken.None);
+        var errors = await _handler.Handle(new RefundCommand { PaymentTransaction = transaction },
+            CancellationToken.None);
+
         //Assert
-        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
-        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Once);
+        Assert.IsEmpty(errors);
+        Assert.AreEqual(100, transaction.RefundedAmount);
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+        Assert.AreEqual(100, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(transaction), Times.Once);
+        _orderServiceMock.Verify(c => c.UpdateOrder(order), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_ProviderReturnsPending_TransactionAndOrderRefunded()
+    {
+        //Arrange
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 100, PaymentStatusId = PaymentStatus.Paid };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(
+            new RefundPaymentResult { NewTransactionStatus = TransactionStatus.Pending });
+
+        //Act
+        await _handler.Handle(new RefundCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        //Assert
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+        Assert.AreEqual(100, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
+    }
+
+    [TestMethod]
+    public async Task Handle_PaidMoreThanTheOrderTotal_RefundsWhatWasPaid_AndIsRefunded()
+    {
+        //Arrange: the status follows what the transaction paid, not the order total
+        var transaction = new PaymentTransaction {
+            TransactionAmount = 120, PaidAmount = 120, TransactionStatus = TransactionStatus.Paid
+        };
+        var order = new Order { OrderTotal = 100, PaidAmount = 120, PaymentStatusId = PaymentStatus.Paid };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(
+            new RefundPaymentResult { NewTransactionStatus = TransactionStatus.Refunded });
+
+        //Act
+        await _handler.Handle(new RefundCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        //Assert
+        Assert.AreEqual(120, transaction.RefundedAmount);
+        Assert.AreEqual(TransactionStatus.Refunded, transaction.TransactionStatus);
+        Assert.AreEqual(120, order.RefundedAmount);
+        Assert.AreEqual(PaymentStatus.Refunded, order.PaymentStatusId);
     }
 
     [TestMethod]
