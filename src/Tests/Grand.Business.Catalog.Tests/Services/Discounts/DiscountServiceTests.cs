@@ -1,4 +1,5 @@
-﻿using Grand.Business.Catalog.Queries.Handlers;
+﻿using Grand.Business.Catalog.Events.Handlers.Cache;
+using Grand.Business.Catalog.Queries.Handlers;
 using Grand.Business.Catalog.Services.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Queries.Catalog;
@@ -13,7 +14,9 @@ using Grand.Domain.Discounts;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
+using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Configuration;
+using Grand.Infrastructure.Events;
 using Grand.Infrastructure.Tests.Caching;
 using Grand.Mediator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -57,7 +60,7 @@ public class DiscountServiceTests
         _discountProviderLoader = new DiscountProviderLoader(_discountProviders, _discountAmountProviders);
         _discountValidationService =
             new DiscountValidationService(_discountProviderLoader, _discountCouponRepository,
-                _discountUsageHistoryRepository);
+                _discountUsageHistoryRepository, _cacheBase);
         _dicountService = new DiscountService(_cacheBase, _repository, _discountCouponRepository,
             _discountUsageHistoryRepository, _mediatorMock.Object, new AccessControlConfig(),
             new MongoResourceLockTest());
@@ -900,19 +903,38 @@ public class DiscountServiceTests
     }
 
     [TestMethod]
-    public async Task ValidateDiscountTest_NTimes_SeesUsageRecordedInTheScope()
+    public async Task ValidateDiscountTest_NTimes_SeesUsageOnceTheHistoryEventClearsTheCount()
     {
         //Arrange
         var discount = await InsertLimitedDiscount(DiscountLimitationType.NTimes, 1);
         //Act - order placement validates, records the usage, and the next order validates again
         var first = await _discountValidationService.ValidateDiscount(discount, new Customer(), new Store(),
             new Currency { CurrencyCode = "USD" });
-        await InsertUsage(discount.Id, "customer1");
+        var usage = new DiscountUsageHistory { DiscountId = discount.Id, CustomerId = "customer1", OrderId = "order" };
+        await _discountUsageHistoryRepository.InsertAsync(usage);
+        await new DiscountCacheEventHandler(_cacheBase).Handle(new EntityInserted<DiscountUsageHistory>(usage),
+            CancellationToken.None);
         var second = await _discountValidationService.ValidateDiscount(discount, new Customer(), new Store(),
             new Currency { CurrencyCode = "USD" });
         //Assert
         Assert.IsTrue(first.IsValid);
         Assert.IsFalse(second.IsValid);
+    }
+
+    [TestMethod]
+    public async Task ValidateDiscountTest_NTimes_CachesTheUsageCount()
+    {
+        //Arrange
+        var discount = await InsertLimitedDiscount(DiscountLimitationType.NTimes, 2);
+        await InsertUsage(discount.Id, "customer1");
+        //Act
+        var result = await _discountValidationService.ValidateDiscount(discount, new Customer(), new Store(),
+            new Currency { CurrencyCode = "USD" });
+        //Assert
+        Assert.IsTrue(result.IsValid);
+        Assert.IsTrue(_cacheBase.TryGet<int>(string.Format(CacheKey.DISCOUNTS_USED_TIMES_KEY, discount.Id),
+            out var usedTimes));
+        Assert.AreEqual(1, usedTimes);
     }
 
     [TestMethod]

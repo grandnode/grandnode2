@@ -29,6 +29,7 @@ using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
+using Grand.Infrastructure.Caching;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -168,8 +169,8 @@ public class PluginDependencyCycleTests
         AddMocks(services, typeof(IContextAccessor), typeof(IProductService), typeof(IMediator),
             typeof(ICurrencyService), typeof(IDiscountService), typeof(ICategoryService), typeof(IBrandService),
             typeof(ICollectionService), typeof(IVendorService), typeof(IRepository<DiscountCoupon>),
-            typeof(IRepository<DiscountUsageHistory>), typeof(IOrderService), typeof(ITranslationService),
-            typeof(IRequestTranslationService));
+            typeof(IRepository<DiscountUsageHistory>), typeof(ICacheBase), typeof(IOrderService),
+            typeof(ITranslationService), typeof(IRequestTranslationService));
         services.AddSingleton(new ShoppingCartSettings());
         services.AddSingleton(new CatalogSettings());
 
@@ -197,6 +198,7 @@ public class PluginDependencyCycleTests
             typeof(IContextAccessor), typeof(IProductService), typeof(IMediator), typeof(ICurrencyService),
             typeof(IDiscountService), typeof(ICategoryService), typeof(IBrandService), typeof(ICollectionService),
             typeof(IVendorService), typeof(IRepository<DiscountCoupon>), typeof(IRepository<DiscountUsageHistory>),
+            typeof(ICacheBase),
             typeof(IOrderService),
             typeof(ITranslationService), typeof(IRequestTranslationService));
         services.AddSingleton(new ShippingProviderSettings());
