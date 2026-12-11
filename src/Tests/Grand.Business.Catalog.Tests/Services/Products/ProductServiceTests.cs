@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Catalog.Services.Products;
 using Grand.Business.Catalog.Tests.Services.Inventory;
 using Grand.Business.Common.Services.Security;
+using Grand.Business.Core.Events.Catalog;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Queries.Catalog;
@@ -14,6 +15,7 @@ using Grand.Domain.Orders;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
+using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Tests.Caching;
 using Grand.Mediator;
@@ -596,6 +598,117 @@ public class ProductServiceTests
 
         //Assert
         Assert.IsNotEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_ReturnsThePublishedChildrenInDisplayOrder()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c2", ParentGroupedProductId = "g1", Published = true, DisplayOrder = 2 });
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true, DisplayOrder = 1 });
+        await _productRepository.InsertAsync(new Product
+            { Id = "c3", ParentGroupedProductId = "g1", Published = false, DisplayOrder = 0 });
+        await _productRepository.InsertAsync(new Product
+            { Id = "other", ParentGroupedProductId = "g2", Published = true });
+
+        var visible = await _productService.GetAssociatedProducts("g1", CatalogAccess.For(new Customer(), ""));
+        var all = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        CollectionAssert.AreEqual(new[] { "c1", "c2" }, visible.Select(x => x.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "c3", "c1", "c2" }, all.Select(x => x.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_FiltersByVendor()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true, VendorId = "v1" });
+        await _productRepository.InsertAsync(new Product
+            { Id = "c2", ParentGroupedProductId = "g1", Published = true, VendorId = "v2" });
+
+        var result = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden(), "v1");
+
+        Assert.AreEqual("c1", result.Single().Id);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_CachesTheChildIdentifiers()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true });
+        await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        //written past the service, so nothing clears the cached identifiers
+        await _productRepository.InsertAsync(new Product
+            { Id = "c2", ParentGroupedProductId = "g1", Published = true });
+        var cached = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        await _cacheBase.RemoveByPrefix(CacheKey.PRODUCTS_ASSOCIATED_PATTERN_KEY);
+        var reloaded = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        Assert.AreEqual("c1", cached.Single().Id);
+        Assert.HasCount(2, reloaded);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_SkipsUnavailableAndOtherStoreChildren()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true });
+        await _productRepository.InsertAsync(new Product {
+            Id = "c2", ParentGroupedProductId = "g1", Published = true,
+            AvailableEndDateTimeUtc = DateTime.UtcNow.AddDays(-1)
+        });
+        await _productRepository.InsertAsync(new Product {
+            Id = "c3", ParentGroupedProductId = "g1", Published = true, LimitedToStores = true,
+            Stores = new List<string> { "store2" }
+        });
+
+        var result = await _productService.GetAssociatedProducts("g1", CatalogAccess.For(new Customer(), "store1"));
+
+        Assert.AreEqual("c1", result.Single().Id);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_SkipsChildThatLeftAfterTheIdentifiersWereCached()
+    {
+        var child = new Product { Id = "c1", ParentGroupedProductId = "g1", Published = true };
+        await _productRepository.InsertAsync(child);
+        await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        //the child's own entry is refreshed while the cached identifiers still list it
+        child.ParentGroupedProductId = "";
+        await _productRepository.UpdateAsync(child);
+        await _cacheBase.RemoveByPrefix(string.Format(CacheKey.PRODUCTS_BY_ID_KEY, "c1"));
+
+        var result = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_WithoutParent_ReturnsNothing()
+    {
+        await _productRepository.InsertAsync(new Product { Published = true });
+
+        var result = await _productService.GetAssociatedProducts("", CatalogAccess.IncludingHidden());
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task UpdateAssociatedProduct_ClearsTheListsShowingTheProduct()
+    {
+        var product = new Product { Id = "c1", ParentGroupedProductId = "g1" };
+        await _productRepository.InsertAsync(product);
+
+        product.ParentGroupedProductId = "";
+        await _productService.UpdateAssociatedProduct(product);
+
+        _mediatorMock.Verify(x => x.Publish(
+            It.Is<ProductChangedEvent>(e => e.ProductId == "c1" && e.ListsChanged),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]
