@@ -77,11 +77,9 @@ public partial class InstallationService : IInstallationService
         IRepository<CustomerGroup> customerGroupRepository,
         IRepository<CustomerGroupProduct> customerGroupProductRepository,
         IRepository<CustomerProduct> customerProductRepository,
-        IRepository<CustomerProductPrice> customerProductPriceRepository,
         IRepository<CustomerTagProduct> customerTagProductRepository,
         IRepository<CustomerHistoryPassword> customerHistoryPasswordRepository,
         IRepository<CustomerNote> customerNoteRepository,
-        IRepository<UserApi> userapiRepository,
         IRepository<SpecificationAttribute> specificationAttributeRepository,
         IRepository<CheckoutAttribute> checkoutAttributeRepository,
         IRepository<ProductAttribute> productAttributeRepository,
@@ -179,12 +177,10 @@ public partial class InstallationService : IInstallationService
         _customerRepository = customerRepository;
         _customerGroupRepository = customerGroupRepository;
         _customerProductRepository = customerProductRepository;
-        _customerProductPriceRepository = customerProductPriceRepository;
         _customerGroupProductRepository = customerGroupProductRepository;
         _customerTagProductRepository = customerTagProductRepository;
         _customerHistoryPasswordRepository = customerHistoryPasswordRepository;
         _customerNoteRepository = customerNoteRepository;
-        _userapiRepository = userapiRepository;
         _specificationAttributeRepository = specificationAttributeRepository;
         _checkoutAttributeRepository = checkoutAttributeRepository;
         _productAttributeRepository = productAttributeRepository;
@@ -356,11 +352,9 @@ public partial class InstallationService : IInstallationService
     private readonly IRepository<CustomerGroup> _customerGroupRepository;
     private readonly IRepository<CustomerGroupProduct> _customerGroupProductRepository;
     private readonly IRepository<CustomerProduct> _customerProductRepository;
-    private readonly IRepository<CustomerProductPrice> _customerProductPriceRepository;
     private readonly IRepository<CustomerTagProduct> _customerTagProductRepository;
     private readonly IRepository<CustomerHistoryPassword> _customerHistoryPasswordRepository;
     private readonly IRepository<CustomerNote> _customerNoteRepository;
-    private readonly IRepository<UserApi> _userapiRepository;
     private readonly IRepository<SpecificationAttribute> _specificationAttributeRepository;
     private readonly IRepository<CheckoutAttribute> _checkoutAttributeRepository;
     private readonly IRepository<ProductAttribute> _productAttributeRepository;
@@ -481,10 +475,6 @@ public partial class InstallationService : IInstallationService
 
     private async Task CreateIndexes(IDatabaseContext dbContext, DataSettings dataSettings)
     {
-        //version
-        await dbContext.CreateIndex(_versionRepository,
-            OrderBuilder<GrandNodeVersion>.Create().Ascending(x => x.DataBaseVersion), "DataBaseVersion", true);
-
         //Store
         await dbContext.CreateIndex(_storeRepository, OrderBuilder<Store>.Create().Ascending(x => x.DisplayOrder),
             "DisplayOrder");
@@ -507,8 +497,6 @@ public partial class InstallationService : IInstallationService
             "CreatedOnUtc_1");
         await dbContext.CreateIndex(_customerRepository,
             OrderBuilder<Customer>.Create().Ascending(x => x.LastActivityDateUtc), "LastActivityDateUtc_1");
-        await dbContext.CreateIndex(_customerRepository, OrderBuilder<Customer>.Create().Ascending(x => x.CustomerGuid),
-            "CustomerGuid_1", true);
         await dbContext.CreateIndex(_customerRepository, OrderBuilder<Customer>.Create().Ascending(x => x.Email),
             "Email_1");
         //compound lookup indexes supporting per-store customer identity (uniqueness of Email/Username + StoreId
@@ -557,15 +545,7 @@ public partial class InstallationService : IInstallationService
             OrderBuilder<CustomerProduct>.Create().Ascending(x => x.CustomerId).Ascending(x => x.DisplayOrder),
             "CustomerProduct");
         await dbContext.CreateIndex(_customerProductRepository,
-            OrderBuilder<CustomerProduct>.Create().Ascending(x => x.CustomerId).Ascending(x => x.ProductId),
-            "CustomerProduct_Unique", true);
-        await dbContext.CreateIndex(_customerProductRepository,
             OrderBuilder<CustomerProduct>.Create().Ascending(x => x.DisplayOrder), "DisplayOrder");
-
-        //customer product price
-        await dbContext.CreateIndex(_customerProductPriceRepository,
-            OrderBuilder<CustomerProductPrice>.Create().Ascending(x => x.CustomerId).Ascending(x => x.ProductId),
-            "CustomerProduct", true);
 
         //customer tag history
         await dbContext.CreateIndex(_customerTagProductRepository,
@@ -585,10 +565,6 @@ public partial class InstallationService : IInstallationService
             CustomerId);
         await dbContext.CreateIndex(_customerNoteRepository,
             OrderBuilder<CustomerNote>.Create().Descending(x => x.CreatedOnUtc), "CreatedOnUtc");
-
-        //user api
-        await dbContext.CreateIndex(_userapiRepository, OrderBuilder<UserApi>.Create().Ascending(x => x.Email), "Email",
-            true);
 
         //specificationAttribute
         await dbContext.CreateIndex(_specificationAttributeRepository,
@@ -826,8 +802,6 @@ public partial class InstallationService : IInstallationService
             "Name)");
 
         await dbContext.CreateIndex(_discountCouponRepository,
-            OrderBuilder<DiscountCoupon>.Create().Ascending(x => x.CouponCode), "CouponCode", true);
-        await dbContext.CreateIndex(_discountCouponRepository,
             OrderBuilder<DiscountCoupon>.Create().Ascending(x => x.DiscountId), "DiscountId");
 
         await dbContext.CreateIndex(_discountusageRepository,
@@ -896,8 +870,6 @@ public partial class InstallationService : IInstallationService
         await dbContext.CreateIndex(_settingRepository, OrderBuilder<Setting>.Create().Ascending(x => x.Name), "Name");
 
         //shipment
-        await dbContext.CreateIndex(_shipmentRepository,
-            OrderBuilder<Shipment>.Create().Ascending(x => x.ShipmentNumber), "ShipmentNumber", true);
         await dbContext.CreateIndex(_shipmentRepository, OrderBuilder<Shipment>.Create().Ascending(x => x.OrderId),
             "OrderId");
         await dbContext.CreateIndex(_shipmentRepository,
@@ -912,9 +884,6 @@ public partial class InstallationService : IInstallationService
             "CustomerId_1_CreatedOnUtc_-1");
         await dbContext.CreateIndex(_orderRepository, OrderBuilder<Order>.Create().Descending(x => x.CreatedOnUtc),
             "CreatedOnUtc_-1");
-        //unique - the order number is assigned from the collection itself, the index is what makes it atomic
-        await dbContext.CreateIndex(_orderRepository, OrderBuilder<Order>.Create().Descending(x => x.OrderNumber),
-            "OrderNumber", true);
         await dbContext.CreateIndex(_orderRepository, OrderBuilder<Order>.Create().Ascending(x => x.Code), "OrderCode");
         await dbContext.CreateIndex(_orderRepository, OrderBuilder<Order>.Create().Ascending("OrderItems.ProductId"),
             "OrderItemProductId");
@@ -927,9 +896,6 @@ public partial class InstallationService : IInstallationService
         //orders bought on credit falling due or overdue - the daily payment reminders
         await dbContext.CreateIndex(_orderRepository,
             OrderBuilder<Order>.Create().Ascending(x => x.PaymentDueDateUtc), "PaymentDueDateUtc");
-
-        await dbContext.CreateIndex(_orderStatusRepository,
-            OrderBuilder<OrderStatus>.Create().Ascending(x => x.StatusId), "StatusId", true);
 
         await dbContext.CreateIndex(_orderNoteRepository,
             OrderBuilder<OrderNote>.Create().Ascending(x => x.OrderId).Descending(x => x.CreatedOnUtc),
@@ -945,9 +911,6 @@ public partial class InstallationService : IInstallationService
             OrderBuilder<PaymentTransactionEntry>.Create().Ascending(x => x.PaymentTransactionId)
                 .Ascending(x => x.CreatedOnUtc), "PaymentTransactionId_CreatedOnUtc");
 
-        //the recurring payment of an order, found by the order the customer placed; unique, so an order never has two
-        await dbContext.CreateIndex(_serviceProvider.GetRequiredService<IRepository<RecurringPayment>>(),
-            OrderBuilder<RecurringPayment>.Create().Ascending(x => x.InitialOrderId), "InitialOrderId", true);
         //the My account tab lists a customer's recurring payments in a store
         await dbContext.CreateIndex(_serviceProvider.GetRequiredService<IRepository<RecurringPayment>>(),
             OrderBuilder<RecurringPayment>.Create().Ascending(x => x.CustomerId).Ascending(x => x.StoreId)
@@ -964,8 +927,6 @@ public partial class InstallationService : IInstallationService
             "PriorityId_CreatedOnUtc");
 
         //permision
-        await dbContext.CreateIndex(_permissionRepository,
-            OrderBuilder<Permission>.Create().Ascending(x => x.SystemName), "SystemName", true);
         await dbContext.CreateIndex(_permissionRepository, OrderBuilder<Permission>.Create().Ascending(x => x.Name),
             "Name");
 
@@ -975,14 +936,6 @@ public partial class InstallationService : IInstallationService
         //externalauth
         await dbContext.CreateIndex(_externalAuthenticationRepository,
             OrderBuilder<ExternalAuthentication>.Create().Ascending(x => x.CustomerId), CustomerId);
-        //unique: one customer per external identity and store (the store is set only when customers are registered
-        //per store) - makes linking an access token subject safe against concurrent requests (indexes are created
-        //for MongoDB only; a new LiteDB installation has none of these indexes, one upgraded from 2.4 or older gets
-        //this one from the 2.5 migration)
-        await dbContext.CreateIndex(_externalAuthenticationRepository,
-            OrderBuilder<ExternalAuthentication>.Create().Ascending(x => x.ProviderSystemName)
-                .Ascending(x => x.ExternalIdentifier).Ascending(x => x.StoreId),
-            "ProviderSystemName_ExternalIdentifier_StoreId", true);
 
         //OpenID Connect sessions: back-channel logout looks up by sid and subject, the cleanup by end time
         await dbContext.CreateIndex(_oidcSessionRepository,
@@ -1015,8 +968,6 @@ public partial class InstallationService : IInstallationService
         await InventoryIndexes.CreateIntegrationIndexes(dbContext, _inventoryJournalRepository, _productRepository);
 
         //merchandise return
-        await dbContext.CreateIndex(_merchandiseReturnRepository,
-            OrderBuilder<MerchandiseReturn>.Create().Ascending(x => x.ReturnNumber), "ReturnNumber", true);
         await dbContext.CreateIndex(_merchandiseReturnRepository,
             OrderBuilder<MerchandiseReturn>.Create().Descending(x => x.CreatedOnUtc), "CreatedOnUtc");
         //an order's returns are read to work out what is left to return
@@ -1110,26 +1061,35 @@ public partial class InstallationService : IInstallationService
 
     private async Task CreateTables(string? local)
     {
-        if (string.IsNullOrEmpty(local))
-            return;
-
         try
         {
             var configuration = _serviceProvider.GetRequiredService<IConfiguration>();
             var dataSettings = DataSettingsManager.Instance.LoadSettings(true);
-            //LiteDB has no tables to create, and a second LiteDatabase on the same file fails on its lock
+            IDatabaseContext dbContext;
+            //LiteDB has no tables to create, and a second LiteDatabase on the same file fails on its lock - the
+            //context over the shared one creates only the unique indexes
             if (dataSettings.DbProvider != DbProvider.LiteDB)
             {
-                var dbContext = _serviceProvider.GetRequiredService<IDatabaseFactoryContext>().GetDatabaseContext(configuration[SettingsConstants.ConnectionStrings]);
-                var typeSearcher = _serviceProvider.GetRequiredService<ITypeSearcher>();
-                var q = typeSearcher.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "Grand.Domain");
+                dbContext = _serviceProvider.GetRequiredService<IDatabaseFactoryContext>().GetDatabaseContext(configuration[SettingsConstants.ConnectionStrings]);
+                //no collation chosen: the collections are created on the first write, with the server's default
+                if (!string.IsNullOrEmpty(local))
+                {
+                    var typeSearcher = _serviceProvider.GetRequiredService<ITypeSearcher>();
+                    var q = typeSearcher.GetAssemblies().FirstOrDefault(x => x.GetName().Name == "Grand.Domain");
 
-                foreach (var item in q!.GetTypes())
-                    if (item.BaseType != null && item.IsClass && item.BaseType == typeof(BaseEntity))
-                        await dbContext.CreateTable(item.Name, local);
+                    foreach (var item in q!.GetTypes())
+                        if (item.BaseType != null && item.IsClass && item.BaseType == typeof(BaseEntity))
+                            await dbContext.CreateTable(item.Name, local);
+                }
 
                 await CreateIndexes(dbContext, dataSettings);
             }
+            else
+            {
+                dbContext = _serviceProvider.GetRequiredService<IDatabaseContext>();
+            }
+
+            await UniqueIndexes.Create(dbContext, _serviceProvider);
         }
         catch (Exception ex)
         {
