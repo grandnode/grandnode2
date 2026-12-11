@@ -7,6 +7,7 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Localization;
+using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.SharedKernel;
 using Grand.Mediator;
@@ -67,7 +68,8 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
         RefundPaymentResult result;
         try
         {
-            result = await _paymentService.Refund(request);
+            result = await _paymentService.Refund(request) ??
+                     throw new GrandException("The payment provider returned no result");
         }
         catch (Exception exc)
         {
@@ -82,6 +84,7 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
             return result.Errors;
         }
 
+        Order? order;
         try
         {
             paymentTransaction = await _paymentTransactionService.GetById(paymentTransaction.Id) ??
@@ -94,7 +97,7 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
                 : paymentTransaction.TransactionStatusAfterRefund();
             await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
-            var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+            order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
             ArgumentNullException.ThrowIfNull(order);
 
             //total amount refunded: every partial refund counts, whatever status the provider gave the
@@ -107,7 +110,16 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
 
             //check order status
             await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
+        }
+        catch (Exception exc)
+        {
+            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
+                "refunded", exc)];
+        }
 
+        //the refund is saved: a notice or a handler that fails does not make it read as not saved
+        try
+        {
             //notifications
             await _orderMessageProviderService.SendOrderRefundedStoreOwnerMessage(order, amountToRefund,
                 _languageSettings.DefaultAdminLanguageId);
@@ -121,8 +133,8 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
         }
         catch (Exception exc)
         {
-            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
-                "refunded", exc)];
+            _logger.LogError(exc, "Order #{PaymentTransactionOrderCode} was refunded, but the notices could not be sent",
+                paymentTransaction.OrderCode);
         }
 
         return result.Errors;

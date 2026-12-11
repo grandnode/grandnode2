@@ -26,12 +26,11 @@ internal static class PaymentGatewayNotSaved
             $"The payment gateway {done} the payment, but the shop could not save it: {exception.Message}. Check the payment at the gateway before you try again.";
         try
         {
+            //only the errors are written: the rest of the transaction may be changed meanwhile, by a gateway report
             var stored = await paymentTransactionService.GetById(paymentTransaction.Id);
-            if (stored != null)
-            {
-                stored.Errors.Add(error);
-                await paymentTransactionService.UpdatePaymentTransaction(stored);
-            }
+            var errors = stored?.Errors?.ToList() ?? [];
+            errors.Add(error);
+            await paymentTransactionService.SetError(paymentTransaction.Id, errors);
         }
         catch (Exception exc)
         {

@@ -164,7 +164,8 @@ public class RefundCommandHandlerTests
 
         Assert.AreEqual(1, errors.Count);
         StringAssert.Contains(errors[0], "The payment gateway refunded the payment");
-        CollectionAssert.Contains(stored.Errors.ToList(), errors[0]);
+        _paymentTransactionMock.Verify(x => x.SetError("pt1", It.Is<List<string>>(e => e.Contains(errors[0]))),
+            Times.Once);
         _loggerMock.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
@@ -185,5 +186,30 @@ public class RefundCommandHandlerTests
         _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         _paymentTransactionMock.Verify(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_RefundSaved_NoticeFails_LogsIt_AndReportsNoError()
+    {
+        //everything is saved: a notice that fails must not read as a refund the shop did not save
+        var transaction = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
+        };
+        _paymentServiceMock.Setup(x => x.Refund(It.IsAny<RefundPaymentRequest>())).ReturnsAsync(new RefundPaymentResult { NewTransactionStatus = TransactionStatus.Refunded });
+        _paymentTransactionMock.Setup(x => x.GetById("pt1")).ReturnsAsync(transaction);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order { OrderTotal = 100 });
+        var exception = new InvalidOperationException("smtp down");
+        _orderMessageProviderServiceMock.Setup(x => x.SendOrderRefundedCustomerMessage(It.IsAny<Order>(),
+            It.IsAny<double>(), It.IsAny<string>())).ThrowsAsync(exception);
+
+        var errors = await _handler.Handle(new RefundCommand { PaymentTransaction = transaction },
+            CancellationToken.None);
+
+        Assert.AreEqual(0, errors.Count);
+        _orderServiceMock.Verify(x => x.UpdateOrder(It.IsAny<Order>()), Times.Once);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        _loggerMock.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
     }
 }

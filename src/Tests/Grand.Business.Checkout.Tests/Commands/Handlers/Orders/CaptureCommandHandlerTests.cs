@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Checkout.Commands.Handlers.Orders;
 using Grand.Business.Core.Commands.Checkout.Orders;
+using Grand.Business.Core.Events.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Queries.Checkout.Orders;
@@ -141,7 +142,8 @@ public class CaptureCommandHandlerTests
 
         Assert.AreEqual(1, errors.Count);
         StringAssert.Contains(errors[0], "The payment gateway captured the payment");
-        CollectionAssert.Contains(stored.Errors.ToList(), errors[0]);
+        _paymentTransactionMock.Verify(x => x.SetError("pt1", It.Is<List<string>>(e => e.Contains(errors[0]))),
+            Times.Once);
         _loggerMock.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
@@ -163,5 +165,27 @@ public class CaptureCommandHandlerTests
         _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         _paymentTransactionMock.Verify(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_GatewayRefuses_NotificationFails_ReturnsTheGatewayErrors()
+    {
+        var transaction = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Authorized
+        };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanCaptureQuery>(), default)).ReturnsAsync(true);
+        var refused = new CapturePaymentResult();
+        refused.AddError("declined");
+        var exception = new InvalidOperationException("handler failed");
+        _paymentServiceMock.Setup(x => x.Capture(It.IsAny<PaymentTransaction>())).ReturnsAsync(refused);
+        _mediatorMock.Setup(x => x.Publish(It.IsAny<CapturePaymentTransactionDetailsEvent<CapturePaymentResult, PaymentTransaction>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+
+        var errors = await _handler.Handle(new CaptureCommand { PaymentTransaction = transaction }, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { "declined" }, errors.ToArray());
+        _paymentTransactionMock.Verify(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 }

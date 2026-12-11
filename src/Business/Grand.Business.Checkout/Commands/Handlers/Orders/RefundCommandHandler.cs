@@ -7,6 +7,7 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Localization;
+using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.SharedKernel;
 using Grand.Mediator;
@@ -65,7 +66,8 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
         RefundPaymentResult result;
         try
         {
-            result = await _paymentService.Refund(request);
+            result = await _paymentService.Refund(request) ??
+                     throw new GrandException("The payment provider returned no result");
         }
         catch (Exception exc)
         {
@@ -80,6 +82,7 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
             return result.Errors;
         }
 
+        Order? order;
         try
         {
             paymentTransaction.RefundedAmount += request.AmountToRefund;
@@ -90,7 +93,7 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
                 : paymentTransaction.TransactionStatusAfterRefund();
             await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
-            var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+            order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
             ArgumentNullException.ThrowIfNull(order);
 
             //update order info
@@ -102,7 +105,16 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
 
             //check order status
             await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
+        }
+        catch (Exception exc)
+        {
+            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
+                "refunded", exc)];
+        }
 
+        //the refund is saved: a notice or a handler that fails does not make it read as not saved
+        try
+        {
             //notifications for store owner
             await _orderMessageProviderService.SendOrderRefundedStoreOwnerMessage(order, request.AmountToRefund,
                 _languageSettings.DefaultAdminLanguageId);
@@ -117,8 +129,8 @@ public class RefundCommandHandler : IRequestHandler<RefundCommand, IList<string>
         }
         catch (Exception exc)
         {
-            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
-                "refunded", exc)];
+            _logger.LogError(exc, "Order #{PaymentTransactionOrderCode} was refunded, but the notices could not be sent",
+                paymentTransaction.OrderCode);
         }
 
         return result.Errors;

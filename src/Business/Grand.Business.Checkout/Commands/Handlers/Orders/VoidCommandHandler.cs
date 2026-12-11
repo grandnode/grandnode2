@@ -49,7 +49,8 @@ public class VoidCommandHandler : IRequestHandler<VoidCommand, IList<string>>
         VoidPaymentResult result;
         try
         {
-            result = await _paymentService.Void(paymentTransaction);
+            result = await _paymentService.Void(paymentTransaction) ??
+                     throw new GrandException("The payment provider returned no result");
         }
         catch (Exception exc)
         {
@@ -92,6 +93,12 @@ public class VoidCommandHandler : IRequestHandler<VoidCommand, IList<string>>
         {
             return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
                 "voided", exc)];
+        }
+        catch (Exception exc)
+        {
+            //the gateway refused: its errors are what the admin needs, the failed notification is only logged
+            _logger.LogError(exc, "Error voiding order #{PaymentTransactionOrderCode}", paymentTransaction.OrderCode);
+            return result.Errors;
         }
 
         return result.Errors;

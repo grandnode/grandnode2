@@ -49,7 +49,8 @@ public class CaptureCommandHandler : IRequestHandler<CaptureCommand, IList<strin
         CapturePaymentResult result;
         try
         {
-            result = await _paymentService.Capture(paymentTransaction);
+            result = await _paymentService.Capture(paymentTransaction) ??
+                     throw new GrandException("The payment provider returned no result");
         }
         catch (Exception exc)
         {
@@ -103,6 +104,12 @@ public class CaptureCommandHandler : IRequestHandler<CaptureCommand, IList<strin
         {
             return [await PaymentGatewayNotSaved.Record(_paymentTransaction, _logger, paymentTransaction,
                 "captured", exc)];
+        }
+        catch (Exception exc)
+        {
+            //the gateway refused: its errors are what the admin needs, the failed notification is only logged
+            _logger.LogError(exc, "Error capturing order code # {PaymentTransactionOrderCode}", paymentTransaction.OrderCode);
+            return result.Errors;
         }
 
         return result.Errors;
