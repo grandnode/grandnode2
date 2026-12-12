@@ -1957,3 +1957,27 @@ footer .list-group-item span:last-child {
     margin-left: 0;
     margin-right: 0;
 }
+
+/*
+    Visible keyboard focus (WCAG 2.4.7). Several component rules here and in Bootstrap
+    remove the outline or replace it with a faint 25% box-shadow; this one ring wins over
+    all of them, for keyboard focus only (:focus-visible), in every theme - Modern and
+    Nordic load this file too. The offset keeps it visible around dark buttons, and the
+    colour has at least 3:1 against both the light and the dark page background.
+*/
+:root {
+    --grand-focus-ring: #0b57d0;
+}
+[dark-theme="true"] {
+    --grand-focus-ring: #8ab4f8;
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+    outline: 2px solid var(--grand-focus-ring) !important;
+    outline-offset: 2px;
+}
