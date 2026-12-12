@@ -150,11 +150,12 @@ public class SettingController(
 
         var captchaSettings = await settingService.LoadSetting<CaptchaSettings>(storeScope);
         captchaSettings = model.SecuritySettings.ToEntity(captchaSettings);
-        await settingService.SaveSetting(captchaSettings, storeScope);
         if (captchaSettings.Enabled &&
             (string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPublicKey) ||
              string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPrivateKey)))
             Error("Captcha is enabled but the appropriate keys are not entered");
+        else
+            await settingService.SaveSetting(captchaSettings, storeScope);
 
         var pdfSettings = await settingService.LoadSetting<PdfSettings>(storeScope);
         pdfSettings = model.PdfSettings.ToEntity(pdfSettings);
