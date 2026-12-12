@@ -193,8 +193,8 @@
 }
 .pagination .page-item:not(.currentpage):hover .page-link {
     color: #fff;
-    background-color: #1FB0C7;
-    border-color: #1FB0C7;
+    background-color: #087990;
+    border-color: #087990;
 }
 
 @media (max-width: 575px) {
