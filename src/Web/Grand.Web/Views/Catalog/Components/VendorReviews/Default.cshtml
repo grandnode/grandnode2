@@ -10,7 +10,7 @@
 else
 {
     <div class="mb-3">
-        <a class="btn btn-info" @@click="vendorreviews.addVendorReview()">@Loc["Reviews.Overview.AddNew"]</a>
+        <button type="button" class="btn btn-info" @@click="vendorreviews.addVendorReview()">@Loc["Reviews.Overview.AddNew"]</button>
     </div>
 }
 <partial name="Partials/VendorReview.Modal.cshtml" model="Model"/>

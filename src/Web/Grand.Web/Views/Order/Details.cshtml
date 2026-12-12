@@ -24,7 +24,7 @@
 
     @if (Model.ShowAddOrderNote)
     {
-        <a data-bs-toggle="modal" data-bs-target="#ModalAddOrderNote" class="btn btn-outline-secondary">@Loc["Order.AddOrderNote"]</a>
+        <button type="button" data-bs-toggle="modal" data-bs-target="#ModalAddOrderNote" class="btn btn-outline-secondary">@Loc["Order.AddOrderNote"]</button>
 
         var notemodel = new AddOrderNoteModel
         {

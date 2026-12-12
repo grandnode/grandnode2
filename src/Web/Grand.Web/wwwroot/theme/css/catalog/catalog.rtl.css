@@ -19,7 +19,8 @@
 .generalLeftSide .viewBox ul.sublist {
     padding-left: 15px;
 }
-.generalLeftSide li a {
+.generalLeftSide li a,
+.generalLeftSide li .link-button {
     position: relative;
     color: #333;
     text-decoration: none;

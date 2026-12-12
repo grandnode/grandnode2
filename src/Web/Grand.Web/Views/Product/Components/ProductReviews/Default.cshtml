@@ -2,7 +2,7 @@
 
 <template v-if="productreviews.Model.AddProductReview.CanCurrentCustomerLeaveReview">
     <div class="mb-3">
-        <a class="btn btn-info" @@click="productreviews.addProductReview()">@Loc["Reviews.Overview.AddNew"]</a>
+        <button type="button" class="btn btn-info" @@click="productreviews.addProductReview()">@Loc["Reviews.Overview.AddNew"]</button>
     </div>
 </template>
 <template v-else>

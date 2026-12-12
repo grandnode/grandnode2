@@ -6,10 +6,10 @@
             <img class="card-img hover-img" :src="Model.SecondPictureModel.ImageUrl" :alt="Model.SecondPictureModel.AlternateText" loading="lazy">
         </template>
     </a>
-    <a title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="Model.QuickViewUrl">
+    <button type="button" title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="Model.QuickViewUrl">
         <i class="b-icon bi bi-search" aria-hidden="true"></i>
         <span>@Loc["Products.QuickView"]</span>
-    </a>
+    </button>
     <template v-if="Model.Flag !== null">
         <div class="product-label">
             <div class="badge text-bg-info">{{Model.Flag}}</div>

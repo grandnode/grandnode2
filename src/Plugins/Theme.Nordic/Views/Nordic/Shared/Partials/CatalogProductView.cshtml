@@ -40,10 +40,10 @@
                 </div>
             }
         </div>
-        <a title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" data-url="@Model.QuickViewUrl">
+        <button type="button" title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" data-url="@Model.QuickViewUrl">
             <i class="b-icon bi bi-search" aria-hidden="true"></i>
             <span>@Loc["Products.QuickView"]</span>
-        </a>
+        </button>
     </div>
     <div class="card-body nordic-card__body">
         @if (!string.IsNullOrEmpty(Model.BrandName))

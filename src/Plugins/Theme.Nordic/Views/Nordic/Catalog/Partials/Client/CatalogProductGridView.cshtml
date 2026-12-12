@@ -29,10 +29,10 @@
                 </div>
             </template>
         </div>
-        <a title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="product.QuickViewUrl">
+        <button type="button" title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="product.QuickViewUrl">
             <i class="b-icon bi bi-search" aria-hidden="true"></i>
             <span>@Loc["Products.QuickView"]</span>
-        </a>
+        </button>
     </div>
     <div class="card-body nordic-card__body">
         <div v-if="product.BrandName" class="nordic-card__brand">{{product.BrandName}}</div>

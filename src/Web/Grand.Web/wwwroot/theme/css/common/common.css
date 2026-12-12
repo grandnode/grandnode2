@@ -646,7 +646,7 @@ dl, ol, ul {
     font-size: 22px;
 }
 .quick-view-overview .old-price {
-    color: #999;
+    color: #6c757d;
     font-size: 18px;
     font-weight: 400;
     text-decoration: line-through;
@@ -1180,7 +1180,7 @@ input:checked ~ .color-container .color::before {
 }
 .product-box .old-price {
     margin: 0 0 0 5px;
-    color: #999;
+    color: #6c757d;
     font-size: 16px;
     font-weight: 400;
     text-decoration: line-through;
@@ -1895,4 +1895,29 @@ html:not([dark-theme="true"]) .btn-outline-info {
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
     }
+}
+
+/*
+    White text on Bootstrap's info background (#0dcaf0) is 1.95:1 - the newsletter box,
+    the knowledgebase result card and the mobile menu's "show category" link; they sit on
+    the darker teal instead (5:1). Modern restyles the newsletter box after this file.
+*/
+.newsletter.bg-info,
+.card.bg-info.text-white,
+.sub-cat-name-container > a.bg-info {
+    background-color: #087990 !important;
+}
+
+/*
+    Controls that were <a> elements without an href - never in the tab order - are
+    buttons now (WCAG 2.1.1). .link-button takes the browser's button look off them;
+    :where() keeps it at zero specificity, so each component's own rules still win.
+*/
+:where(.link-button) {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
 }

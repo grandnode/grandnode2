@@ -44,9 +44,9 @@
                                             </div>
                                         </div>
                                         <div>
-                                            <a class="deleteitem" @@click="removeFromCompareList(product.Id, key); getCompareList('@Url.RouteUrl("SidebarCompareProducts")'); ">
+                                            <button type="button" class="link-button deleteitem" aria-label="@Loc["Common.Remove"]" @@click="removeFromCompareList(product.Id, key); getCompareList('@Url.RouteUrl("SidebarCompareProducts")'); ">
                                                 <i class="b-icon bi bi-trash text-danger" aria-hidden="true"></i>
-                                            </a>
+                                            </button>
                                         </div>
                                     </div>
                                 </template>
@@ -77,10 +77,10 @@
                                             </a>
                                         </div>
                                         <div class="col-lg-6 col-12 mt-lg-0 mt-2">
-                                            <a class="btn btn-light d-flex align-items-center justify-content-center w-100 h-100 py-3 text-uppercase" @@click="removeFromCompareList()">
+                                            <button type="button" class="btn btn-light d-flex align-items-center justify-content-center w-100 h-100 py-3 text-uppercase" @@click="removeFromCompareList()">
                                                 <i class="b-icon bi bi-trash @(supportRtl ? "ps-2" : "pe-2")" aria-hidden="true"></i>
                                                 @Loc["Products.Compare.Clear"]
-                                            </a>
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -189,9 +189,9 @@
                                 </div>
                             </div>
                             <div>
-                                <a class="deleteitem" @@click="deletecartitem('@Url.RouteUrl("DeleteCartItem")/'+ item.Id)">
+                                <button type="button" class="link-button deleteitem" aria-label="@Loc["Common.Remove"]" @@click="deletecartitem('@Url.RouteUrl("DeleteCartItem")/'+ item.Id)">
                                     <i class="b-icon bi bi-trash deleteitem text-danger" aria-hidden="true"></i>
-                                </a>
+                                </button>
                             </div>
                         </div>
                     
@@ -210,13 +210,13 @@
                                         <span class="h4 mb-0">{{flycart.SubTotal}}</span>
                                     </div>
                                     <div class="col-lg-6 col-7 text-center d-flex justify-content-center align-items-center">
-                                        <a v-if="flycart.DisplayShoppingCartButton" class="btn btn-light cart-button w-100 h-100 d-flex align-items-center justify-content-center text-uppercase" @@click="window.location='@Url.RouteUrl("ShoppingCart")'">@Loc["ShoppingCart.Mini.ViewCart"]</a>
+                                        <a v-if="flycart.DisplayShoppingCartButton" class="btn btn-light cart-button w-100 h-100 d-flex align-items-center justify-content-center text-uppercase" href="@Url.RouteUrl("ShoppingCart")">@Loc["ShoppingCart.Mini.ViewCart"]</a>
                                         <div v-if="flycart.DisplayCheckoutButton" class="w-100 h-100">
                                             <div v-if="flycart.CurrentCustomerIsGuest && flycart.CurrentCustomerIsGuest">
-                                                <a class="btn btn-light checkout-button w-100 h-100 d-flex align-items-center justify-content-center text-uppercase" onclick="location='@Url.RouteUrl("LoginCheckoutAsGuest", new { returnUrl = Url.RouteUrl("ShoppingCart") })'">@Loc["Checkout.Button"]</a>
+                                                <a class="btn btn-light checkout-button w-100 h-100 d-flex align-items-center justify-content-center text-uppercase" href="@Url.RouteUrl("LoginCheckoutAsGuest", new { returnUrl = Url.RouteUrl("ShoppingCart") })">@Loc["Checkout.Button"]</a>
                                             </div>
                                             <div v-else>
-                                                <a class="btn btn-light checkout-button w-100 h-100 d-flex align-items-center justify-content-center text-uppercase" onclick="location='@Url.RouteUrl("Checkout")'">@Loc["Checkout.Button"]</a>
+                                                <a class="btn btn-light checkout-button w-100 h-100 d-flex align-items-center justify-content-center text-uppercase" href="@Url.RouteUrl("Checkout")">@Loc["Checkout.Button"]</a>
                                             </div>
                                         </div>
                                     </div>

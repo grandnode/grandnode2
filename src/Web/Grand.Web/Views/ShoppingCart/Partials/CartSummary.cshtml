@@ -70,9 +70,9 @@
                                 {{item.ProductName}}
                             </a>
                             <div v-if="vmorder.cart.IsEditable && item.AllowItemEditing" class="edit-item">
-                                <a class="btn btn-link" @@click="vmorder.updateOnCart(item.Id)">
+                                <button type="button" class="btn btn-link" aria-label="@Loc["Common.Edit"]" @@click="vmorder.updateOnCart(item.Id)">
                                     <i class="b-icon bi bi-pencil" aria-hidden="true"></i>
-                                </a>
+                                </button>
                             </div>
                         </div>
                         <span v-if="vmorder.cart.ShowSku" class="sku-number">
