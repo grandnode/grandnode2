@@ -22,7 +22,7 @@
 {
                     <div class="offcanvas @(!supportRtl ? "offcanvas-end b-sidebar b-sidebar-right" : "offcanvas-start b-sidebar")" tabindex="-1" vue-island id="sidebar-compare" aria-labelledby="sidebar-compare-label">
                     <div class="b-sidebar-header">
-                        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+                        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="@Loc["Common.Close"]"></button>
                         <strong class="ms-2" id="sidebar-compare-label">
                             <span>
                             @Loc["Products.Compare.Title"]
@@ -95,7 +95,7 @@
     {
                         <div class="offcanvas @(!supportRtl ? "offcanvas-end b-sidebar b-sidebar-right" : "offcanvas-start b-sidebar")" tabindex="-1" vue-island id="sidebar-wishlist" aria-labelledby="sidebar-wishlist-label">
                         <div class="b-sidebar-header">
-                            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+                            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="@Loc["Common.Close"]"></button>
                             <strong class="ms-2" id="sidebar-wishlist-label">
                                 <span>
                                 <template v-if="wishindicator > 0">
@@ -155,7 +155,7 @@
     }
                     <div class="offcanvas @(!supportRtl ? "offcanvas-end b-sidebar b-sidebar-right" : "offcanvas-start b-sidebar")" tabindex="-1" vue-island id="sidebar-cart" aria-labelledby="sidebar-cart-label">
                     <div class="b-sidebar-header">
-                        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+                        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="@Loc["Common.Close"]"></button>
                         <strong class="ms-2" id="sidebar-cart-label">
                             <span>
                             <template v-if="flycartindicator > 0 && flycart">
