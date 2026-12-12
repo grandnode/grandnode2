@@ -133,11 +133,14 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
             OrderStatus = (await _orderStatusService.GetByStatusId(request.Order.OrderStatusId))?.Name,
             IsReOrderAllowed = _orderSettings.IsReOrderAllowed,
             IsMerchandiseReturnAllowed = isMerchandiseReturnAllowed,
-            //what a return may take a withdrawal may too: counted again only while returns are off
+            //what a return may take a withdrawal may too: counted again only while returns are off. An order nothing
+            //of which was shipped yet is cancelled by it
             IsContractWithdrawalAllowed = _orderSettings.ContractWithdrawalEnabled && !request.Order.Deleted &&
                                           (isMerchandiseReturnAllowed ||
                                            (await _mediator.Send(new GetReturnableQuantitiesQuery
-                                               { Order = request.Order }, cancellationToken)).Values.Any(x => x > 0)),
+                                               { Order = request.Order }, cancellationToken)).Values.Any(x => x > 0) ||
+                                           await _mediator.Send(new IsContractWithdrawalCancellation
+                                               { Order = request.Order }, cancellationToken)),
             PdfInvoiceDisabled = _pdfSettings.DisablePdfInvoicesForPendingOrders &&
                                  request.Order.OrderStatusId == (int)OrderStatusSystem.Pending,
             ShowAddOrderNote = _orderSettings.AllowCustomerToAddOrderNote

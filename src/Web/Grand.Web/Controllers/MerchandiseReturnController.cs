@@ -226,13 +226,17 @@ public class MerchandiseReturnController : BasePublicController
     }
 
     /// <summary>
-    ///     The summary to confirm: what the withdrawal covers, with the token the confirmation posts. The form again,
-    ///     with the reason, when nothing is left to withdraw from
+    ///     The summary to confirm: what the withdrawal covers, or that it cancels an order nothing of which was shipped
+    ///     yet, with the token the confirmation posts. The form again, with the reason, when nothing is left to withdraw
+    ///     from
     /// </summary>
     private async Task<IActionResult> WithdrawalSummary(Order order, string name, string email, string token)
     {
-        var quantity = (await _mediator.Send(new GetReturnableQuantitiesQuery { Order = order })).Values.Sum();
-        if (quantity <= 0)
+        var cancelsOrder = await _mediator.Send(new IsContractWithdrawalCancellation { Order = order });
+        var quantity = cancelsOrder
+            ? 0
+            : (await _mediator.Send(new GetReturnableQuantitiesQuery { Order = order })).Values.Sum();
+        if (!cancelsOrder && quantity <= 0)
         {
             Error(_translationService.GetResource("MerchandiseReturns.Withdrawal.NotAvailable"));
             return RedirectToRoute("ContractWithdrawal");
@@ -243,6 +247,7 @@ public class MerchandiseReturnController : BasePublicController
             Email = email,
             Name = name,
             Quantity = quantity,
+            CancelsOrder = cancelsOrder,
             Token = token
         });
     }
@@ -699,9 +704,10 @@ public class MerchandiseReturnController : BasePublicController
     }
 
     /// <summary>
-    ///     The second step of the withdrawal: the order, the name and the address come from the token of the summary,
-    ///     and one return of everything still returnable is saved and acknowledged by e-mail. The result is a redirect,
-    ///     so reloading the page does not withdraw again
+    ///     The second step of the withdrawal: the order, the name and the address come from the token of the summary.
+    ///     An order nothing of which was shipped yet is cancelled; otherwise one return of everything still returnable
+    ///     is saved. Either is acknowledged by e-mail. The result is a redirect, so reloading the page does not withdraw
+    ///     again
     /// </summary>
     [HttpPost]
     [ActionName("ContractWithdrawalConfirm")]
@@ -717,6 +723,15 @@ public class MerchandiseReturnController : BasePublicController
         {
             Error(_translationService.GetResource("MerchandiseReturns.Withdrawal.InvalidLink"));
             return RedirectToRoute("ContractWithdrawal");
+        }
+
+        //an order cancelled already falls through to the return, which finds nothing to take
+        if (await _mediator.Send(new ContractWithdrawalCancelCommand { Order = order }))
+        {
+            TempData[WithdrawalResultKey] = string.Format(
+                _translationService.GetResource("MerchandiseReturns.Withdrawal.Cancelled"),
+                order.OrderNumber.ToString(CultureInfo.InvariantCulture));
+            return RedirectToRoute("ContractWithdrawalDone");
         }
 
         var result = await _mediator.Send(new ContractWithdrawalCommand {

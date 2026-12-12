@@ -52,6 +52,9 @@ public class MerchandiseReturnControllerWithdrawalTests
         { MerchandiseReturnsEnabled = true, ContractWithdrawalEnabled = true };
 
     private readonly DomainHost _host = new() { HostName = "store.example" };
+    private ContractWithdrawalCancelCommand? _cancelCommand;
+    private bool _cancellation;
+    private bool _cancelled;
     private ContractWithdrawalCommand? _command;
     private Order? _found;
     private SendContractWithdrawalLinkCommand? _linkCommand;
@@ -89,6 +92,11 @@ public class MerchandiseReturnControllerWithdrawalTests
             .Callback<IRequest<MerchandiseReturnSubmitResult>, CancellationToken>((c, _) =>
                 _command = (ContractWithdrawalCommand)c)
             .ReturnsAsync(() => _result);
+        _mediator.Setup(x => x.Send(It.IsAny<IsContractWithdrawalCancellation>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _cancellation);
+        _mediator.Setup(x => x.Send(It.IsAny<ContractWithdrawalCancelCommand>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<bool>, CancellationToken>((c, _) => _cancelCommand = (ContractWithdrawalCancelCommand)c)
+            .ReturnsAsync(() => _cancelled);
         _mediator.Setup(x => x.Send(It.IsAny<SendContractWithdrawalLinkCommand>(), It.IsAny<CancellationToken>()))
             .Callback<IRequest<bool>, CancellationToken>((c, _) => _linkCommand = (SendContractWithdrawalLinkCommand)c)
             .ReturnsAsync(true);
@@ -96,6 +104,7 @@ public class MerchandiseReturnControllerWithdrawalTests
         var translation = new Mock<IRequestTranslationService>();
         translation.Setup(x => x.GetResource(It.IsAny<string>())).Returns((string key) => key);
         translation.Setup(x => x.GetResource("MerchandiseReturns.Withdrawal.Done")).Returns("Received {0}");
+        translation.Setup(x => x.GetResource("MerchandiseReturns.Withdrawal.Cancelled")).Returns("Cancelled {0}");
 
         var groupService = new Mock<IGroupService>();
         groupService.Setup(x => x.IsOwner(_buyer)).ReturnsAsync(true);
@@ -214,6 +223,24 @@ public class MerchandiseReturnControllerWithdrawalTests
     }
 
     [TestMethod]
+    public async Task Post_OwnOrderNothingShipped_SummaryOfTheCancellation()
+    {
+        //nothing delivered, so nothing to return: the withdrawal cancels the order instead
+        _returnable = new Dictionary<string, int> { ["a"] = 0 };
+        _cancellation = true;
+
+        var result = await _controller.ContractWithdrawal(Model(), _links);
+
+        var view = (ViewResult)result;
+        Assert.AreEqual("ContractWithdrawalConfirm", view.ViewName);
+        var model = (ContractWithdrawalModel)view.Model!;
+        Assert.IsTrue(model.CancelsOrder);
+        Assert.AreEqual(0, model.Quantity);
+        Assert.IsNotNull(model.Token);
+        Assert.IsEmpty(Errors());
+    }
+
+    [TestMethod]
     public async Task Post_AnotherCustomersOrder_LinkToTheOrdersMailboxAndTheNeutralAnswer()
     {
         _found = _othersOrder;
@@ -307,6 +334,22 @@ public class MerchandiseReturnControllerWithdrawalTests
             Assert.AreEqual("ContractWithdrawalConfirm", done.ViewName);
             Assert.AreEqual("Received 1042", ((ContractWithdrawalModel)done.Model!).Result);
         }
+    }
+
+    [TestMethod]
+    public async Task ConfirmPost_NothingShipped_CancelledInsteadOfAReturn()
+    {
+        _cancelled = true;
+        var token = _links.Token(_order, "Ann Smith", "billing@example.com");
+
+        var result = await _controller.ContractWithdrawalConfirmSubmit(token, _links);
+
+        Assert.AreEqual("ContractWithdrawalDone", ((RedirectToRouteResult)result).RouteName);
+        Assert.IsNotNull(_cancelCommand);
+        Assert.AreSame(_order, _cancelCommand.Order);
+        Assert.IsNull(_command);
+        var done = (ViewResult)_controller.ContractWithdrawalDone();
+        Assert.AreEqual("Cancelled 1042", ((ContractWithdrawalModel)done.Model!).Result);
     }
 
     [TestMethod]
