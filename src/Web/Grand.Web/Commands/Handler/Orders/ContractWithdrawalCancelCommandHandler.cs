@@ -17,18 +17,21 @@ public class ContractWithdrawalCancelCommandHandler(IMediator mediator, IOrderSe
         if (!await mediator.Send(new IsContractWithdrawalCancellation { Order = order }, cancellationToken))
             return false;
 
-        //read before the cancellation, which may void the payment
-        var paid = order.PaymentStatusId is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded;
+        //read before the cancellation, which may void the payment: money taken or held
+        var paid = order.PaymentStatusId is PaymentStatus.Authorized or PaymentStatus.Paid
+            or PaymentStatus.PartiallyPaid or PaymentStatus.PartiallyRefunded;
 
         //the customer's message of a cancellation is the acknowledgement of the withdrawal
         await mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true, NotifyStoreOwner = true },
             cancellationToken);
 
-        //cancelling a payment does not refund what was captured: the staff refund it as for a returned item
+        //who declared it, as the return of a withdrawal keeps. Cancelling a payment does not refund what was captured,
+        //and some providers neither void an authorization nor let the panel refund a cancelled one
+        var note = $"Withdrawal from the contract declared online before shipping by {request.Name} ({request.Email}) - order cancelled";
+        if (paid)
+            note += ". The order was paid or authorized: release the authorization or refund the payment to the customer within 14 days, with the payment provider or offline";
         await orderService.InsertOrderNote(new OrderNote {
-            Note = paid
-                ? "Withdrawal from the contract declared online before shipping - order cancelled. The order was paid: refund the payment to the customer within 14 days"
-                : "Withdrawal from the contract declared online before shipping - order cancelled",
+            Note = note,
             DisplayToCustomer = false,
             OrderId = order.Id
         });

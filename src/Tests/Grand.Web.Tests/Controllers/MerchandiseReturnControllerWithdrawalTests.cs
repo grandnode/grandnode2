@@ -347,6 +347,9 @@ public class MerchandiseReturnControllerWithdrawalTests
         Assert.AreEqual("ContractWithdrawalDone", ((RedirectToRouteResult)result).RouteName);
         Assert.IsNotNull(_cancelCommand);
         Assert.AreSame(_order, _cancelCommand.Order);
+        //who declared it comes from the token, as for the return
+        Assert.AreEqual("Ann Smith", _cancelCommand.Name);
+        Assert.AreEqual("billing@example.com", _cancelCommand.Email);
         Assert.IsNull(_command);
         var done = (ViewResult)_controller.ContractWithdrawalDone();
         Assert.AreEqual("Cancelled 1042", ((ContractWithdrawalModel)done.Model!).Result);

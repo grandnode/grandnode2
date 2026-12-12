@@ -726,7 +726,8 @@ public class MerchandiseReturnController : BasePublicController
         }
 
         //an order cancelled already falls through to the return, which finds nothing to take
-        if (await _mediator.Send(new ContractWithdrawalCancelCommand { Order = order }))
+        if (await _mediator.Send(new ContractWithdrawalCancelCommand
+                { Order = order, Name = link.Name, Email = link.Email }))
         {
             TempData[WithdrawalResultKey] = string.Format(
                 _translationService.GetResource("MerchandiseReturns.Withdrawal.Cancelled"),

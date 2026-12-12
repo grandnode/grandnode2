@@ -10,4 +10,14 @@ namespace Grand.Web.Commands.Models.Orders;
 public class ContractWithdrawalCancelCommand : IRequest<bool>
 {
     public required Order Order { get; set; }
+
+    /// <summary>
+    ///     The name the customer gave, kept in the staff note
+    /// </summary>
+    public required string Name { get; set; }
+
+    /// <summary>
+    ///     The e-mail address the customer gave: one the order was placed with
+    /// </summary>
+    public required string Email { get; set; }
 }

@@ -14,6 +14,8 @@ namespace Grand.Web.Tests.Commands.Orders;
 [TestClass]
 public class ContractWithdrawalCancelCommandHandlerTests
 {
+    private const string RefundText = "release the authorization or refund the payment to the customer within 14 days";
+
     private readonly ContractWithdrawalCancelCommandHandler _handler;
     private readonly Mock<IMediator> _mediator = new();
     private readonly Order _order = new() { Id = "o1", PaymentStatusId = PaymentStatus.Pending };
@@ -32,7 +34,8 @@ public class ContractWithdrawalCancelCommandHandlerTests
     }
 
     private Task<bool> Handle() =>
-        _handler.Handle(new ContractWithdrawalCancelCommand { Order = _order }, CancellationToken.None);
+        _handler.Handle(new ContractWithdrawalCancelCommand { Order = _order, Name = "Ann Smith", Email = "ann@example.com" },
+            CancellationToken.None);
 
     [TestMethod]
     public async Task Handle_NothingShipped_CancelledWithTheMessagesOfACancellation()
@@ -44,15 +47,25 @@ public class ContractWithdrawalCancelCommandHandlerTests
         //the customer's message is the acknowledgement of the withdrawal
         Assert.IsTrue(_cancel.NotifyCustomer);
         Assert.IsTrue(_cancel.NotifyStoreOwner);
-        _orders.Verify(x => x.InsertOrderNote(It.Is<OrderNote>(n =>
-            n.OrderId == "o1" && !n.DisplayToCustomer &&
-            n.Note == "Withdrawal from the contract declared online before shipping - order cancelled")), Times.Once);
     }
 
     [TestMethod]
+    public async Task Handle_Unpaid_StaffNoteWithWhoDeclaredItAndNoRefund()
+    {
+        await Handle();
+
+        _orders.Verify(x => x.InsertOrderNote(It.Is<OrderNote>(n =>
+            n.OrderId == "o1" && !n.DisplayToCustomer &&
+            n.Note == "Withdrawal from the contract declared online before shipping by Ann Smith (ann@example.com) - order cancelled")),
+            Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow(PaymentStatus.Authorized)]
     [DataRow(PaymentStatus.Paid)]
+    [DataRow(PaymentStatus.PartiallyPaid)]
     [DataRow(PaymentStatus.PartiallyRefunded)]
-    public async Task Handle_Paid_NoteTellsTheStaffToRefund(PaymentStatus paymentStatus)
+    public async Task Handle_PaidOrAuthorized_NoteTellsTheStaffToRefund(PaymentStatus paymentStatus)
     {
         _order.PaymentStatusId = paymentStatus;
         //the cancellation may void the payment: what counts is the status before it
@@ -63,7 +76,20 @@ public class ContractWithdrawalCancelCommandHandlerTests
         await Handle();
 
         _orders.Verify(x => x.InsertOrderNote(It.Is<OrderNote>(n =>
-            !n.DisplayToCustomer && n.Note!.Contains("refund the payment to the customer within 14 days"))), Times.Once);
+            !n.DisplayToCustomer && n.Note!.Contains(RefundText))), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow(PaymentStatus.Pending)]
+    [DataRow(PaymentStatus.Voided)]
+    [DataRow(PaymentStatus.Refunded)]
+    public async Task Handle_NothingHeld_NoRefundInTheNote(PaymentStatus paymentStatus)
+    {
+        _order.PaymentStatusId = paymentStatus;
+
+        await Handle();
+
+        _orders.Verify(x => x.InsertOrderNote(It.Is<OrderNote>(n => n.Note!.Contains(RefundText))), Times.Never);
     }
 
     [TestMethod]
