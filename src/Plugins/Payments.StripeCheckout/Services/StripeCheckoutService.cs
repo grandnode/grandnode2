@@ -189,17 +189,35 @@ public class StripeCheckoutService : IStripeCheckoutService
 
     public async Task<bool> WebHookProcessPayment(string stripeSignature, string json)
     {
-        Event stripeEvent;
+        var secret = _stripeCheckoutPaymentSettings.WebhookEndpointSecret;
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            //no event can be verified, so every payment would be refused
+            _logger.LogError("Stripe webhook: the webhook signing secret is not configured");
+            throw new InvalidOperationException("The Stripe webhook signing secret is not configured");
+        }
+
         try
         {
-            stripeEvent = EventUtility.ConstructEvent(json, stripeSignature,
-                _stripeCheckoutPaymentSettings.WebhookEndpointSecret);
+            EventUtility.ValidateSignature(json, stripeSignature, secret);
         }
-        catch (Exception e)
+        catch (StripeException e)
         {
             //a wrong or rotated signing secret must not drop payments silently; a warning without the stack, as anyone
             //can post to the webhook
-            _logger.LogWarning("Stripe webhook: the event could not be verified: {Error}", e.Message);
+            _logger.LogWarning("Stripe webhook: the event's signature could not be verified: {Error}", e.Message);
+            throw;
+        }
+
+        Event stripeEvent;
+        try
+        {
+            stripeEvent = EventUtility.ParseEvent(json);
+        }
+        catch (Exception e)
+        {
+            //the event comes from Stripe, so this is the shop's setup, for example an endpoint on another API version
+            _logger.LogError(e, "Stripe webhook: a verified event could not be read");
             throw;
         }
 
@@ -401,24 +419,16 @@ public class StripeCheckoutService : IStripeCheckoutService
                 return;
             }
 
-            try
-            {
-                paymentTransaction.AuthorizationTransactionId = paymentIntent.Id;
-                await _mediator.Send(new MarkAsPaidCommand {
-                    PaymentTransaction = paymentTransaction,
-                    CreatedBy = StripeCheckoutDefaults.ProviderSystemName,
-                    //in the smallest unit, as the session was created with the order total * 100
-                    Amount = paymentIntent.Amount / 100.0,
-                    Reference = paymentIntent.Id
-                });
-            }
-            catch (Exception e)
-            {
-                //the customer paid: the webhook answers with an error, so Stripe sends the event again
-                _logger.LogError(e, "Stripe event {EventId}: order #{OrderCode} could not be marked as paid by payment {PaymentIntentId}",
-                    eventId, paymentTransaction.OrderCode, paymentIntent.Id);
-                throw;
-            }
+            //the customer paid: a failure throws, the webhook logs it with the event id and answers with an error,
+            //so Stripe sends the event again
+            paymentTransaction.AuthorizationTransactionId = paymentIntent.Id;
+            await _mediator.Send(new MarkAsPaidCommand {
+                PaymentTransaction = paymentTransaction,
+                CreatedBy = StripeCheckoutDefaults.ProviderSystemName,
+                //in the smallest unit, as the session was created with the order total * 100
+                Amount = paymentIntent.Amount / 100.0,
+                Reference = paymentIntent.Id
+            });
         }
         else
         {

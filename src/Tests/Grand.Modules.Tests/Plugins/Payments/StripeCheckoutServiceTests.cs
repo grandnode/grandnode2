@@ -33,6 +33,7 @@ public class StripeCheckoutServiceTests
     private Mock<IPaymentTransactionService> _paymentTransactionService;
     private Mock<IRecurringPaymentService> _recurringPaymentService;
     private TestStripeCheckoutService _service;
+    private StripeCheckoutPaymentSettings _settings;
     private Mock<ISettingService> _settingService;
 
     public StripeCheckoutServiceTests()
@@ -50,11 +51,11 @@ public class StripeCheckoutServiceTests
         storeContext.Setup(x => x.CurrentHost).Returns(new DomainHost { Url = "https://shop.test/" });
         var contextAccessor = new Mock<IContextAccessor>();
         contextAccessor.Setup(x => x.StoreContext).Returns(storeContext.Object);
-        _service = new TestStripeCheckoutService(_handler, contextAccessor.Object,
-            //the injected settings are the current store's, never the transaction's
-            new StripeCheckoutPaymentSettings {
-                ApiKey = "sk_current", WebhookEndpointSecret = WebhookSecret, Line = "Order {0}"
-            },
+        //the injected settings are the current store's, never the transaction's
+        _settings = new StripeCheckoutPaymentSettings {
+            ApiKey = "sk_current", WebhookEndpointSecret = WebhookSecret, Line = "Order {0}"
+        };
+        _service = new TestStripeCheckoutService(_handler, contextAccessor.Object, _settings,
             _logger.Object, _mediator.Object, _orderService.Object,
             _paymentTransactionService.Object, _recurringPaymentService.Object, _settingService.Object);
     }
@@ -710,6 +711,35 @@ public class StripeCheckoutServiceTests
         //a warning without the stack: anyone can post to the webhook, and a wrong secret must still show
         _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), null,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task WebHook_NoSigningSecret_LogsAnError()
+    {
+        //no event can be verified, so every payment is refused: a setup error, not a forged request
+        _settings.WebhookEndpointSecret = "";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), null,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task WebHook_VerifiedEventOfAnotherApiVersion_LogsAnError()
+    {
+        //signed by Stripe, so an endpoint on another API version is the shop's setup and every event fails on it
+        var json = """{"id":"evt_1","object":"event","api_version":"2000-01-01","type":"payment_intent.succeeded","data":{"object":{}}}""";
+
+        await Assert.ThrowsAsync<StripeException>(() => _service.WebHookProcessPayment(SignatureFor(json), json));
+
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<StripeException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
     }
 
     [TestMethod]
