@@ -5,6 +5,7 @@ using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Data;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Mediator;
@@ -24,6 +25,7 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     private readonly IPaymentTransactionService _paymentTransactionService;
     private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
+    private readonly IResourceLock _resourceLock;
     private readonly IShipmentService _shipmentService;
 
     public CancelOrderCommandHandler(
@@ -37,8 +39,10 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         IDiscountService discountService,
         IPaymentService paymentService,
         IPaymentTransactionService paymentTransactionService,
+        IResourceLock resourceLock,
         ILogger<CancelOrderCommandHandler> logger)
     {
+        _resourceLock = resourceLock;
         _mediator = mediator;
         _orderService = orderService;
         _shipmentService = shipmentService;
@@ -58,6 +62,13 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
 
         if (request.Order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
             throw new Exception("Cannot do cancel for order.");
+
+        //two callers cancelling the same order at once (a double click, the scheduled task and the staff) would each
+        //give back the stock, the loyalty points and the gift vouchers: the second finds the order cancelled and stops
+        await using var _ = await _resourceLock.Acquire([$"OrderCancel:{request.Order.Id}"], cancellationToken);
+        var stored = await _orderService.GetOrderById(request.Order.Id);
+        if (stored?.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+            return false;
 
         var shipments = await _shipmentService.GetShipmentsByOrder(request.Order.Id);
         if (shipments.Any())
