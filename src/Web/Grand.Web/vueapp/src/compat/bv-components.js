@@ -67,7 +67,9 @@ const BFormRating = {
             return this.$attrs['aria-label'] || res('rating', 'Rating')
         },
         rootAttrs() {
-            const { 'aria-label': _label, 'aria-valuenow': _now, ...rest } = this.$attrs
+            const rest = { ...this.$attrs }
+            delete rest['aria-label']
+            delete rest['aria-valuenow']
             if (this.readonly) {
                 return { ...rest, role: 'img', 'aria-label': `${this.label} ${this.displayValue} / ${this.count}` }
             }
