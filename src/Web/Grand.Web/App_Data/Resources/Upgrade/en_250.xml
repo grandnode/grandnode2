@@ -3294,4 +3294,10 @@
 	<Resource Name="Order.GoToCourse" Area="Front">
 		<Value>Go to the course</Value>
 	</Resource>
+	<Resource Name="Common.Loading" Area="Front">
+		<Value>Loading…</Value>
+	</Resource>
+	<Resource Name="Common.Breadcrumb" Area="Front">
+		<Value>Breadcrumb</Value>
+	</Resource>
 </Language>

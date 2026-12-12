@@ -39,9 +39,11 @@
                                     </validation-provider>
                                 </div>
                                 <div class="form-group review-rating d-flex flex-wrap">
-                                    <label for="AddVendorReview_Rating" class="col-form-label w-100">@Loc["Reviews.Fields.Rating"]:</label>
-                                    <b-form-rating v-model="value" variant="warning" show-value value="5" inline></b-form-rating>
-                                    <input class="visually-hidden" id="AddVendorReview_Rating" name="AddVendorReview.Rating" v-model="value"/>
+                                    @*the stars are the control (a radio group); the posted value is a plain
+                                        hidden field, no longer a focusable text box a keyboard user lands in*@
+                                    <span id="AddVendorReview_Rating_Label" class="col-form-label w-100">@Loc["Reviews.Fields.Rating"]:</span>
+                                    <b-form-rating v-model="value" variant="warning" show-value value="5" inline aria-labelledby="AddVendorReview_Rating_Label"></b-form-rating>
+                                    <input type="hidden" id="AddVendorReview_Rating" name="AddVendorReview.Rating" :value="value"/>
                                 </div>
                                 <template v-if="vendorreviews.Model.AddVendorReview.DisplayCaptcha">
                                     <div id="captcha-popup"></div>

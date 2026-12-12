@@ -37,7 +37,7 @@
     <template v-if="product.ReviewOverviewModel.AllowCustomerReviews">
         <div class="rating">
             <template v-if="product.ReviewOverviewModel.TotalReviews > 0">
-                <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" aria-label="Rating" no-border size="sm" show-value precision="2" readonly inline :value="product.ReviewOverviewModel.RatingSum / product.ReviewOverviewModel.TotalReviews"></b-form-rating>
+                <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" aria-label="@Loc["Reviews.Fields.Rating"]" no-border size="sm" show-value precision="2" readonly inline :value="product.ReviewOverviewModel.RatingSum / product.ReviewOverviewModel.TotalReviews"></b-form-rating>
             </template>
             <template v-else>
                 <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" no-border size="sm" show-value precision="2" readonly inline :value="0"></b-form-rating>
