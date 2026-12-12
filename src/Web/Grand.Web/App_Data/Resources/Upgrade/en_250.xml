@@ -3300,4 +3300,13 @@
 	<Resource Name="Common.Breadcrumb" Area="Front">
 		<Value>Breadcrumb</Value>
 	</Resource>
+	<Resource Name="Common.Pause" Area="Front">
+		<Value>Pause the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.Play" Area="Front">
+		<Value>Play the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.SlideNumber" Area="Front">
+		<Value>Slide {0}</Value>
+	</Resource>
 </Language>

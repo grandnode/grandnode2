@@ -2001,3 +2001,19 @@ html:not([dark-theme="true"]) .btn-outline-info {
     --bs-btn-active-border-color: #087990;
     --bs-btn-active-color: #fff;
 }
+
+/*
+    Reduced motion (WCAG 2.3.3, and the spirit of 2.2.2): a visitor who asked the system
+    for less motion gets no animations, transitions or smooth scrolling - fades, slides,
+    the animate.css entrances and the loader spin all stop at their end state.
+*/
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
