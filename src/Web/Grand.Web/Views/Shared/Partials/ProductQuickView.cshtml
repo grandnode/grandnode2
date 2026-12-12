@@ -18,10 +18,13 @@
     </div>
     <div v-if="PopupQuickViewVueModal.PictureModels.length > 1" class="product-gallery">
         <template v-for="picture in PopupQuickViewVueModal.PictureModels">
-            <picture>
-                <source media="(max-width: 991px)" sizes="1px" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 1w"/>
-                <img class="img-thumb" :src="picture.ThumbImageUrl" :alt="picture.AlternateText" :title="picture.Title" :data-img="picture.ImageUrl" @@click="document.getElementById('main_qv_img').src = $event.target.dataset.img"/>
-            </picture>
+            @*a button, named by the thumbnail's alt text: a click handler on the <img> was mouse-only*@
+            <button type="button" class="btn p-0 border-0" :data-img="picture.ImageUrl" @@click="document.getElementById('main_qv_img').src = $event.currentTarget.dataset.img">
+                <picture>
+                    <source media="(max-width: 991px)" sizes="1px" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 1w"/>
+                    <img class="img-thumb" :src="picture.ThumbImageUrl" :alt="picture.AlternateText" :title="picture.Title"/>
+                </picture>
+            </button>
         </template>
     </div>
 </div>

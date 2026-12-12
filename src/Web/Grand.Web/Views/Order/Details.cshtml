@@ -704,11 +704,11 @@
                         <div class="actions">
                             @if (Model.IsReOrderAllowed)
                             {
-                                <input type="button" value="@Loc["Order.Reorder"]" class="btn btn-outline-info re-order-button" onclick="location = ('@Url.RouteUrl("ReOrder", new { orderId = Model.Id })    ')"/>
+                                <a href="@Url.RouteUrl("ReOrder", new { orderId = Model.Id })" class="btn btn-outline-info re-order-button">@Loc["Order.Reorder"]</a>
                             }
                             @if (Model.IsMerchandiseReturnAllowed)
                             {
-                                <input type="button" value="@Loc["Order.ReturnItems"]" class="btn btn-outline-info return-items-button" onclick="location = ('@Url.RouteUrl("MerchandiseReturn", new { orderId = Model.Id })    ')"/>
+                                <a href="@Url.RouteUrl("MerchandiseReturn", new { orderId = Model.Id })" class="btn btn-outline-info return-items-button">@Loc["Order.ReturnItems"]</a>
                             }
                             @if (Model.IsContractWithdrawalAllowed)
                             {
