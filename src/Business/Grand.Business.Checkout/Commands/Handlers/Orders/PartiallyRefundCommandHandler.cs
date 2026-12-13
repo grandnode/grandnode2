@@ -73,8 +73,9 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
         }
         catch (Exception exc)
         {
-            _logger.LogError(exc, "Error refunding order #{PaymentTransactionOrderCode}", paymentTransaction.OrderCode);
-            return [$"Error: {exc.Message}"];
+            //an exception leaves the outcome unknown: a timeout may come after the gateway refunded the payment
+            return [await PaymentGatewayOutcome.RecordUnknown(_paymentTransactionService, _logger, paymentTransaction,
+                "refunded", exc)];
         }
 
         if (!result.Success)
@@ -113,30 +114,34 @@ public class PartiallyRefundCommandHandler : IRequestHandler<PartiallyRefundComm
         }
         catch (Exception exc)
         {
-            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
+            return [await PaymentGatewayOutcome.RecordNotSaved(_paymentTransactionService, _logger, paymentTransaction,
                 "refunded", exc)];
         }
 
-        //the refund is saved: a notice or a handler that fails does not make it read as not saved
+        //the refund is saved: each notice and the event run on their own, and one that fails is only logged
+        await AfterRefund(paymentTransaction, "the store owner's notice", () =>
+            _orderMessageProviderService.SendOrderRefundedStoreOwnerMessage(order, amountToRefund,
+                _languageSettings.DefaultAdminLanguageId));
+        await AfterRefund(paymentTransaction, "the customer's notice", () =>
+            _orderMessageProviderService.SendOrderRefundedCustomerMessage(order, amountToRefund,
+                order.CustomerLanguageId));
+        await AfterRefund(paymentTransaction, "the refunded event", () =>
+            _mediator.Publish(new PaymentTransactionRefundedEvent(paymentTransaction, amountToRefund),
+                cancellationToken));
+
+        return result.Errors;
+    }
+
+    private async Task AfterRefund(PaymentTransaction paymentTransaction, string what, Func<Task> action)
+    {
         try
         {
-            //notifications
-            await _orderMessageProviderService.SendOrderRefundedStoreOwnerMessage(order, amountToRefund,
-                _languageSettings.DefaultAdminLanguageId);
-
-            await _orderMessageProviderService.SendOrderRefundedCustomerMessage(order, amountToRefund,
-                order.CustomerLanguageId);
-
-            //raise event
-            await _mediator.Publish(new PaymentTransactionRefundedEvent(paymentTransaction, amountToRefund),
-                cancellationToken);
+            await action();
         }
         catch (Exception exc)
         {
-            _logger.LogError(exc, "Order #{PaymentTransactionOrderCode} was refunded, but the notices could not be sent",
-                paymentTransaction.OrderCode);
+            _logger.LogError(exc, "Order #{PaymentTransactionOrderCode} was refunded, but {What} failed",
+                paymentTransaction.OrderCode, what);
         }
-
-        return result.Errors;
     }
 }

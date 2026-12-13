@@ -54,8 +54,9 @@ public class VoidCommandHandler : IRequestHandler<VoidCommand, IList<string>>
         }
         catch (Exception exc)
         {
-            _logger.LogError(exc, "Error voiding order #{PaymentTransactionOrderCode}", paymentTransaction.OrderCode);
-            return [$"Error: {exc.Message}"];
+            //an exception leaves the outcome unknown: a timeout may come after the gateway voided the payment
+            return [await PaymentGatewayOutcome.RecordUnknown(_paymentTransactionService, _logger, paymentTransaction,
+                "voided", exc)];
         }
 
         try
@@ -91,7 +92,7 @@ public class VoidCommandHandler : IRequestHandler<VoidCommand, IList<string>>
         }
         catch (Exception exc) when (result.Success)
         {
-            return [await PaymentGatewayNotSaved.Record(_paymentTransactionService, _logger, paymentTransaction,
+            return [await PaymentGatewayOutcome.RecordNotSaved(_paymentTransactionService, _logger, paymentTransaction,
                 "voided", exc)];
         }
         catch (Exception exc)

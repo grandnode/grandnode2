@@ -54,9 +54,9 @@ public class CaptureCommandHandler : IRequestHandler<CaptureCommand, IList<strin
         }
         catch (Exception exc)
         {
-            _logger.LogError(exc, "Error capturing order code # {PaymentTransactionOrderCode}",
-                paymentTransaction.OrderCode);
-            return [$"Error: {exc.Message}"];
+            //an exception leaves the outcome unknown: a timeout may come after the gateway captured the payment
+            return [await PaymentGatewayOutcome.RecordUnknown(_paymentTransaction, _logger, paymentTransaction,
+                "captured", exc)];
         }
 
         try
@@ -102,7 +102,7 @@ public class CaptureCommandHandler : IRequestHandler<CaptureCommand, IList<strin
         }
         catch (Exception exc) when (result.Success)
         {
-            return [await PaymentGatewayNotSaved.Record(_paymentTransaction, _logger, paymentTransaction,
+            return [await PaymentGatewayOutcome.RecordNotSaved(_paymentTransaction, _logger, paymentTransaction,
                 "captured", exc)];
         }
         catch (Exception exc)

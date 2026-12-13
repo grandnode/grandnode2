@@ -150,7 +150,7 @@ public class VoidCommandHandlerTests
     }
 
     [TestMethod]
-    public async Task Handle_GatewayThrows_LogsTheException_AndSavesNothing()
+    public async Task Handle_GatewayThrows_OutcomeUnknown_RecordsItOnTheTransaction_AndSavesNothing()
     {
         var transaction = new PaymentTransaction {
             Id = "pt1", TransactionAmount = 100, PaidAmount = 100, TransactionStatus = TransactionStatus.Paid
@@ -166,6 +166,10 @@ public class VoidCommandHandlerTests
         _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         _paymentTransactionMock.Verify(x => x.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+        //a timeout may come after the gateway voided the payment: nobody should try again before checking it
+        StringAssert.Contains(errors[0], "It may have voided the payment");
+        _paymentTransactionMock.Verify(x => x.SetError("pt1", It.Is<List<string>>(e => e.Contains(errors[0]))),
+            Times.Once);
     }
 
     [TestMethod]
