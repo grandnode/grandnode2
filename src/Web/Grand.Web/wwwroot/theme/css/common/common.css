@@ -210,7 +210,7 @@ validation-provider .field-validation-error {
     width: 46px;
     height: 46px;
     font-size: 24px;
-    background: #087990;
+    background: #06697c;
     border-radius: 100%;
     z-index: 1039;
     cursor: pointer;
@@ -565,7 +565,7 @@ dl, ol, ul {
     z-index: 3;
 }
 .modal-close:hover, .modal-close:focus, .modal-close:not(:disabled):not(.disabled):active {
-    color: #087990;
+    color: #06697c;
     background-color: transparent;
     border-color: transparent;
     box-shadow: none !important;
@@ -636,7 +636,7 @@ dl, ol, ul {
     margin: 0 0 15px 0;
 }
 .quick-view-overview .actual-price {
-    color: #087990;
+    color: #06697c;
     font-size: 28px;
     font-weight: 700;
     line-height: 1;
@@ -646,7 +646,7 @@ dl, ol, ul {
     font-size: 22px;
 }
 .quick-view-overview .old-price {
-    color: #6c757d;
+    color: #5c636a;
     font-size: 18px;
     font-weight: 400;
     text-decoration: line-through;
@@ -898,7 +898,7 @@ input:checked ~ .color-container .color::before {
     border-radius: 0;
 }
 #search-box .input-group .search-box-button {
-    color: #087990;
+    color: #06697c;
 }
 #search-box .input-group .search-box-button:hover {
     color: #117a8b;
@@ -927,7 +927,7 @@ input:checked ~ .color-container .color::before {
 }
 #search-box .modal-body .search-box-text:focus {
     box-shadow: none;
-    border-color: #087990;
+    border-color: #06697c;
 }
 #voiceSearchButton, .search-box-button {
     font-size: 28px;
@@ -1013,7 +1013,7 @@ input:checked ~ .color-container .color::before {
 }
 .advanced-search-results .price {
     width: 100%;
-    color: #087990;
+    color: #06697c;
     font-size: 16px;
     font-weight: 500;
     line-height: 1;
@@ -1180,7 +1180,7 @@ input:checked ~ .color-container .color::before {
 }
 .product-box .old-price {
     margin: 0 0 0 5px;
-    color: #6c757d;
+    color: #5c636a;
     font-size: 16px;
     font-weight: 400;
     text-decoration: line-through;
@@ -1618,11 +1618,11 @@ footer .list-group-item span:last-child {
     margin-top: 0;
     margin-left: 6px;
     cursor: pointer;
-    border-color: #087990;
+    border-color: #06697c;
 }
 .contrast-switch .form-check-input:checked {
-    background-color: #087990;
-    border-color: #087990;
+    background-color: #06697c;
+    border-color: #06697c;
 }
 .contrast-switch .form-check-input:focus {
     box-shadow: none;
@@ -1864,20 +1864,20 @@ summary:focus-visible,
 /*
     Text contrast (WCAG 1.4.3). Bootstrap's info colour #0dcaf0 is 1.9:1 on white, and the
     theme's teal #1fb0c7 2.6:1; as text, and as the outline-info buttons' text and border,
-    the light theme uses #087990 instead (5:1). The dark theme keeps the bright teal, which
-    reads well on its dark background.
+    the light theme uses #06697c instead: 6.3:1 on white, 4.9:1 on Nordic's tinted surface.
+    The dark theme keeps the bright teal, which reads well on its dark background.
 */
 html:not([dark-theme="true"]) .text-info {
-    color: #087990 !important;
+    color: #06697c !important;
 }
 html:not([dark-theme="true"]) .btn-outline-info {
-    --bs-btn-color: #087990;
-    --bs-btn-border-color: #087990;
-    --bs-btn-hover-bg: #087990;
-    --bs-btn-hover-border-color: #087990;
+    --bs-btn-color: #06697c;
+    --bs-btn-border-color: #06697c;
+    --bs-btn-hover-bg: #06697c;
+    --bs-btn-hover-border-color: #06697c;
     --bs-btn-hover-color: #fff;
-    --bs-btn-active-bg: #087990;
-    --bs-btn-active-border-color: #087990;
+    --bs-btn-active-bg: #06697c;
+    --bs-btn-active-border-color: #06697c;
     --bs-btn-active-color: #fff;
 }
 
@@ -1900,12 +1900,12 @@ html:not([dark-theme="true"]) .btn-outline-info {
 /*
     White text on Bootstrap's info background (#0dcaf0) is 1.95:1 - the newsletter box,
     the knowledgebase result card and the mobile menu's "show category" link; they sit on
-    the darker teal instead (5:1). Modern restyles the newsletter box after this file.
+    the darker teal instead (6.3:1). Modern restyles the newsletter box after this file.
 */
 .newsletter.bg-info,
 .card.bg-info.text-white,
 .sub-cat-name-container > a.bg-info {
-    background-color: #087990 !important;
+    background-color: #06697c !important;
 }
 
 /*

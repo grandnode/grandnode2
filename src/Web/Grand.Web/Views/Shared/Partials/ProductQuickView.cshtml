@@ -41,11 +41,11 @@
         <button type="button" class="link-button modal-close" data-bs-dismiss="modal" aria-label="@Loc["Common.Close"]">
             <i class="b-icon bi bi-x" aria-hidden="true"></i>
         </button>
-        <div class="accordion" role="tablist">
-            <div role="tab">
+        <div class="accordion">
+            <div>
                 <button type="button" data-bs-toggle="collapse" data-bs-target="#accordion-qv-details" aria-expanded="true" aria-controls="accordion-qv-details" class="btn btn-light collapse-button">@Loc["products.details"]</button>
             </div>
-            <div class="collapse show collapse-panel" id="accordion-qv-details" role="tabpanel">
+            <div class="collapse show collapse-panel" id="accordion-qv-details">
                 <template v-if="PopupQuickViewVueModal.StockAvailability !== ''">
                     <div class="stock">
                         <label class="col-form-label">@Loc["Products.Availability"]:</label>
@@ -111,10 +111,10 @@
 
             </div>
             <template v-if="PopupQuickViewVueModal.ProductSpecifications.length > 0">
-                <div role="tab">
+                <div>
                     <button type="button" data-bs-toggle="collapse" data-bs-target="#accordion-qv-spec" aria-expanded="false" aria-controls="accordion-qv-spec" class="btn btn-light collapse-button collapsed">@Loc["Products.Specs"]</button>
                 </div>
-                <div class="collapse collapse-panel" id="accordion-qv-spec" role="tabpanel">
+                <div class="collapse collapse-panel" id="accordion-qv-spec">
                     <div class="spec-container table-responsive">
                         <table class="table data-table border-bottom-0">
                             <colgroup>
@@ -151,10 +151,10 @@
                 </div>
             </template>
             <template v-if="PopupQuickViewVueModal.ShortDescription !== null">
-                <div role="tab">
+                <div>
                     <button type="button" data-bs-toggle="collapse" data-bs-target="#accordion-qv-desc" aria-expanded="false" aria-controls="accordion-qv-desc" class="btn btn-light collapse-button collapsed">@Loc["product.description"]</button>
                 </div>
-                <div class="collapse collapse-panel" id="accordion-qv-desc" role="tabpanel">
+                <div class="collapse collapse-panel" id="accordion-qv-desc">
                     <div class="qv-description" v-html="PopupQuickViewVueModal.ShortDescription"></div>
                 </div>
             </template>
@@ -162,10 +162,10 @@
             @* ASSOCIATED PRODUCTS *@
 
             <template v-if="PopupQuickViewVueModal.ProductType == 10">
-                <div role="tab">
+                <div>
                     <button type="button" data-bs-toggle="collapse" data-bs-target="#accordion-qv-group" aria-expanded="true" aria-controls="accordion-qv-group" class="btn btn-light collapse-button">@Loc["admin.catalog.products.associatedproducts"]</button>
                 </div>
-                <div class="collapse show collapse-panel" id="accordion-qv-group" role="tabpanel">
+                <div class="collapse show collapse-panel" id="accordion-qv-group">
                     <template v-if="PopupQuickViewVueModal.AssociatedProducts.length > 0">
                         <template v-for="variant in PopupQuickViewVueModal.AssociatedProducts">
                             <div class="card overflow-hidden associatedItem mb-3">

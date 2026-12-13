@@ -34,7 +34,7 @@
     font-weight: 400;
 }
 .generalLeftSide li.active.last > a {
-    color: #087990;
+    color: #06697c;
 }
 .generalLeftSide li a .total {
     position: relative;
@@ -44,7 +44,7 @@
     opacity: .5;
 }
 .generalLeftSide .block-category-navigation li.active .sublist > li.last > a {
-    color: #087990;
+    color: #06697c;
     font-weight: 500;
 }
 .generalLeftSide li {
@@ -204,8 +204,8 @@
 }
 .pagination .page-item:not(.currentpage):hover .page-link {
     color: #fff;
-    background-color: #087990;
-    border-color: #087990;
+    background-color: #06697c;
+    border-color: #06697c;
 }
 
 @media (max-width: 575px) {

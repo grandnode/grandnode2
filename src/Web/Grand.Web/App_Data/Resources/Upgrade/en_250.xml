@@ -3309,4 +3309,7 @@
 	<Resource Name="Common.SlideNumber" Area="Front">
 		<Value>Slide {0}</Value>
 	</Resource>
+	<Resource Name="ShoppingCart.KeepInCart" Area="Front">
+		<Value>Keep in the cart</Value>
+	</Resource>
 </Language>
