@@ -3306,4 +3306,31 @@
 	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
 		<Value>Some of the selected shipments failed: {0}</Value>
 	</Resource>
+	<Resource Name="Common.Loading" Area="Front">
+		<Value>Loading…</Value>
+	</Resource>
+	<Resource Name="Common.Breadcrumb" Area="Front">
+		<Value>Breadcrumb</Value>
+	</Resource>
+	<Resource Name="Common.Pause" Area="Front">
+		<Value>Pause the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.Play" Area="Front">
+		<Value>Play the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.SlideNumber" Area="Front">
+		<Value>Slide {0}</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.KeepInCart" Area="Front">
+		<Value>Keep in the cart</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayChecked" Area="Admin">
+		<Value>Checked at the gateway</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayChecked.Done" Area="Admin">
+		<Value>Capture, refund and void are available again.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayCheckRequired" Area="Admin">
+		<Value>The payment gateway may have moved money the shop did not record, so capture, refund and void are blocked. Check the payment at the gateway, record what it did with an offline action, then click &quot;Checked at the gateway&quot;.</Value>
+	</Resource>
 </Language>

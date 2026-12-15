@@ -79,4 +79,9 @@ public interface IPaymentTransactionService
     ///     Set payment error for transaction
     /// </summary>
     Task SetError(string paymentTransactionId, List<string> errors);
+
+    /// <summary>
+    ///     Blocks capture, refund and void of the transaction until its payment is checked at the gateway
+    /// </summary>
+    Task RequireGatewayCheck(string paymentTransactionId);
 }

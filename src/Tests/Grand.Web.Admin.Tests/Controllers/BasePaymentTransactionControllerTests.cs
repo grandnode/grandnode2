@@ -947,4 +947,45 @@ public class BasePaymentTransactionControllerTests
             c.PaymentTransaction == transaction && c.CreatedBy == "staff@shop.com" && c.Reference == "RF-9" &&
             c.Note == "By transfer"), default), Times.Once);
     }
+
+    [TestMethod]
+    public async Task ConfirmGatewayCheck_Authorized_LiftsTheBlockAndSavesTheTransaction()
+    {
+        var transaction = new PaymentTransaction { Id = "pt-1", GatewayCheckRequired = true };
+        _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
+
+        var result = await _controller.ConfirmGatewayCheck("pt-1") as RedirectToActionResult;
+
+        Assert.AreEqual("Edit", result?.ActionName);
+        Assert.IsFalse(transaction.GatewayCheckRequired);
+        //a write of the whole transaction, so the audit trail records who lifted the block
+        _paymentTransactionServiceMock.Verify(s => s.UpdatePaymentTransaction(transaction), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ConfirmGatewayCheck_DeniedByScope_ChangesNothing()
+    {
+        var transaction = new PaymentTransaction { Id = "pt-1", GatewayCheckRequired = true };
+        _paymentTransactionServiceMock.Setup(s => s.GetById("pt-1")).ReturnsAsync(transaction);
+        _scopeMock.Setup(s => s.HasAccess(It.IsAny<PaymentTransaction>())).ReturnsAsync(false);
+
+        var result = await _controller.ConfirmGatewayCheck("pt-1") as RedirectToActionResult;
+
+        Assert.AreEqual("List", result?.ActionName);
+        Assert.IsTrue(transaction.GatewayCheckRequired);
+        _paymentTransactionServiceMock.Verify(s => s.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public void ConfirmGatewayCheck_NeedsTheEditPermissionAndAPost()
+    {
+        var method = typeof(BasePaymentTransactionController).GetMethod(
+            nameof(BasePaymentTransactionController.ConfirmGatewayCheck));
+        Assert.IsNotNull(method);
+        var permission = Assert.IsInstanceOfType<Grand.Web.Common.Security.Authorization.PermissionAuthorizeActionAttribute>(
+            Attribute.GetCustomAttribute(method, typeof(Grand.Web.Common.Security.Authorization.PermissionAuthorizeActionAttribute)));
+        Assert.AreEqual(Grand.Domain.Permissions.PermissionActionName.Edit, permission.PermissionAction);
+        Assert.IsTrue(method.IsDefined(typeof(HttpPostAttribute), false));
+    }
 }

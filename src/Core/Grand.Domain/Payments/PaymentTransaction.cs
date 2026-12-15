@@ -114,6 +114,12 @@ public class PaymentTransaction : BaseEntity
     public IList<string> Errors { get; set; } = new List<string>();
 
     /// <summary>
+    ///     Gets or sets a value indicating whether the gateway may have moved money the shop did not record: capture,
+    ///     refund and void wait until someone checked the payment at the gateway
+    /// </summary>
+    public bool GatewayCheckRequired { get; set; }
+
+    /// <summary>
     ///     Gets or sets
     /// </summary>
     public bool Temp { get; set; }

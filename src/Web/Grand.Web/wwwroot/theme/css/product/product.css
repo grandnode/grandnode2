@@ -103,7 +103,7 @@
     font-weight: 700;
 }
 .product-details-page .overview .old-price {
-    color: #999;
+    color: var(--grand-muted-text);
     font-size: 16px;
     font-weight: 400;
     line-height: 1;
@@ -205,5 +205,5 @@
     border-color: #666;
 }
 [dark-theme="true"] .product-details-page .overview .actual-price {
-    color: #1FB0C7;
+    color: var(--grand-accent-text);
 }
