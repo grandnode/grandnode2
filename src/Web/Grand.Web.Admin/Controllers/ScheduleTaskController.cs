@@ -11,6 +11,7 @@ using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.Admin.Controllers;
@@ -25,13 +26,15 @@ public class ScheduleTaskController : BaseAdminController
         IRequestTranslationService translationService,
         IDateTimeService dateTimeService,
         IStoreService storeService,
-        IHostApplicationLifetime applicationLifetime)
+        IHostApplicationLifetime applicationLifetime,
+        ILogger<ScheduleTaskController> logger)
     {
         _scheduleTaskService = scheduleTaskService;
         _translationService = translationService;
         _dateTimeService = dateTimeService;
         _storeService = storeService;
         _applicationLifetime = applicationLifetime;
+        _logger = logger;
     }
 
     #endregion
@@ -43,6 +46,7 @@ public class ScheduleTaskController : BaseAdminController
     private readonly IDateTimeService _dateTimeService;
     private readonly IStoreService _storeService;
     private readonly IHostApplicationLifetime _applicationLifetime;
+    private readonly ILogger<ScheduleTaskController> _logger;
 
     #endregion
 
@@ -153,8 +157,8 @@ public class ScheduleTaskController : BaseAdminController
                 catch (Exception exc)
                 {
                     scheduleTask.LastNonSuccessEndUtc = DateTime.UtcNow;
-                    Success(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Done"));
-
+                    _logger.LogError(exc, "Error while running the {ScheduleTaskName} schedule task",
+                        scheduleTask.ScheduleTaskName);
                     Error($"Error while running the {scheduleTask.ScheduleTaskName} schedule task {exc.Message}");
                 }
 

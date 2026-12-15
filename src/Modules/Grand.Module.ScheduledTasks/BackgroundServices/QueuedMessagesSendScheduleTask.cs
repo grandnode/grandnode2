@@ -86,7 +86,7 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
             }
             catch (Exception exc)
             {
-                _logger.LogError(exc, "Error sending e-mail. {ExcMessage}", exc.Message);
+                _logger.LogError(exc, "Error sending the queued e-mail {QueuedEmailId}", queuedEmail.Id);
                 //the last failed try has no pause - no try is left
                 if (queuedEmail.SentTries >= 0 && queuedEmail.SentTries < _retryDelayMinutes.Length)
                     queuedEmail.DontSendBeforeDateUtc =

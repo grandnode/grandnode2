@@ -81,7 +81,7 @@ public class QueuedMessagesSendScheduleTaskTests
             It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<int>(), It.IsAny<string>(),
             It.IsAny<int>(), It.IsAny<int>())).ReturnsAsync(() => new PagedList<QueuedEmail>
-            { new() { Bcc = "bcc", CC = "cc", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example" } });
+            { new() { Id = "qe1", Bcc = "bcc", CC = "cc", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example" } });
         _emailAccountServiceMock.Setup(c => c.GetEmailAccountById(It.IsAny<string>())).ReturnsAsync(new EmailAccount());
         _emailSenderMock.Setup(c => c.SendEmail(It.IsAny<EmailAccount>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()
@@ -89,10 +89,11 @@ public class QueuedMessagesSendScheduleTaskTests
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new Exception());
 
         await _task.Execute(CancellationToken.None);
+        //the entry names the message, so a failed send can be found in the queue
         _loggerMock.Verify(c => c.Log(
-            It.IsAny<LogLevel>(),
+            LogLevel.Error,
             It.IsAny<EventId>(),
-            It.IsAny<It.IsAnyType>(),
+            It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("qe1")),
             It.IsAny<Exception>(),
             (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Once);
         _queuedEmailServiceMock.Verify(c => c.UpdateSendTry(It.IsAny<QueuedEmail>()), Times.Once);
