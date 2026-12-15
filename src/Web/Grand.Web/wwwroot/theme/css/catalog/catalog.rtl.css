@@ -19,7 +19,8 @@
 .generalLeftSide .viewBox ul.sublist {
     padding-left: 15px;
 }
-.generalLeftSide li a {
+.generalLeftSide li a,
+.generalLeftSide li .link-button {
     position: relative;
     color: #333;
     text-decoration: none;
@@ -33,7 +34,7 @@
     font-weight: 400;
 }
 .generalLeftSide li.active.last > a {
-    color: #17a2b8;
+    color: var(--grand-accent-text);
 }
 .generalLeftSide li a .total {
     position: relative;
@@ -43,7 +44,7 @@
     opacity: .5;
 }
 .generalLeftSide .block-category-navigation li.active .sublist > li.last > a {
-    color: #17a2b8;
+    color: var(--grand-accent-text);
     font-weight: 500;
 }
 .generalLeftSide li {
@@ -203,8 +204,8 @@
 }
 .pagination .page-item:not(.currentpage):hover .page-link {
     color: #fff;
-    background-color: #1FB0C7;
-    border-color: #1FB0C7;
+    background-color: #06697c;
+    border-color: #06697c;
 }
 
 @media (max-width: 575px) {
@@ -237,5 +238,5 @@
     color: #fff;
 }
 [dark-theme="true"] .block-recently-viewed-products .card .card-body h5 a:hover, [dark-theme="true"] .generalLeftSide li.active.last > a, [dark-theme="true"] .generalLeftSide .block-category-navigation li.active .sublist > li.last > a {
-    color: #1FB0C7;
+    color: var(--grand-accent-text);
 }

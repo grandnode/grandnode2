@@ -3,33 +3,33 @@
         <ul class="pagination">
             <template v-if="(catalog.Model.PagingFilteringContext.PageIndex >= 3) && (catalog.Model.PagingFilteringContext.TotalPages > 5)">
                 <li class="page-item">
-                    <a class="page-link" @@click="catalog.goToPage(1)">
+                    <button type="button" class="page-link" @@click="catalog.goToPage(1)">
                         @Loc["pager.firstpagetitle"]
-                    </a>
+                    </button>
                 </li>
             </template>
             <template v-if="catalog.Model.PagingFilteringContext.HasPreviousPage">
                 <li class="page-item">
-                    <a class="page-link" @@click="catalog.goToPage(catalog.Model.PagingFilteringContext.PageNumber - 1)">@Loc["pager.previouspagetitle"]</a>
+                    <button type="button" class="page-link" @@click="catalog.goToPage(catalog.Model.PagingFilteringContext.PageNumber - 1)">@Loc["pager.previouspagetitle"]</button>
                 </li>
             </template>
             <template v-for="item in catalog.pager">
                 <li class="page-item" v-bind:class="{ currentpage: (catalog.Model.PagingFilteringContext.PageNumber) == item }">
-                    <a class="page-link" @@click="catalog.goToPage(item)">
+                    <button type="button" class="page-link" @@click="catalog.goToPage(item)">
                         {{item}}
-                    </a>
+                    </button>
                 </li>
             </template>
             <template v-if="catalog.Model.PagingFilteringContext.HasNextPage">
                 <li class="page-item">
-                    <a class="page-link" @@click="catalog.goToPage(catalog.Model.PagingFilteringContext.PageNumber + 1)">@Loc["pager.nextpagetitle"]</a>
+                    <button type="button" class="page-link" @@click="catalog.goToPage(catalog.Model.PagingFilteringContext.PageNumber + 1)">@Loc["pager.nextpagetitle"]</button>
                 </li>
             </template>
             <template v-if="((catalog.Model.PagingFilteringContext.PageIndex + 3) < catalog.Model.PagingFilteringContext.TotalPages) && (catalog.Model.PagingFilteringContext.TotalPages > 5)">
                 <li class="page-item">
-                    <a class="page-link" @@click="catalog.goToPage(catalog.Model.PagingFilteringContext.TotalPages)">
+                    <button type="button" class="page-link" @@click="catalog.goToPage(catalog.Model.PagingFilteringContext.TotalPages)">
                         @Loc["pager.lastpagetitle"]
-                    </a>
+                    </button>
                 </li>
             </template>
         </ul>

@@ -112,7 +112,7 @@
 .mdn-social a:hover { background: var(--mdn-ink); color: var(--mdn-on-ink); }
 
 .mdn-footer .footer-lower { margin-top: 32px; border-color: var(--mdn-line) !important; color: var(--mdn-muted-text); } /* beats .border-top's colour */
-.mdn-footer .footer-lower a.text-success { color: var(--mdn-ink) !important; } /* beats .text-success */
+.mdn-footer .footer-lower a.text-success { color: var(--mdn-ink) !important; text-decoration: underline; } /* beats .text-success; underlined, as it has the colour of the text around it */
 
 /* ---------- account ---------- */
 

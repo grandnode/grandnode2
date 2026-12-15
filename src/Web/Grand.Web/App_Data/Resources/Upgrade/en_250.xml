@@ -3300,6 +3300,24 @@
 	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
 		<Value>Some of the selected shipments failed: {0}</Value>
 	</Resource>
+	<Resource Name="Common.Loading" Area="Front">
+		<Value>Loading…</Value>
+	</Resource>
+	<Resource Name="Common.Breadcrumb" Area="Front">
+		<Value>Breadcrumb</Value>
+	</Resource>
+	<Resource Name="Common.Pause" Area="Front">
+		<Value>Pause the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.Play" Area="Front">
+		<Value>Play the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.SlideNumber" Area="Front">
+		<Value>Slide {0}</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.KeepInCart" Area="Front">
+		<Value>Keep in the cart</Value>
+	</Resource>
 	<Resource Name="Admin.PaymentTransaction.GatewayChecked" Area="Admin">
 		<Value>Checked at the gateway</Value>
 	</Resource>

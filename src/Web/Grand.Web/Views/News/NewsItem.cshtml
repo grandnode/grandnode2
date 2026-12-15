@@ -41,7 +41,7 @@
                         <validation-provider tag="div" rules="required" name="CommentTitle" v-slot="{ errors, classes }">
                             <label for="CommentTitle" class="col-form-label">@Loc["News.Comments.CommentTitle"]:</label>
                             <span class="required">*</span>
-                            <input name="CommentTitle" v-bind:class="[classes , 'form-control enter-comment-title']"
+                            <input id="CommentTitle" name="CommentTitle" v-bind:class="[classes , 'form-control enter-comment-title']"
                                    data-val-required="@Loc["News.Comments.CommentTitle.Required"]"
                                    v-model="news.CommentTitle"/>
                             <span class="field-validation-error">{{ errors[0] }}</span>
@@ -51,7 +51,7 @@
                         <validation-provider tag="div" rules="required" name="CommentText" v-slot="{ errors, classes }">
                             <label for="CommentText" class="col-form-label">@Loc["News.Comments.CommentText"]:</label>
                             <span class="required">*</span>
-                            <textarea name="CommentText" v-model="news.CommentText" 
+                            <textarea id="CommentText" name="CommentText" v-model="news.CommentText" 
                                     data-val-required="@Loc["News.Comments.CommentText.Required"]"
                                     v-bind:class="[classes , 'form-control']" autofocus="autofocus" rows="4"></textarea>
                             <span class="field-validation-error">{{ errors[0] }}</span>

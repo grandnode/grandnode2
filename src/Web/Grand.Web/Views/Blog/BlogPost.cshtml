@@ -69,8 +69,8 @@
                             <validation-provider tag="div" rules="required" v-slot="{ errors, classes }">
                                 <label for="CommentText" class="col-form-label">@Loc["Blog.Comments.CommentText"]:</label>
                                 <span class="required">*</span>
-                                <textarea name="CommentText" v-model="blog.CommentText" 
-                                    data-val-required="Enter comment"
+                                <textarea id="CommentText" name="CommentText" v-model="blog.CommentText" 
+                                    data-val-required="@Loc["Blog.Comments.CommentText.Required"]"
                                     v-bind:class="[classes , 'form-control']" autofocus="autofocus" rows="4"></textarea>
                                 <span class="field-validation-error">{{ errors[0] }}</span>
                             </validation-provider>

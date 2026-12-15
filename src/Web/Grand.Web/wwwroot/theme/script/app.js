@@ -261,7 +261,8 @@ var vm = Vue.shell({
             }
 
             this.$bvToast.toast(message, {
-                title: messagetype,
+                // a translated title rather than the raw "success" / "error" type name
+                title: (window.grandRes || {})[messagetype == 'error' ? 'error' : 'notification'],
                 variant: variant,
                 href: url,
                 autoHideDelay: timeout,

@@ -5,13 +5,22 @@
 @{
     var slides = Model.Slide.ToList();
 }
-<div id="GrandCarousel" class="carousel slide carousel-fade" data-bs-ride="carousel" data-bs-interval="6000">
+@*
+    data-autoplay, not data-bs-ride: vueapp/src/behaviours/carousel.js advances the slides
+    and stops them on hover, on focus, on the pause button and under reduced motion
+    (WCAG 2.2.2) - Bootstrap's ride restarts on its own and cannot be paused for good.
+*@
+<div id="GrandCarousel" class="carousel slide carousel-fade" data-autoplay="6000">
+    <button type="button" class="carousel-toggle btn btn-sm btn-light" data-carousel-toggle
+            data-pause-label="@Loc["Common.Pause"]" data-play-label="@Loc["Common.Play"]" aria-label="@Loc["Common.Pause"]">
+        <i class="bi bi-pause-fill" aria-hidden="true"></i>
+    </button>
     <div class="carousel-indicators">
         @for (var i = 0; i < slides.Count; i++)
         {
             <button type="button" data-bs-target="#GrandCarousel" data-bs-slide-to="@i"
                     class="@(i == 0 ? "active" : null)" aria-current="@(i == 0 ? "true" : null)"
-                    aria-label="Slide @(i + 1)"></button>
+                    aria-label="@Loc["Common.SlideNumber", i + 1]"></button>
         }
     </div>
     <div class="carousel-inner">
@@ -30,8 +39,13 @@
                      }
                      @if (hasLink)
                      {
-                         <text> onclick="window.location='@item.Link'" </text>
+                         <text> data-slide-link="@item.Link" </text>
                      }>
+                    @if (hasLink)
+                    {
+                        @*the keyboard's way to the slide's link; a click anywhere on the slide is handled in carousel.js*@
+                        <a class="slide-link visually-hidden-focusable" href="@item.Link">@item.Name</a>
+                    }
                     <div style="height: 500px"></div>
                     <div class="carousel-caption d-md-block">
                         @Html.Raw(item.Description)
@@ -48,8 +62,13 @@
                      }
                      @if (hasLink)
                      {
-                         <text> onclick="window.location='@item.Link'" </text>
+                         <text> data-slide-link="@item.Link" </text>
                      }>
+                    @if (hasLink)
+                    {
+                        @*the keyboard's way to the slide's link; a click anywhere on the slide is handled in carousel.js*@
+                        <a class="slide-link visually-hidden-focusable" href="@item.Link">@item.Name</a>
+                    }
                     <picture>
                         <source media="(max-width: 767px)" sizes="1px" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 1w"/>
                         <img class="d-block img-fluid" width="1920" height="500" src="@item.PictureUrl" data-thumb="@item.PictureUrl" data-transition="" alt="@item.Name" title=""/>
@@ -63,10 +82,10 @@
     </div>
     <button class="carousel-control-prev" type="button" data-bs-target="#GrandCarousel" data-bs-slide="prev">
         <span class="carousel-control-prev-icon" aria-hidden="true"></span>
-        <span class="visually-hidden">Previous</span>
+        <span class="visually-hidden">@Loc["Pager.Previous"]</span>
     </button>
     <button class="carousel-control-next" type="button" data-bs-target="#GrandCarousel" data-bs-slide="next">
         <span class="carousel-control-next-icon" aria-hidden="true"></span>
-        <span class="visually-hidden">Next</span>
+        <span class="visually-hidden">@Loc["Pager.Next"]</span>
     </button>
 </div>

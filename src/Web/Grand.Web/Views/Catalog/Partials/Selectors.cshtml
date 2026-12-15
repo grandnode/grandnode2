@@ -53,7 +53,7 @@
                 <template v-if="catalog.Model.PagingFilteringContext.AvailableViewModes.length > 1">
                     <div class="sort-container order-3 d-inline-flex ms-sm-0 ms-auto change-view">
                         <template v-for="viewmode in catalog.Model.PagingFilteringContext.AvailableViewModes">
-                            <a class="viewmode-icon d-flex align-items-center" v-bind:class="{ selected: viewmode.Selected, 'text-info': viewmode.Selected }" @@click="catalog.loadProducts(viewmode.Value)" :title="viewmode.Text">
+                            <button type="button" class="link-button viewmode-icon d-flex align-items-center" v-bind:class="{ selected: viewmode.Selected, 'text-info': viewmode.Selected }" @@click="catalog.loadProducts(viewmode.Value)" :title="viewmode.Text">
                                 <template v-if="viewmode.Value.includes('viewmode=grid')">
                                     <i class="b-icon bi bi-grid-3x2-gap grid-icon" style="font-size:2em" aria-hidden="true"></i>
                                     <span class="visually-hidden">viewmode grid</span>
@@ -62,7 +62,7 @@
                                     <i class="b-icon bi bi-list list-icon" style="font-size:2em" aria-hidden="true"></i>
                                     <span class="visually-hidden">viewmode list</span>
                                 </template>
-                            </a>
+                            </button>
                         </template>
                     </div>
                 </template>
