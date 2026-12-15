@@ -6,7 +6,7 @@ namespace Grand.Business.Checkout.Commands.Handlers.Orders;
 
 /// <summary>
 ///     What the capture, refund and void commands do when it is not plain whether the money moved: the error must not
-///     read as one the gateway refused, as doing it again could move the money twice
+///     read as one the gateway refused, and the transaction is blocked, as doing it again could move the money twice
 /// </summary>
 internal static class PaymentGatewayOutcome
 {
@@ -53,7 +53,10 @@ internal static class PaymentGatewayOutcome
     {
         try
         {
-            //only the errors are written: the rest of the transaction may be changed meanwhile, by a gateway report
+            //capture, refund and void wait until someone checked the payment at the gateway
+            await paymentTransactionService.RequireGatewayCheck(paymentTransaction.Id);
+
+            //only these fields are written: the rest of the transaction may be changed meanwhile, by a gateway report
             var stored = await paymentTransactionService.GetById(paymentTransaction.Id);
             var errors = stored?.Errors?.ToList() ?? [];
             errors.Add(error);

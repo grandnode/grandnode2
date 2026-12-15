@@ -144,6 +144,7 @@ public class CaptureCommandHandlerTests
         StringAssert.Contains(errors[0], "The payment gateway captured the payment");
         _paymentTransactionMock.Verify(x => x.SetError("pt1", It.Is<List<string>>(e => e.Contains(errors[0]))),
             Times.Once);
+        _paymentTransactionMock.Verify(x => x.RequireGatewayCheck("pt1"), Times.Once);
         _loggerMock.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
@@ -169,6 +170,7 @@ public class CaptureCommandHandlerTests
         StringAssert.Contains(errors[0], "It may have captured the payment");
         _paymentTransactionMock.Verify(x => x.SetError("pt1", It.Is<List<string>>(e => e.Contains(errors[0]))),
             Times.Once);
+        _paymentTransactionMock.Verify(x => x.RequireGatewayCheck("pt1"), Times.Once);
     }
 
     [TestMethod]

@@ -435,4 +435,57 @@ public class HandlerTests
         //Assert
         Assert.IsFalse(result);
     }
+
+    //the gateway may have done it already: capture, refund and void wait until the payment is checked there
+    [TestMethod]
+    public async Task CanCaptureQueryHandler_GatewayCheckRequired_False()
+    {
+        var result = await new CanCaptureQueryHandler(_paymentServiceMock.Object).Handle(new CanCaptureQuery {
+            PaymentTransaction = new PaymentTransaction {
+                TransactionStatus = TransactionStatus.Authorized, GatewayCheckRequired = true
+            }
+        }, CancellationToken.None);
+
+        Assert.IsFalse(result);
+    }
+
+    [TestMethod]
+    public async Task CanVoidQueryHandler_GatewayCheckRequired_False()
+    {
+        var result = await new CanVoidQueryHandler(_paymentServiceMock.Object).Handle(new CanVoidQuery {
+            PaymentTransaction = new PaymentTransaction {
+                TransactionStatus = TransactionStatus.Authorized, TransactionAmount = 100, GatewayCheckRequired = true
+            }
+        }, CancellationToken.None);
+
+        Assert.IsFalse(result);
+    }
+
+    [TestMethod]
+    public async Task CanRefundQueryHandler_GatewayCheckRequired_False()
+    {
+        var result = await new CanRefundQueryHandler(_paymentServiceMock.Object).Handle(new CanRefundQuery {
+            PaymentTransaction = new PaymentTransaction {
+                TransactionStatus = TransactionStatus.Paid, TransactionAmount = 100, PaidAmount = 100,
+                GatewayCheckRequired = true
+            }
+        }, CancellationToken.None);
+
+        Assert.IsFalse(result);
+    }
+
+    [TestMethod]
+    public async Task CanPartiallyRefundQueryHandler_GatewayCheckRequired_False()
+    {
+        var result = await new CanPartiallyRefundQueryHandler(_paymentServiceMock.Object).Handle(
+            new CanPartiallyRefundQuery {
+                AmountToRefund = 10,
+                PaymentTransaction = new PaymentTransaction {
+                    TransactionStatus = TransactionStatus.Paid, TransactionAmount = 100, PaidAmount = 100,
+                    GatewayCheckRequired = true
+                }
+            }, CancellationToken.None);
+
+        Assert.IsFalse(result);
+    }
 }

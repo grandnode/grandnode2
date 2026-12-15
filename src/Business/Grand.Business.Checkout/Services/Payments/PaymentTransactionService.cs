@@ -163,4 +163,12 @@ public class PaymentTransactionService : IPaymentTransactionService
     {
         await _repositoryPaymentTransaction.UpdateField(paymentTransactionId, x => x.Errors, errors);
     }
+
+    /// <summary>
+    ///     Blocks capture, refund and void of the transaction until its payment is checked at the gateway
+    /// </summary>
+    public virtual async Task RequireGatewayCheck(string paymentTransactionId)
+    {
+        await _repositoryPaymentTransaction.UpdateField(paymentTransactionId, x => x.GatewayCheckRequired, true);
+    }
 }
