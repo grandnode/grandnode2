@@ -6,6 +6,7 @@ using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Data;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
@@ -30,6 +31,7 @@ public class CancelOrderCommandHandlerTests
     private Mock<IPaymentTransactionService> _paymentTransactionService;
     private Mock<IProductReservationService> _productReservationMock;
     private Mock<IProductService> _productServiceMock;
+    private Mock<IResourceLock> _resourceLockMock;
     private Mock<IShipmentService> _shipmentServiceMock;
 
     public CancelOrderCommandHandlerTests()
@@ -44,11 +46,40 @@ public class CancelOrderCommandHandlerTests
         _discountServiceMock = new Mock<IDiscountService>();
         _paymentService = new Mock<IPaymentService>();
         _paymentTransactionService = new Mock<IPaymentTransactionService>();
+        _resourceLockMock = new Mock<IResourceLock>();
+        _resourceLockMock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
         _handler = new CancelOrderCommandHandler(_mediatorMock.Object, _orderServiceMock.Object,
             _shipmentServiceMock.Object,
             _productServiceMock.Object, _inventoryMock.Object, _productReservationMock.Object, _auctionMock.Object,
             _discountServiceMock.Object, _paymentService.Object, _paymentTransactionService.Object,
-            new Mock<ILogger<CancelOrderCommandHandler>>().Object);
+            _resourceLockMock.Object, new Mock<ILogger<CancelOrderCommandHandler>>().Object);
+    }
+
+    //a double click, or the scheduled task and the staff: the second caller read the order before the first one
+    //cancelled it
+    [TestMethod]
+    public async Task Handle_StoredOrderCancelledMeanwhile_NothingGivenBackTwice()
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        order.OrderItems.Add(new OrderItem { ProductId = "p1", Quantity = 2 });
+        _orderServiceMock.Setup(c => c.GetOrderById("id"))
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Cancelled });
+
+        var result = await _handler.Handle(new CancelOrderCommand { Order = order }, default);
+
+        Assert.IsFalse(result);
+        _resourceLockMock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "OrderCancel:id"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _inventoryMock.Verify(c => c.AdjustReserved(It.IsAny<Grand.Domain.Catalog.Product>(), It.IsAny<int>(),
+            It.IsAny<IList<Grand.Domain.Common.CustomAttribute>>(), It.IsAny<string>()), Times.Never);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [TestMethod]

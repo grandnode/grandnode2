@@ -3294,6 +3294,12 @@
 	<Resource Name="Order.GoToCourse" Area="Front">
 		<Value>Go to the course</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.Shipments.SelectedNotUpdated" Area="Admin">
+		<Value>Some of the selected shipments failed: {0}</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
+		<Value>Some of the selected shipments failed: {0}</Value>
+	</Resource>
 	<Resource Name="Common.Loading" Area="Front">
 		<Value>Loading…</Value>
 	</Resource>
