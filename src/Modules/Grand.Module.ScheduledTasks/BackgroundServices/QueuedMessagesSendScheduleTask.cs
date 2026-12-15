@@ -44,18 +44,20 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var bcc = string.IsNullOrWhiteSpace(queuedEmail.Bcc)
-                ? null
-                : queuedEmail.Bcc.Split([';'], StringSplitOptions.RemoveEmptyEntries);
-            var cc = string.IsNullOrWhiteSpace(queuedEmail.CC)
-                ? null
-                : queuedEmail.CC.Split([';'], StringSplitOptions.RemoveEmptyEntries);
-            var attachedDownloads = string.IsNullOrEmpty(queuedEmail.InvoiceDownloadId)
-                ? queuedEmail.AttachedDownloads
-                : queuedEmail.AttachedDownloads.Append(queuedEmail.InvoiceDownloadId);
-
             try
             {
+                //built inside the try: a message that cannot be read counts as a failed try, so it never
+                //stops the run, and the e-mails after it, again and again. A list stored as null is empty
+                var bcc = string.IsNullOrWhiteSpace(queuedEmail.Bcc)
+                    ? null
+                    : queuedEmail.Bcc.Split([';'], StringSplitOptions.RemoveEmptyEntries);
+                var cc = string.IsNullOrWhiteSpace(queuedEmail.CC)
+                    ? null
+                    : queuedEmail.CC.Split([';'], StringSplitOptions.RemoveEmptyEntries);
+                var attachedDownloads = queuedEmail.AttachedDownloads ?? [];
+                if (!string.IsNullOrEmpty(queuedEmail.InvoiceDownloadId))
+                    attachedDownloads = attachedDownloads.Append(queuedEmail.InvoiceDownloadId).ToList();
+
                 //a message that cannot be sent counts as a failed try, as any other sending error
                 var emailAccount = await _emailAccountService.GetEmailAccountById(queuedEmail.EmailAccountId) ??
                                    throw new GrandException("The email account of the message does not exist");
@@ -73,7 +75,7 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
                     queuedEmail.AttachmentFilePath,
                     queuedEmail.AttachmentFileName,
                     attachedDownloads,
-                    queuedEmail.AttachedFiles,
+                    queuedEmail.AttachedFiles ?? [],
                     cancellationToken);
 
                 queuedEmail.SentOnUtc = DateTime.UtcNow;
@@ -94,7 +96,18 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
             }
 
             queuedEmail.SentTries = queuedEmail.SentTries + 1;
-            await _queuedEmailService.UpdateSendTry(queuedEmail);
+            try
+            {
+                await _queuedEmailService.UpdateSendTry(queuedEmail);
+            }
+            catch (Exception exc)
+            {
+                //the run goes on with the next e-mails; a message sent now stays unsent in the queue, so it is
+                //sent again on a later run
+                _logger.LogError(exc,
+                    "The send try of the queued e-mail {QueuedEmailId} could not be saved; a message sent now will be sent again",
+                    queuedEmail.Id);
+            }
         }
     }
 }
