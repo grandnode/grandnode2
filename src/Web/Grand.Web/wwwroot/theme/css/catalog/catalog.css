@@ -233,5 +233,5 @@
     color: #fff;
 }
 [dark-theme="true"] .block-recently-viewed-products .card .card-body h5 a:hover, [dark-theme="true"] .generalLeftSide li.active.last > a, [dark-theme="true"] .generalLeftSide .block-category-navigation li.active .sublist > li.last > a {
-    color: #1FB0C7;
+    color: var(--grand-accent-text);
 }

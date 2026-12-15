@@ -164,11 +164,12 @@
     background-color: #fff;
 }
 
-/* the pause/play button of the auto-advancing slides (WCAG 2.2.2), above the caption layer */
+/* the pause/play button of the auto-advancing slides (WCAG 2.2.2), above the caption layer;
+   bottom right, the one corner no theme puts its indicators or slide copy in */
 #GrandCarousel .carousel-toggle {
     position: absolute;
     bottom: 1rem;
-    inset-inline-start: 1rem;
+    inset-inline-end: 1rem;
     z-index: 3;
 }
 

@@ -8,8 +8,8 @@
     margin: 0 0 5px 0;
 }
 .block-account-navigation ul li a.active, .block-account-navigation ul li a:hover  {
-    color: #06697c;
-    border-color: #06697c;
+    color: var(--grand-accent-text);
+    border-color: var(--grand-accent-text);
 }
 .block-account-navigation ul li svg,
 .block-account-navigation ul li .b-icon {

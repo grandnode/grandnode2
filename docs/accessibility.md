@@ -27,8 +27,8 @@ The default theme, Modern and Nordic all share these:
   pause while the pointer or focus is on them. The home-page slider has a pause button and stops
   while hovered or focused. Visitors who set "reduce motion" in their system get no animations, and
   the slider does not move on its own.
-* **Contrast.** The light theme's text and controls meet the AA contrast ratios. Zoom and text
-  resizing are never blocked.
+* **Contrast.** Text and controls meet the AA contrast ratios in the light and the dark mode.
+  Zoom and text resizing are never blocked.
 
 ## What the store owner has to do
 

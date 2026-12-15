@@ -278,32 +278,38 @@ export const ValidationProvider = {
             if (el) {
                 el.classList.toggle('is-invalid', errors.length > 0)
                 el.classList.toggle('is-valid', errors.length === 0 && this.state !== null)
-                this.describe(el, errors.length > 0)
+                //after the re-render: views that print the message under v-if="errors[0]"
+                //have no message element until then
+                const invalid = errors.length > 0
+                this.$nextTick(() => this.describe(invalid))
             }
             return Promise.resolve(errors.length === 0)
         },
         /*
-         * The red border is not an error a screen reader can see (WCAG 3.3.1, 4.1.2): the
-         * control gets aria-invalid, and the message the view renders in its
-         * .field-validation-error span becomes part of its description.
+         * The red border is not an error a screen reader can see (WCAG 3.3.1, 4.1.2): every
+         * control of the field - each box of a checkbox group too - gets aria-invalid, and
+         * the message the view renders in its .field-validation-error span becomes part of
+         * its description.
          */
-        describe(el, invalid) {
-            if (invalid) el.setAttribute('aria-invalid', 'true')
-            else el.removeAttribute('aria-invalid')
+        describe(invalid) {
+            if (!this.$el?.querySelectorAll) return
+            const controls = [...this.$el.querySelectorAll('input:not([type=hidden]), select, textarea')]
             const message = this.$el.querySelector('.field-validation-error')
-            if (!message || !el.id) return
-            message.id ||= el.id + '-error'
-            const ids = (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)
-            if (!ids.includes(message.id)) el.setAttribute('aria-describedby', [...ids, message.id].join(' '))
+            if (message && !message.id && controls[0]?.id) message.id = controls[0].id + '-error'
+            for (const el of controls) {
+                if (invalid) el.setAttribute('aria-invalid', 'true')
+                else el.removeAttribute('aria-invalid')
+                if (!message?.id) continue
+                const ids = (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)
+                if (!ids.includes(message.id)) el.setAttribute('aria-describedby', [...ids, message.id].join(' '))
+            }
         },
         reset() {
             this.errors = []
             this.state = null
             const el = this.control()
-            if (el) {
-                el.classList.remove('is-invalid', 'is-valid')
-                el.removeAttribute('aria-invalid')
-            }
+            if (el) el.classList.remove('is-invalid', 'is-valid')
+            this.describe(false)
         }
     },
     render() {
@@ -354,7 +360,7 @@ export const ValidationObserver = {
             return this.validate().then(ok => {
                 if (ok && typeof cb === 'function') cb()
                 //a refused submit takes the keyboard to the first field to correct
-                else if (!ok) this.providers.find(p => p.state === false)?.control()?.focus()
+                else if (!ok) this.$nextTick(() => this.providers.find(p => p.state === false)?.control()?.focus())
             })
         },
         reset() {

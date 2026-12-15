@@ -20,7 +20,6 @@ function setUp(element) {
     const carousel = bootstrap.Carousel.getOrCreateInstance(element, { ride: false, interval: false, pause: false })
     const toggle = element.querySelector('[data-carousel-toggle]')
     let stopped = !!reducedMotion?.matches
-    let held = false
 
     function render() {
         if (!toggle) return
@@ -29,14 +28,14 @@ function setUp(element) {
         toggle.querySelector('i')?.classList.toggle('bi-pause-fill', !stopped)
     }
 
+    //held while the pointer is over it or keyboard focus is inside; :focus-visible, so the
+    //focus a mouse click leaves on the play button or an arrow does not freeze the slides
+    const held = () => element.matches(':hover') || !!element.querySelector(':focus-visible')
+
     setInterval(() => {
-        if (!stopped && !held && !document.hidden) carousel.next()
+        if (!stopped && !held() && !document.hidden) carousel.next()
     }, interval)
 
-    element.addEventListener('mouseenter', () => { held = true })
-    element.addEventListener('mouseleave', () => { held = element.contains(document.activeElement) })
-    element.addEventListener('focusin', () => { held = true })
-    element.addEventListener('focusout', event => { held = element.contains(event.relatedTarget) || element.matches(':hover') })
     toggle?.addEventListener('click', () => {
         stopped = !stopped
         render()

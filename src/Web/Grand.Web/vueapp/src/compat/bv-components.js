@@ -1,4 +1,5 @@
 import { h } from 'vue'
+import { res } from './resources'
 
 /*
  * The handful of Vue components the storefront still needs.
@@ -16,9 +17,6 @@ import { h } from 'vue'
  * elements a keyboard could not select (WCAG 2.1.1). The label comes from aria-label or
  * aria-labelledby on the element, else the localized "Rating".
  */
-function res(key, fallback) {
-    return window.grandRes?.[key] || fallback
-}
 
 const BFormRating = {
     name: 'BFormRating',
@@ -232,6 +230,13 @@ const VueGallerySlideshow = {
         },
         goTo(i) {
             this.$parent.index = i
+            //the arrow just used disappears at either end of the list: hand focus to the
+            //other arrow (or Close) instead of letting it fall out of the dialog to <body>
+            this.$nextTick(() => {
+                if (this.$el?.contains?.(document.activeElement)) return
+                const arrow = this.$el?.querySelector?.('[data-gallery-arrow]')
+                ;(arrow || this.$refs.close)?.focus()
+            })
         }
     },
     template: `
@@ -239,9 +244,9 @@ const VueGallerySlideshow = {
              style="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1100;display:flex;flex-direction:column;align-items:center;justify-content:center;overscroll-behavior:contain;"
              @click.self="$emit('close')">
             <button ref="close" type="button" class="btn-close btn-close-white" style="position:absolute;top:1rem;right:1rem;" :aria-label="res('close', 'Close')" @click="$emit('close')"></button>
-            <button v-if="index > 0" type="button" class="btn btn-dark" style="position:absolute;left:1rem;top:50%;transform:translateY(-50%);" :aria-label="res('previous', 'Previous')" @click="goTo(index - 1)"><span aria-hidden="true">&#10094;</span></button>
+            <button v-if="index > 0" type="button" data-gallery-arrow class="btn btn-dark" style="position:absolute;left:1rem;top:50%;transform:translateY(-50%);" :aria-label="res('previous', 'Previous')" @click="goTo(index - 1)"><span aria-hidden="true">&#10094;</span></button>
             <img :src="current" :alt="currentAlt" style="max-width:90vw;max-height:75vh;object-fit:contain;">
-            <button v-if="index < images.length - 1" type="button" class="btn btn-dark" style="position:absolute;right:1rem;top:50%;transform:translateY(-50%);" :aria-label="res('next', 'Next')" @click="goTo(index + 1)"><span aria-hidden="true">&#10095;</span></button>
+            <button v-if="index < images.length - 1" type="button" data-gallery-arrow class="btn btn-dark" style="position:absolute;right:1rem;top:50%;transform:translateY(-50%);" :aria-label="res('next', 'Next')" @click="goTo(index + 1)"><span aria-hidden="true">&#10095;</span></button>
             <div style="display:flex;gap:.5rem;margin-top:1rem;max-width:90vw;overflow-x:auto;">
                 <button v-for="(img, i) in images" :key="i" type="button" class="btn p-0 border-0"
                         :aria-label="(i + 1) + ' / ' + images.length" :aria-current="i === index ? 'true' : null"

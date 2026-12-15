@@ -57,12 +57,14 @@
                     <div class="card-footer">
                         <div class="product-review-helpfulness d-inline-flex justify-content-end align-items-center flex-wrap">
                             <span class="question">@Loc["Reviews.Helpfulness.WasHelpful?"]</span>
-                            @*buttons rather than spans: a click handler on a span is out of reach of the keyboard*@
+                            @*buttons rather than spans: a click handler on a span is out of reach of the keyboard.
+                                The toast title comes from data-title, HTML-encoded, rather than a JS string literal
+                                in the handler, which a translation with an apostrophe would break.*@
                             <span class="vote-options btn-group" role="group" aria-label="@Loc["Reviews.Helpfulness.WasHelpful?"]">
-                                <button type="button" :id="'vote-yes-' + review.Helpfulness.ProductReviewId" @@click="productreviews.setProductReviewHelpfulness('@Url.RouteUrl("SetProductReviewHelpfulness")', 'true', review.Id, '@Model.ProductId', '@Loc["Reviews.Helpfulness.WasHelpful?"]')" class="btn btn-sm btn-outline vote" aria-label="@Loc["Common.Yes"]">
+                                <button type="button" :id="'vote-yes-' + review.Helpfulness.ProductReviewId" @@click="productreviews.setProductReviewHelpfulness('@Url.RouteUrl("SetProductReviewHelpfulness")', 'true', review.Id, '@Model.ProductId', $event.currentTarget.dataset.title)" data-title="@Loc["Reviews.Helpfulness.WasHelpful?"]" class="btn btn-sm btn-outline vote" aria-label="@Loc["Common.Yes"]">
                                     <i class="b-icon text-success bi bi-hand-thumbs-up" aria-hidden="true"></i>
                                 </button>
-                                <button type="button" :id="'vote-no-' + review.Helpfulness.ProductReviewId" @@click="productreviews.setProductReviewHelpfulness('@Url.RouteUrl("SetProductReviewHelpfulness")', 'false', review.Id, '@Model.ProductId', '@Loc["Reviews.Helpfulness.WasHelpful?"]')" class="btn btn-sm btn-outline vote" aria-label="@Loc["Common.No"]">
+                                <button type="button" :id="'vote-no-' + review.Helpfulness.ProductReviewId" @@click="productreviews.setProductReviewHelpfulness('@Url.RouteUrl("SetProductReviewHelpfulness")', 'false', review.Id, '@Model.ProductId', $event.currentTarget.dataset.title)" data-title="@Loc["Reviews.Helpfulness.WasHelpful?"]" class="btn btn-sm btn-outline vote" aria-label="@Loc["Common.No"]">
                                     <i class="b-icon text-danger bi bi-hand-thumbs-down" aria-hidden="true"></i>
                                 </button>
                             </span>

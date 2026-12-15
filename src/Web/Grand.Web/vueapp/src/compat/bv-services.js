@@ -2,6 +2,7 @@
  * $bvToast.toast() - the toast helper the view scripts still call, rendered
  * with plain Bootstrap 5 toast markup.
  */
+import { res } from './resources'
 
 /* ---------------------------------- toasts -------------------------------- */
 
@@ -15,10 +16,6 @@ function toaster() {
         document.body.appendChild(toasterEl)
     }
     return toasterEl
-}
-
-function res(key, fallback) {
-    return window.grandRes?.[key] || fallback
 }
 
 /*
