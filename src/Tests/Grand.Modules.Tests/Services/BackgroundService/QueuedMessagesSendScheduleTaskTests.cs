@@ -284,6 +284,40 @@ public class QueuedMessagesSendScheduleTaskTests
         CollectionAssert.AreEqual(new[] { "template-attachment" }, attachments);
     }
 
+    [TestMethod]
+    public async Task Execute_SendTryNotSaved_LogsItAndGoesOnWithTheNextEmails()
+    {
+        var first = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example" };
+        var next = new QueuedEmail { Id = "2", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example" };
+        SetupQueue(first, next);
+        _emailAccountServiceMock.Setup(c => c.GetEmailAccountById(It.IsAny<string>())).ReturnsAsync(new EmailAccount());
+        var exception = new InvalidOperationException("database down");
+        _queuedEmailServiceMock.Setup(c => c.UpdateSendTry(first)).ThrowsAsync(exception);
+
+        await _task.Execute(CancellationToken.None);
+
+        //one write that fails must not leave the rest of the batch unsent
+        _queuedEmailServiceMock.Verify(c => c.UpdateSendTry(next), Times.Once);
+        _loggerMock.Verify(c => c.Log(LogLevel.Error, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("1")), exception,
+            (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Execute_AttachmentListsStoredAsNull_SendsTheEmail()
+    {
+        //a document whose lists were stored as null is sent, not counted as a failed try
+        var queuedEmail = new QueuedEmail {
+            Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example",
+            AttachedDownloads = null!, AttachedFiles = null!, InvoiceDownloadId = "invoice"
+        };
+
+        var attachments = await SentAttachments(queuedEmail);
+
+        CollectionAssert.AreEqual(new[] { "invoice" }, attachments);
+        Assert.IsNotNull(queuedEmail.SentOnUtc);
+    }
+
     private async Task<string[]?> SentAttachments(QueuedEmail queuedEmail)
     {
         SetupQueue(queuedEmail);
