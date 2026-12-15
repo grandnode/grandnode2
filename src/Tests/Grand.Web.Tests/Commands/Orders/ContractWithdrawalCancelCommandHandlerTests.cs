@@ -102,4 +102,15 @@ public class ContractWithdrawalCancelCommandHandlerTests
         Assert.IsNull(_cancel);
         _orders.Verify(x => x.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
     }
+
+    [TestMethod]
+    public async Task Handle_CancelledMeanwhileByAnotherCaller_CancelledWithoutASecondNote()
+    {
+        _mediator.Setup(x => x.Send(It.IsAny<CancelOrderCommand>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        Assert.IsTrue(await Handle());
+
+        _orders.Verify(x => x.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
+    }
 }

@@ -21,9 +21,12 @@ public class ContractWithdrawalCancelCommandHandler(IMediator mediator, IOrderSe
         var paid = order.PaymentStatusId is PaymentStatus.Authorized or PaymentStatus.Paid
             or PaymentStatus.PartiallyPaid or PaymentStatus.PartiallyRefunded;
 
-        //the customer's message of a cancellation is the acknowledgement of the withdrawal
-        await mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true, NotifyStoreOwner = true },
-            cancellationToken);
+        //the customer's message of a cancellation is the acknowledgement of the withdrawal. False when another caller
+        //(a second confirmation sent at the same moment) cancelled the order meanwhile: it is cancelled, and noted once
+        if (!await mediator.Send(
+                new CancelOrderCommand { Order = order, NotifyCustomer = true, NotifyStoreOwner = true },
+                cancellationToken))
+            return true;
 
         //who declared it, as the return of a withdrawal keeps. Cancelling a payment does not refund what was captured,
         //and some providers neither void an authorization nor let the panel refund a cancelled one
