@@ -147,15 +147,14 @@ public class ScheduleTaskController : BaseAdminController
             var scheduleTask = await _scheduleTaskService.GetTaskById(id);
             if (scheduleTask == null) throw new Exception("Schedule task cannot be loaded");
            
-            var task = HttpContext.RequestServices.GetKeyedService<IScheduleTask>(scheduleTask.ScheduleTaskName);
-            if (task != null)
+            //the scheduler's claimed run: it never overlaps a scheduled run of the task on any instance, runs
+            //outside this request with the task's store and the background work customer, and records only
+            //its result, so an edit of the task saved meanwhile stays. Stopped only when the application
+            //stops - not when the browser or a proxy gives up on a long request, which would leave the run half done
+            var result = await _scheduleTaskRunner.RunOutsideRequest(scheduleTask, _logger,
+                _applicationLifetime.ApplicationStopping);
+            if (result != null)
             {
-                //the scheduler's claimed run: it never overlaps a scheduled run of the task on any instance,
-                //runs with the task's store, and records only its result, so an edit of the task saved
-                //meanwhile stays. Stopped only when the application stops - not when the browser or a proxy
-                //gives up on a long request, which would leave the run half done
-                var result = await _scheduleTaskRunner.Run(HttpContext.RequestServices, scheduleTask, task,
-                    false, _logger, _applicationLifetime.ApplicationStopping);
                 if (!result.Claimed)
                     Warning(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Running"));
                 else if (result.Succeeded)
@@ -163,7 +162,7 @@ public class ScheduleTaskController : BaseAdminController
                 else if (result.Error != null)
                     Error($"Error while running the {scheduleTask.ScheduleTaskName} schedule task {result.Error.Message}");
                 else
-                    Warning($"The {scheduleTask.ScheduleTaskName} schedule task stopped before it finished");
+                    Warning(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Stopped"));
             }
             else
             {

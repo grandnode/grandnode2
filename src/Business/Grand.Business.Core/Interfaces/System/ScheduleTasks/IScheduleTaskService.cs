@@ -48,7 +48,7 @@ public interface IScheduleTaskService
     /// <param name="expectedLastStartUtc">LastStartUtc value read before the claim</param>
     /// <param name="runStartUtc">New LastStartUtc value (start of the claimed run)</param>
     /// <param name="leasedUntilUtc">Until when the claimed run blocks other instances, unless renewed</param>
-    /// <param name="instanceId">Unique identifier of the claiming application instance</param>
+    /// <param name="instanceId">Unique identifier of the claim's owner - the claiming run, so that two runs on one instance are told apart too</param>
     /// <returns>true if this instance won the claim and should execute the task</returns>
     Task<bool> TryClaimTaskRun(string taskId, DateTime? expectedLastStartUtc, DateTime runStartUtc,
         DateTime leasedUntilUtc, string instanceId);
@@ -69,7 +69,7 @@ public interface IScheduleTaskService
     ///     the lease (released, or taken over by another instance after it ran out).
     /// </summary>
     /// <param name="taskId">Task identifier</param>
-    /// <param name="instanceId">Unique identifier of the application instance running the task</param>
+    /// <param name="instanceId">Unique identifier of the claim's owner, as given to TryClaimTaskRun</param>
     /// <param name="leasedUntilUtc">New end of the lease</param>
     /// <returns>False when the instance no longer holds the lease - its run should stop</returns>
     Task<bool> RenewTaskLease(string taskId, string instanceId, DateTime leasedUntilUtc);
@@ -81,7 +81,7 @@ public interface IScheduleTaskService
     ///     after the lease ran out.
     /// </summary>
     /// <param name="taskId">Task identifier</param>
-    /// <param name="instanceId">Unique identifier of the application instance that ran the task</param>
+    /// <param name="instanceId">Unique identifier of the claim's owner, as given to TryClaimTaskRun</param>
     /// <param name="succeeded">Whether the run completed without an error</param>
     /// <param name="endUtc">End of the run</param>
     /// <param name="disableTask">Disables the task (a failed run of a task that stops on error)</param>

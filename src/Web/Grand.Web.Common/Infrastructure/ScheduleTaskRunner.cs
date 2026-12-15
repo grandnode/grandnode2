@@ -1,3 +1,4 @@
+using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
 using Grand.Domain.Tasks;
 using Grand.Infrastructure;
@@ -21,16 +22,17 @@ public sealed record ScheduleTaskRunResult(bool Claimed, bool Succeeded, Excepti
 /// </summary>
 public class ScheduleTaskRunner
 {
-    //unique per process - pod/machine names are not stable across scaling, so a random
-    //id generated at startup is all that is needed to tell instances apart
-    private static readonly string InstanceId = Guid.NewGuid().ToString("N");
+    //how long a claimed run blocks other runs; the run renews it while the task executes,
+    //so it only runs out when the instance dies without finishing the run
+    internal static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan LeaseRenewInterval = TimeSpan.FromMinutes(1);
 
     private readonly IServiceProvider _serviceProvider;
     private readonly TimeSpan _leaseDuration;
     private readonly TimeSpan _leaseRenewInterval;
 
     public ScheduleTaskRunner(IServiceProvider serviceProvider)
-        : this(serviceProvider, BackgroundServiceTask.LeaseRenewInterval, BackgroundServiceTask.LeaseDuration)
+        : this(serviceProvider, LeaseRenewInterval, LeaseDuration)
     {
     }
 
@@ -39,6 +41,44 @@ public class ScheduleTaskRunner
         _serviceProvider = serviceProvider;
         _leaseRenewInterval = leaseRenewInterval;
         _leaseDuration = leaseDuration;
+    }
+
+    /// <summary>
+    ///     Runs the task from a request ("Run now" in the admin panel) the way the background loop runs it: in a scope
+    ///     of its own with the global settings, and without the request's HttpContext - the context setters would
+    ///     otherwise take the signed-in admin and the admin's store instead of the background work customer and the
+    ///     task's store. A manual run records only its result and never disables the task
+    /// </summary>
+    /// <param name="task">The task as read from the database just before</param>
+    /// <param name="logger">Logger</param>
+    /// <param name="stoppingToken">Cancelled when the application stops</param>
+    /// <returns>The result, or null when the task's implementation is not registered</returns>
+    public async Task<ScheduleTaskRunResult?> RunOutsideRequest(ScheduleTask task, ILogger logger,
+        CancellationToken stoppingToken)
+    {
+        //the HttpContext is an AsyncLocal - a run started while the execution context does not flow never sees it
+        Task<ScheduleTaskRunResult?> run;
+        using (ExecutionContext.SuppressFlow())
+            run = Task.Run(() => RunInOwnScope(task, logger, stoppingToken));
+
+        return await run;
+    }
+
+    private async Task<ScheduleTaskRunResult?> RunInOwnScope(ScheduleTask task, ILogger logger,
+        CancellationToken stoppingToken)
+    {
+        using var scope = _serviceProvider.CreateScope();
+        var serviceProvider = scope.ServiceProvider;
+
+        //the task, and the settings injected into it, are resolved before the store context is set,
+        //so with the global settings - as in the background loop
+        await serviceProvider.GetRequiredService<ISettingService>().LoadStoreSettings("");
+
+        var scheduleTask = serviceProvider.GetKeyedService<IScheduleTask>(task.ScheduleTaskName);
+        if (scheduleTask == null)
+            return null;
+
+        return await Run(serviceProvider, task, scheduleTask, false, logger, stoppingToken);
     }
 
     /// <summary>
@@ -55,11 +95,16 @@ public class ScheduleTaskRunner
     {
         var scheduleTaskService = serviceProvider.GetRequiredService<IScheduleTaskService>();
 
+        //the claim is owned by this run, not by the process: on one instance a run from the admin panel can
+        //overlap one of the background loop that claimed the task after the first lost its lease, and the
+        //renewals and the completion of the one must never touch the claim of the other
+        var runId = Guid.NewGuid().ToString("N");
+
         //claim this run atomically - when several instances race,
         //only one wins and executes the task (no duplicated e-mails etc.)
         var runStartUtc = DateTime.UtcNow;
         var claimed = await scheduleTaskService.TryClaimTaskRun(task.Id, task.LastStartUtc,
-            runStartUtc, runStartUtc.Add(_leaseDuration), InstanceId);
+            runStartUtc, runStartUtc.Add(_leaseDuration), runId);
         if (!claimed)
             return new ScheduleTaskRunResult(false, false, null);
 
@@ -70,7 +115,7 @@ public class ScheduleTaskRunner
         //keeps other instances off the task while it runs, even past its next due time.
         //Its token is also the task's: cancelled on shutdown and when the lease is lost
         using var leaseCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var leaseRenewal = RenewLease(task, runStartUtc.Add(_leaseDuration), logger, leaseCts);
+        var leaseRenewal = RenewLease(task, runId, runStartUtc.Add(_leaseDuration), logger, leaseCts);
         try
         {
             //assign current customer (background task) / current store (from task).
@@ -117,7 +162,7 @@ public class ScheduleTaskRunner
         //Not a write of the whole entity: that would revert changes saved in the admin
         //during the run, and - if the lease ran out and another instance took the task
         //over - overwrite that instance's claim, letting a third one start
-        await scheduleTaskService.CompleteTaskRun(task.Id, InstanceId, succeeded, DateTime.UtcNow,
+        await scheduleTaskService.CompleteTaskRun(task.Id, runId, succeeded, DateTime.UtcNow,
             !succeeded && !stopped && disableOnError);
 
         return new ScheduleTaskRunResult(true, succeeded, error);
@@ -130,7 +175,7 @@ public class ScheduleTaskRunner
     /// or when renewals kept failing and the next one would come too late: once the lease runs out
     /// another instance may claim the task, and the two must not run side by side.
     /// </summary>
-    private async Task RenewLease(ScheduleTask task, DateTime leasedUntilUtc, ILogger logger,
+    private async Task RenewLease(ScheduleTask task, string runId, DateTime leasedUntilUtc, ILogger logger,
         CancellationTokenSource leaseCts)
     {
         var cancellationToken = leaseCts.Token;
@@ -142,13 +187,13 @@ public class ScheduleTaskRunner
                 using var scope = _serviceProvider.CreateScope();
                 var scheduleTaskService = scope.ServiceProvider.GetRequiredService<IScheduleTaskService>();
                 var renewedUntilUtc = DateTime.UtcNow.Add(_leaseDuration);
-                if (await scheduleTaskService.RenewTaskLease(task.Id, InstanceId, renewedUntilUtc))
+                if (await scheduleTaskService.RenewTaskLease(task.Id, runId, renewedUntilUtc))
                 {
                     leasedUntilUtc = renewedUntilUtc;
                 }
                 else
                 {
-                    logger.LogWarning("Task {TaskName} lost its lease to another instance", task.ScheduleTaskName);
+                    logger.LogWarning("Task {TaskName} lost its lease to another run", task.ScheduleTaskName);
                     await leaseCts.CancelAsync();
                 }
             }

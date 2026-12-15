@@ -1,3 +1,4 @@
+using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
@@ -27,6 +28,8 @@ public class ScheduleTaskControllerTests
     private readonly Mock<ILogger<ScheduleTaskController>> _logger = new();
     private readonly Mock<IScheduleTask> _task = new();
     private readonly Mock<IScheduleTaskService> _scheduleTaskService = new();
+    private readonly Mock<ISettingService> _settingService = new();
+    private readonly HttpContextAccessor _httpContextAccessor = new();
 
     public ScheduleTaskControllerTests()
     {
@@ -44,6 +47,8 @@ public class ScheduleTaskControllerTests
         var services = new ServiceCollection();
         services.AddKeyedSingleton("SendEmails", _task.Object);
         services.AddSingleton(scheduleTaskService.Object);
+        services.AddSingleton(_settingService.Object);
+        services.AddSingleton<IHttpContextAccessor>(_httpContextAccessor);
         services.AddSingleton(Mock.Of<IContextAccessor>());
         var storeContextSetter = new Mock<IStoreContextSetter>();
         storeContextSetter.Setup(x => x.InitializeStoreContext(It.IsAny<string>())).ReturnsAsync(Mock.Of<IStoreContext>());
@@ -59,6 +64,7 @@ public class ScheduleTaskControllerTests
             Mock.Of<IDateTimeService>(), Mock.Of<IStoreService>(), Mock.Of<IHostApplicationLifetime>(),
             _logger.Object, new ScheduleTaskRunner(provider));
         var httpContext = new DefaultHttpContext { RequestServices = provider };
+        _httpContextAccessor.HttpContext = httpContext;
         _controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
         _controller.TempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>());
     }
@@ -112,6 +118,45 @@ public class ScheduleTaskControllerTests
             Times.Once);
         _scheduleTaskService.Verify(x => x.UpdateTask(It.IsAny<ScheduleTask>()), Times.Never);
         Assert.IsNotNull(_controller.TempData["grand.notifications.Success"]);
+    }
+
+    [TestMethod]
+    public async Task RunNow_RunsOutsideTheRequest_WithTheGlobalSettings()
+    {
+        HttpContext? httpContextInRun = null;
+        _task.Setup(x => x.Execute(It.IsAny<CancellationToken>()))
+            .Callback(() => httpContextInRun = _httpContextAccessor.HttpContext)
+            .Returns(Task.CompletedTask);
+
+        await _controller.RunNow("t1");
+
+        //the context setters take the background work customer and the task's store only without an HttpContext;
+        //with the request's, they took the signed-in admin and the admin's store
+        _task.Verify(x => x.Execute(It.IsAny<CancellationToken>()), Times.Once);
+        Assert.IsNull(httpContextInRun);
+        Assert.IsNotNull(_httpContextAccessor.HttpContext);
+        //as in the background loop, not the settings of the admin request's store
+        _settingService.Verify(x => x.LoadStoreSettings(""), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task RunNow_EachRunOwnsItsClaim()
+    {
+        var claimOwners = new List<string>();
+        _scheduleTaskService.Setup(x => x.TryClaimTaskRun(It.IsAny<string>(), It.IsAny<DateTime?>(),
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string>()))
+            .Callback<string, DateTime?, DateTime, DateTime, string>((_, _, _, _, owner) => claimOwners.Add(owner))
+            .ReturnsAsync(true);
+
+        await _controller.RunNow("t1");
+        await _controller.RunNow("t1");
+
+        //runs on one instance can overlap after a lost lease, so the owner is the run, not the process
+        Assert.AreEqual(2, claimOwners.Count);
+        Assert.AreNotEqual(claimOwners[0], claimOwners[1]);
+        foreach (var owner in claimOwners)
+            _scheduleTaskService.Verify(x => x.CompleteTaskRun("t1", owner, true, It.IsAny<DateTime>(), false),
+                Times.Once);
     }
 
     [TestMethod]

@@ -19,7 +19,7 @@ public class BackgroundServiceTask : BackgroundService
     private readonly string Name;
 
     public BackgroundServiceTask(string name, IServiceProvider serviceProvider)
-        : this(name, serviceProvider, LeaseRenewInterval)
+        : this(name, serviceProvider, ScheduleTaskRunner.LeaseRenewInterval)
     {
     }
 
@@ -28,13 +28,9 @@ public class BackgroundServiceTask : BackgroundService
     {
         Name = name;
         _serviceProvider = serviceProvider;
-        _runner = new ScheduleTaskRunner(serviceProvider, leaseRenewInterval, leaseDuration ?? LeaseDuration);
+        _runner = new ScheduleTaskRunner(serviceProvider, leaseRenewInterval,
+            leaseDuration ?? ScheduleTaskRunner.LeaseDuration);
     }
-
-    //how long a claimed run blocks other instances; the running instance renews it while the
-    //task executes, so it only runs out when that instance dies without finishing the run
-    internal static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
-    internal static readonly TimeSpan LeaseRenewInterval = TimeSpan.FromMinutes(1);
 
     internal enum ScheduleAction
     {
