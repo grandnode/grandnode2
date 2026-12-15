@@ -7,6 +7,7 @@ using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Models.Tasks;
 using Grand.Web.Common.DataSource;
 using Grand.Web.Common.Filters;
+using Grand.Web.Common.Infrastructure;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -27,7 +28,8 @@ public class ScheduleTaskController : BaseAdminController
         IDateTimeService dateTimeService,
         IStoreService storeService,
         IHostApplicationLifetime applicationLifetime,
-        ILogger<ScheduleTaskController> logger)
+        ILogger<ScheduleTaskController> logger,
+        ScheduleTaskRunner scheduleTaskRunner)
     {
         _scheduleTaskService = scheduleTaskService;
         _translationService = translationService;
@@ -35,6 +37,7 @@ public class ScheduleTaskController : BaseAdminController
         _storeService = storeService;
         _applicationLifetime = applicationLifetime;
         _logger = logger;
+        _scheduleTaskRunner = scheduleTaskRunner;
     }
 
     #endregion
@@ -47,6 +50,7 @@ public class ScheduleTaskController : BaseAdminController
     private readonly IStoreService _storeService;
     private readonly IHostApplicationLifetime _applicationLifetime;
     private readonly ILogger<ScheduleTaskController> _logger;
+    private readonly ScheduleTaskRunner _scheduleTaskRunner;
 
     #endregion
 
@@ -146,25 +150,20 @@ public class ScheduleTaskController : BaseAdminController
             var task = HttpContext.RequestServices.GetKeyedService<IScheduleTask>(scheduleTask.ScheduleTaskName);
             if (task != null)
             {
-                scheduleTask.LastStartUtc = DateTime.UtcNow;
-                try
-                {
-                    //stopped only when the application stops - not when the browser or a proxy
-                    //gives up on a long request, which would leave the run half done
-                    await task.Execute(_applicationLifetime.ApplicationStopping);
-                    scheduleTask.LastSuccessUtc = DateTime.UtcNow;
-                    scheduleTask.LastNonSuccessEndUtc = null;
+                //the scheduler's claimed run: it never overlaps a scheduled run of the task on any instance,
+                //runs with the task's store, and records only its result, so an edit of the task saved
+                //meanwhile stays. Stopped only when the application stops - not when the browser or a proxy
+                //gives up on a long request, which would leave the run half done
+                var result = await _scheduleTaskRunner.Run(HttpContext.RequestServices, scheduleTask, task,
+                    false, _logger, _applicationLifetime.ApplicationStopping);
+                if (!result.Claimed)
+                    Warning(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Running"));
+                else if (result.Succeeded)
                     Success(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Done"));
-                }
-                catch (Exception exc)
-                {
-                    scheduleTask.LastNonSuccessEndUtc = DateTime.UtcNow;
-                    _logger.LogError(exc, "Error while running the {ScheduleTaskName} schedule task",
-                        scheduleTask.ScheduleTaskName);
-                    Error($"Error while running the {scheduleTask.ScheduleTaskName} schedule task {exc.Message}");
-                }
-
-                await _scheduleTaskService.UpdateTask(scheduleTask);
+                else if (result.Error != null)
+                    Error($"Error while running the {scheduleTask.ScheduleTaskName} schedule task {result.Error.Message}");
+                else
+                    Warning($"The {scheduleTask.ScheduleTaskName} schedule task stopped before it finished");
             }
             else
             {

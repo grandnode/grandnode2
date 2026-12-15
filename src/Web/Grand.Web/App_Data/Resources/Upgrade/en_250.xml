@@ -3300,4 +3300,7 @@
 	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
 		<Value>Some of the selected shipments failed: {0}</Value>
 	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.Running" Area="Admin">
+		<Value>The task is running now, started by the schedule or from another instance. Try again when it has finished.</Value>
+	</Resource>
 </Language>

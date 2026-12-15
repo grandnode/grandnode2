@@ -14,13 +14,8 @@ namespace Grand.Web.Common.Infrastructure;
 
 public class BackgroundServiceTask : BackgroundService
 {
-    //unique per process - pod/machine names are not stable across scaling, so a random
-    //id generated at startup is all that is needed to tell instances apart
-    private static readonly string InstanceId = Guid.NewGuid().ToString("N");
-
     private readonly IServiceProvider _serviceProvider;
-    private readonly TimeSpan _leaseDuration;
-    private readonly TimeSpan _leaseRenewInterval;
+    private readonly ScheduleTaskRunner _runner;
     private readonly string Name;
 
     public BackgroundServiceTask(string name, IServiceProvider serviceProvider)
@@ -33,8 +28,7 @@ public class BackgroundServiceTask : BackgroundService
     {
         Name = name;
         _serviceProvider = serviceProvider;
-        _leaseRenewInterval = leaseRenewInterval;
-        _leaseDuration = leaseDuration ?? LeaseDuration;
+        _runner = new ScheduleTaskRunner(serviceProvider, leaseRenewInterval, leaseDuration ?? LeaseDuration);
     }
 
     //how long a claimed run blocks other instances; the running instance renews it while the
@@ -159,73 +153,13 @@ public class BackgroundServiceTask : BackgroundService
             if (!due)
                 return;
 
-            //claim this run atomically - when several instances race,
-            //only one wins and executes the task (no duplicated e-mails etc.)
-            var runStartUtc = DateTime.UtcNow;
-            var claimed = await scheduleTaskService.TryClaimTaskRun(task.Id, task.LastStartUtc,
-                runStartUtc, runStartUtc.Add(_leaseDuration), InstanceId);
-            if (claimed)
-            {
-                var succeeded = false;
-                var stopped = false;
-
-                //keeps other instances off the task while it runs, even past its next due time.
-                //Its token is also the task's: cancelled on shutdown and when the lease is lost
-                using var leaseCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                var leaseRenewal = RenewLease(task.Id, runStartUtc.Add(_leaseDuration), logger, leaseCts);
-                try
-                {
-                    //assign current customer (background task) / current store (from task).
-                    //Set in this frame, not in an awaited helper: AsyncLocal values written inside
-                    //an async method are discarded when it returns, so Execute would see null
-                    var contextAccessor = serviceProvider.GetRequiredService<IContextAccessor>();
-                    var (storeContext, workContext) = await InitializeContext(serviceProvider, task);
-                    contextAccessor.StoreContext = storeContext;
-                    contextAccessor.WorkContext = workContext;
-
-                    logger.LogInformation("Task {TaskName} execute", Name);
-                    await scheduleTask.Execute(leaseCts.Token);
-                    succeeded = true;
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    //application shutdown - not a task error. The run is still completed below, so its
-                    //lease is released and another instance need not wait for it to run out
-                    stopped = true;
-                    logger.LogInformation("Task {TaskName} stopped: the application is shutting down", Name);
-                }
-                catch (OperationCanceledException exc) when (leaseCts.IsCancellationRequested)
-                {
-                    //the lease was lost - another instance may run the task now, so this run stopped.
-                    //Not a task error, so it never disables the task
-                    stopped = true;
-                    logger.LogWarning(exc, "Task {TaskName} stopped: its lease was lost", Name);
-                }
-                catch (Exception exc)
-                {
-                    logger.LogError(exc,
-                        "Error while running the \'{TaskScheduleTaskName}\' schedule task",
-                        task.ScheduleTaskName);
-                }
-                finally
-                {
-                    await leaseCts.CancelAsync();
-                    await leaseRenewal;
-                }
-
-                //the run is over - record its result and release the lease for the next one.
-                //Not a write of the whole entity: that would revert changes saved in the admin
-                //during the run, and - if the lease ran out and another instance took the task
-                //over - overwrite that instance's claim, letting a third one start
-                await scheduleTaskService.CompleteTaskRun(task.Id, InstanceId, succeeded, DateTime.UtcNow,
-                    !succeeded && !stopped && task.StopOnError);
-            }
-            else
-            {
-                //another instance executes this run - check again on the next interval
-                if (logger.IsEnabled(LogLevel.Debug))
-                    logger.LogDebug("Task {TaskName} claimed by another instance, skipping", Name);
-            }
+            //the run is claimed, so it never overlaps a run of the task on another instance or one started from
+            //the admin panel; a failed run disables the task when it stops on errors
+            var result = await _runner.Run(serviceProvider, task, scheduleTask, task.StopOnError, logger,
+                stoppingToken);
+            //another instance executes this run - check again on the next interval
+            if (!result.Claimed && logger.IsEnabled(LogLevel.Debug))
+                logger.LogDebug("Task {TaskName} claimed by another instance, skipping", Name);
         }
         else
         {
@@ -234,63 +168,5 @@ public class BackgroundServiceTask : BackgroundService
             logger.LogError("Type {TaskName} is not registered", Name);
             await scheduleTaskService.UpdateTask(task);
         }
-    }
-
-    /// <summary>
-    /// Extends the lease of the claimed run until cancelled. Uses its own scope: it runs alongside
-    /// the task, which keeps using the iteration's scope. A renewal that throws is only logged - the
-    /// lease is several renewals long. The run is cancelled when another instance holds the lease,
-    /// or when renewals kept failing and the next one would come too late: once the lease runs out
-    /// another instance may claim the task, and the two must not run side by side.
-    /// </summary>
-    private async Task RenewLease(string taskId, DateTime leasedUntilUtc, ILogger logger,
-        CancellationTokenSource leaseCts)
-    {
-        var cancellationToken = leaseCts.Token;
-        while (!cancellationToken.IsCancellationRequested)
-            try
-            {
-                await Task.Delay(_leaseRenewInterval, cancellationToken);
-
-                using var scope = _serviceProvider.CreateScope();
-                var scheduleTaskService = scope.ServiceProvider.GetRequiredService<IScheduleTaskService>();
-                var renewedUntilUtc = DateTime.UtcNow.Add(_leaseDuration);
-                if (await scheduleTaskService.RenewTaskLease(taskId, InstanceId, renewedUntilUtc))
-                {
-                    leasedUntilUtc = renewedUntilUtc;
-                }
-                else
-                {
-                    logger.LogWarning("Task {TaskName} lost its lease to another instance", Name);
-                    await leaseCts.CancelAsync();
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                //the run has ended
-            }
-            catch (Exception exc)
-            {
-                logger.LogWarning(exc, "Could not renew the lease of task {TaskName}", Name);
-                //stop while the lease still holds, not once it has run out: the task only notices
-                //between units of work, and until then another instance could already be running it.
-                //A renewal whose outcome is unknown counts as failed - stopping early is the safe side.
-                //The next check comes one interval later at the earliest and later still when the timer
-                //is late, so stop when it would come within two intervals of the end, not one
-                if (DateTime.UtcNow.Add(_leaseRenewInterval * 2) >= leasedUntilUtc)
-                    await leaseCts.CancelAsync();
-            }
-    }
-
-    private static async Task<(IStoreContext storeContext, IWorkContext workContext)> InitializeContext(
-        IServiceProvider serviceProvider, ScheduleTask scheduleTask)
-    {
-        var storeContextSetter = serviceProvider.GetRequiredService<IStoreContextSetter>();
-        var storeContext = await storeContextSetter.InitializeStoreContext(scheduleTask.StoreId);
-
-        var workContextSetter = serviceProvider.GetRequiredService<IWorkContextSetter>();
-        var workContext = await workContextSetter.InitializeWorkContext(scheduleTask.StoreId);
-
-        return (storeContext, workContext);
     }
 }
