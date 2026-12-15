@@ -6,10 +6,10 @@
             <img class="card-img hover-img" :src="Model.SecondPictureModel.ImageUrl" :alt="Model.SecondPictureModel.AlternateText" loading="lazy">
         </template>
     </a>
-    <a title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="Model.QuickViewUrl">
+    <button type="button" title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="Model.QuickViewUrl">
         <i class="b-icon bi bi-search" aria-hidden="true"></i>
         <span>@Loc["Products.QuickView"]</span>
-    </a>
+    </button>
     <template v-if="Model.Flag !== null">
         <div class="product-label">
             <div class="badge text-bg-info">{{Model.Flag}}</div>
@@ -29,7 +29,7 @@
         <template v-if="Model.ReviewOverviewModel.AllowCustomerReviews">
             <div class="rating">
                 <template v-if="Model.ReviewOverviewModel.TotalReviews > 0">
-                    <b-form-rating :id="'rating-inline-grid-' + Model.Id" class="p-0" variant="warning" aria-label="Rating" no-border size="sm" show-value precision="2" readonly inline :value="Model.ReviewOverviewModel.RatingSum / Model.ReviewOverviewModel.TotalReviews"></b-form-rating>
+                    <b-form-rating :id="'rating-inline-grid-' + Model.Id" class="p-0" variant="warning" aria-label="@Loc["Reviews.Fields.Rating"]" no-border size="sm" show-value precision="2" readonly inline :value="Model.ReviewOverviewModel.RatingSum / Model.ReviewOverviewModel.TotalReviews"></b-form-rating>
                 </template>
                 <template v-else>
                     <b-form-rating :id="'rating-inline-grid-' + Model.Id" class="p-0" variant="warning" no-border size="sm" show-value precision="2" readonly inline :value="0"></b-form-rating>
@@ -160,7 +160,7 @@
     </template>
     <div class="desc" v-html="Model.ShortDescription"></div>
     <template v-if="Model.ShowQty">
-        <input class="form-control input-group-addon catalog-quantity" type="number" min="1" :id="'addtocart_' + Model.Id + '_EnteredQuantity'" :name="'addtocart_' + Model.Id + '_EnteredQuantity'" value="1">
+        <input aria-label="@Loc["ShoppingCart.Quantity"]" class="form-control input-group-addon catalog-quantity" type="number" min="1" :id="'addtocart_' + Model.Id + '_EnteredQuantity'" :name="'addtocart_' + Model.Id + '_EnteredQuantity'" value="1">
     </template>
     <div class="btn-group">
         <template v-if="!Model.ProductPrice.DisableWishlistButton && Model.ProductType == 0">

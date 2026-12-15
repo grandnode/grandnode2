@@ -41,7 +41,7 @@
             }
             else
             {
-                <label for=@($"EnteredQuantity_{Model.ProductId}") class="visually-hidden">@Loc["ShoppingCart.AddToCart"]</label>
+                <label for=@($"EnteredQuantity_{Model.ProductId}") class="visually-hidden">@Loc["ShoppingCart.Quantity"]</label>
                 <input type="number" inputmode="numeric" id=@($"EnteredQuantity_{Model.ProductId}") name="EnteredQuantity" value="1" class="qty-input form-control text-center">
                 if (!string.IsNullOrEmpty(Model.MeasureUnit))
                 {

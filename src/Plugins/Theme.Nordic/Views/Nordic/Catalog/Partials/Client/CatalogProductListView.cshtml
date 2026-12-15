@@ -26,10 +26,10 @@
                 </div>
             </template>
         </div>
-        <a title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="product.QuickViewUrl">
+        <button type="button" title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="product.QuickViewUrl">
             <i class="b-icon bi bi-search" aria-hidden="true"></i>
             <span>@Loc["Products.QuickView"]</span>
-        </a>
+        </button>
     </div>
     <div class="card-body nordic-card__body">
         <div v-if="product.BrandName" class="nordic-card__brand">{{product.BrandName}}</div>
@@ -99,7 +99,7 @@
             <template v-if="product.ReviewOverviewModel.AllowCustomerReviews">
                 <div class="rating">
                     <template v-if="product.ReviewOverviewModel.TotalReviews > 0">
-                        <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" aria-label="Rating" no-border size="sm" show-value precision="2" readonly inline :value="product.ReviewOverviewModel.RatingSum / product.ReviewOverviewModel.TotalReviews"></b-form-rating>
+                        <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" aria-label="@Loc["Reviews.Fields.Rating"]" no-border size="sm" show-value precision="2" readonly inline :value="product.ReviewOverviewModel.RatingSum / product.ReviewOverviewModel.TotalReviews"></b-form-rating>
                     </template>
                     <template v-else>
                         <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" no-border size="sm" show-value precision="2" readonly inline :value="0"></b-form-rating>
@@ -182,7 +182,7 @@
         </template>
         <div class="desc" v-html="product.ShortDescription"></div>
         <template v-if="product.ShowQty">
-            <input class="form-control input-group-addon catalog-quantity" type="number" min="1" :id="'addtocart_' + product.Id + '_EnteredQuantity'" :name="'addtocart_' + product.Id + '_EnteredQuantity'" value="1">
+            <input aria-label="@Loc["ShoppingCart.Quantity"]" class="form-control input-group-addon catalog-quantity" type="number" min="1" :id="'addtocart_' + product.Id + '_EnteredQuantity'" :name="'addtocart_' + product.Id + '_EnteredQuantity'" value="1">
         </template>
         <div class="btn-group nordic-card__actions">
             <template v-if="!product.ProductPrice.DisableBuyButton">

@@ -101,12 +101,12 @@
 /* product price */
 
 .product-details-page .overview .actual-price {
-    color: #17a2b8;
+    color: var(--grand-accent-text);
     font-size: 24px;
     font-weight: 700;
 }
 .product-details-page .overview .old-price {
-    color: #999;
+    color: var(--grand-muted-text);
     font-size: 16px;
     font-weight: 400;
     line-height: 1;
@@ -169,7 +169,7 @@
     right: 0;
 }
 .product-details-page .nav-tabs .nav-link.active::before {
-    background: #17a2b8;
+    background: var(--grand-accent-text);
     left: 0;
     right: 0;
 }

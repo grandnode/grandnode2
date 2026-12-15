@@ -18,10 +18,10 @@
                             <div class="col-12 form-group mb-0 d-flex justify-content-around">
                                 <div class="form-group row">
                                     <div class="col-lg-3 col-12">
-                                        <label name="token" class="col-form-label">@Loc["Login.TwoFactorAuth.DigitCode"]</label>
+                                        <label for="token" class="col-form-label">@Loc["Login.TwoFactorAuth.DigitCode"]</label>
                                     </div>
                                     <div class="col-lg-9 col-12">
-                                        <input name="token" type="text" class="form-control" autofocus/>
+                                        <input id="token" name="token" type="text" inputmode="numeric" autocomplete="one-time-code" class="form-control" autofocus/>
                                     </div>
                                 </div>
                             </div>
