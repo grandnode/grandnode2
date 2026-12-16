@@ -93,6 +93,43 @@ public class StripeCheckoutServiceTests
         StringAssert.Contains(create.Body, "amount=1999");
     }
 
+    //the value of one field of a form-encoded Stripe request
+    private static string Field(string body, string name)
+    {
+        return body.Split('&').Select(f => f.Split('=', 2)).Select(f => (Name: Uri.UnescapeDataString(f[0]),
+            Value: Uri.UnescapeDataString(f[1].Replace('+', ' ')))).Single(f => f.Name == name).Value;
+    }
+
+    [TestMethod]
+    public async Task Refund_ZeroDecimalCurrency_PostsTheAmountUnscaled()
+    {
+        _handler.Respond(HttpMethod.Get, HttpStatusCode.OK, NoRefunds);
+        _handler.Respond(HttpMethod.Post, HttpStatusCode.OK, Succeeded);
+        var transaction = Transaction();
+        transaction.CurrencyCode = "JPY";
+
+        var errors = await _service.Refund(transaction, 1500);
+
+        Assert.AreEqual(0, errors.Count);
+        Assert.AreEqual("1500", Field(_handler.Requests[1].Body, "amount"));
+    }
+
+    [TestMethod]
+    public async Task Refund_ZeroDecimalCurrency_StripeRefundedMoreThanRecorded_Refuses()
+    {
+        //1000 JPY refunded in Stripe is 1000 yen, not a hundredth of what is recorded here
+        _handler.Respond(HttpMethod.Get, HttpStatusCode.OK, Refunds((1000, "succeeded")));
+        var transaction = Transaction();
+        transaction.CurrencyCode = "JPY";
+        transaction.RefundedAmount = 999;
+
+        var errors = await _service.Refund(transaction, 500);
+
+        Assert.AreEqual(1, errors.Count);
+        StringAssert.Contains(errors[0], "Stripe has refunded 1000 of this payment, more than the 999 recorded here");
+        Assert.AreEqual(1, _handler.Requests.Count);
+    }
+
     [TestMethod]
     public async Task Refund_Full_LeavesTheAmountToStripe()
     {
@@ -277,6 +314,42 @@ public class StripeCheckoutServiceTests
     }
 
     [TestMethod]
+    [DataRow("USD", 19.99, "1999")]
+    [DataRow("EUR", 5000, "500000")]
+    [DataRow("JPY", 5000, "5000")]
+    [DataRow("KRW", 12000, "12000")]
+    //moved to zero decimals, but Stripe still takes them with two
+    [DataRow("ISK", 500, "50000")]
+    [DataRow("UGX", 500, "50000")]
+    public async Task CreateRedirectUrl_AsksForTheOrderTotalInTheSmallestUnitOfTheCurrency(string currencyCode,
+        double orderTotal, string unitAmount)
+    {
+        _handler.Respond(HttpMethod.Post, HttpStatusCode.OK, Session);
+        var order = Order();
+        order.CustomerCurrencyCode = currencyCode;
+        order.OrderTotal = orderTotal;
+
+        await _service.CreateRedirectUrl(order);
+
+        Assert.AreEqual(decimal.Parse(unitAmount),
+            decimal.Parse(Field(_handler.Requests[0].Body, "line_items[0][price_data][unit_amount_decimal]"),
+                System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    //Stripe takes them in thousandths, which the plugin does not convert: the order would be paid at a tenth
+    [TestMethod]
+    [DataRow("KWD")]
+    [DataRow("bhd")]
+    public async Task CreateRedirectUrl_ThreeDecimalCurrency_ThrowsWithoutCallingStripe(string currencyCode)
+    {
+        var order = Order();
+        order.CustomerCurrencyCode = currencyCode;
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _service.CreateRedirectUrl(order));
+        Assert.AreEqual(0, _handler.Requests.Count);
+    }
+
+    [TestMethod]
     public async Task CreateRedirectUrl_RecurringOrder_StartsASubscriptionOfTheOrderTotalEveryCycle()
     {
         _recurringPaymentService.Setup(x => x.GetRecurringPaymentByInitialOrderId("o1")).ReturnsAsync(
@@ -418,12 +491,13 @@ public class StripeCheckoutServiceTests
     private const string SubscriptionMetadata =
         """{"recurring_payment_id":"rp1","order_guid":"11111111-1111-1111-1111-111111111111"}""";
 
-    private static string InvoiceJson(string billingReason, string subscriptionMetadata = SubscriptionMetadata)
+    private static string InvoiceJson(string billingReason, string subscriptionMetadata = SubscriptionMetadata,
+        long amountPaid = 1999, string currency = "usd")
     {
         //paid on 2026-01-01, the period it paid for ends on 2026-02-01
         return $$$"""
-                  {"id":"in_2","object":"invoice","billing_reason":"{{{billingReason}}}","amount_paid":1999,
-                   "currency":"usd","number":"INV-2","attempt_count":2,"status_transitions":{"paid_at":1767225600},
+                  {"id":"in_2","object":"invoice","billing_reason":"{{{billingReason}}}","amount_paid":{{{amountPaid}}},
+                   "currency":"{{{currency}}}","number":"INV-2","attempt_count":2,"status_transitions":{"paid_at":1767225600},
                    "lines":{"object":"list","data":[{"id":"il_1","object":"line_item","period":{"start":1767225600,"end":1769904000}}]},
                    "parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_1",
                    "metadata":{{{subscriptionMetadata}}} } } }
@@ -444,12 +518,22 @@ public class StripeCheckoutServiceTests
         _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [TestMethod]
+    public async Task WebHook_InvoicePaidForARenewal_ZeroDecimalCurrency_RecordsTheAmountUnscaled()
+    {
+        Assert.IsTrue(await Deliver("invoice.paid",
+            InvoiceJson("subscription_cycle", amountPaid: 5000, currency: "jpy")));
+
+        _mediator.Verify(x => x.Send(It.Is<RecordRecurringPaymentCycleCommand>(c => c.Amount == 5000),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private PaymentTransaction SetupInitialPayment(bool canMarkPaid = true, double amount = 19.99,
         string paymentMethod = StripeCheckoutDefaults.ProviderSystemName,
-        TransactionStatus status = TransactionStatus.Pending)
+        TransactionStatus status = TransactionStatus.Pending, string currencyCode = "USD")
     {
         var transaction = new PaymentTransaction {
-            Id = "t1", StoreId = "s2", CurrencyCode = "USD", TransactionAmount = amount,
+            Id = "t1", StoreId = "s2", CurrencyCode = currencyCode, TransactionAmount = amount,
             PaymentMethodSystemName = paymentMethod, OrderGuid = Order().OrderGuid, OrderCode = "1001",
             TransactionStatus = status
         };
@@ -509,6 +593,34 @@ public class StripeCheckoutServiceTests
         _mediator.Verify(x => x.Send(It.Is<MarkAsPaidCommand>(c =>
             c.PaymentTransaction == transaction && c.Amount == 19.99 && c.Reference == "pi_5"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static string PaymentIntentInYen(long amount)
+    {
+        return $$$"""{"id":"pi_5","object":"payment_intent","amount":{{{amount}}},"currency":"jpy","metadata":{"order_guid":"11111111-1111-1111-1111-111111111111"}}""";
+    }
+
+    [TestMethod]
+    public async Task WebHook_PaymentIntentInAZeroDecimalCurrency_MarksTheOrderPaidWithTheAmountUnscaled()
+    {
+        var transaction = SetupInitialPayment(amount: 5000, currencyCode: "JPY");
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentInYen(5000)));
+
+        _mediator.Verify(x => x.Send(It.Is<MarkAsPaidCommand>(c =>
+            c.PaymentTransaction == transaction && c.Amount == 5000 && c.Reference == "pi_5"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task WebHook_PaymentIntentInAZeroDecimalCurrency_LessThanTheOrder_OrderLeftUnpaid()
+    {
+        //one yen less is a rounding of the session amount; two is not
+        SetupInitialPayment(amount: 5000, currencyCode: "JPY");
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentInYen(4998)));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     //Stripe rounds the order total * 100 to a whole cent, so it may take one cent less
