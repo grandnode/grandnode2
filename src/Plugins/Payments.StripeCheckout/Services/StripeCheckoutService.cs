@@ -11,7 +11,6 @@ using Grand.Infrastructure;
 using Grand.Mediator;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using Stripe;
 using Stripe.Checkout;
 
@@ -79,10 +78,13 @@ public class StripeCheckoutService : IStripeCheckoutService
         if (string.IsNullOrEmpty(settings.ApiKey))
             return ["The Stripe API key is not set for the store of this payment."];
 
-        //in the smallest unit, as the session was created with the order total * 100; a full refund
-        //leaves the amount to Stripe, which refunds what is left of the charge
-        var amountInCents = amount.HasValue ? (long)Math.Round(amount.Value * 100) : (long?)null;
-        var recordedInCents = (long)Math.Round(paymentTransaction.RefundedAmount * 100);
+        //in the smallest unit of the currency, as the session was created; a full refund leaves the amount to
+        //Stripe, which refunds what is left of the charge
+        var currencyCode = paymentTransaction.CurrencyCode;
+        var amountInSmallestUnit = amount.HasValue
+            ? (long)Math.Round(StripeAmount.ToMinorUnits(amount.Value, currencyCode))
+            : (long?)null;
+        var recordedInSmallestUnit = (long)Math.Round(StripeAmount.ToMinorUnits(paymentTransaction.RefundedAmount, currencyCode));
         try
         {
             var refundService = new RefundService(CreateStripeClient(settings.ApiKey));
@@ -92,20 +94,20 @@ public class StripeCheckoutService : IStripeCheckoutService
             });
             //Stripe keeps an idempotency key for 24 hours only, so a refund Stripe made but the shop did not
             //save is caught here instead: refunding again would pay it out twice
-            var refundedInCents = refunds.Data.Where(r => r.Status is not ("failed" or "canceled")).Sum(r => r.Amount);
-            if (refundedInCents > recordedInCents)
-                return [$"Stripe has refunded {FormatCents(refundedInCents)} of this payment, more than the {FormatCents(recordedInCents)} recorded here. Check the Stripe dashboard and record the missing refund offline."];
+            var refundedInSmallestUnit = refunds.Data.Where(r => r.Status is not ("failed" or "canceled")).Sum(r => r.Amount);
+            if (refundedInSmallestUnit > recordedInSmallestUnit)
+                return [$"Stripe has refunded {StripeAmount.Format(refundedInSmallestUnit, currencyCode)} of this payment, more than the {StripeAmount.Format(recordedInSmallestUnit, currencyCode)} recorded here. Check the Stripe dashboard and record the missing refund offline."];
 
             var refund = await refundService.CreateAsync(
                 new RefundCreateOptions {
                     PaymentIntent = paymentTransaction.AuthorizationTransactionId,
-                    Amount = amountInCents
+                    Amount = amountInSmallestUnit
                 },
                 //a double submit sends the same key, so Stripe pays out once; any refund made since, a failed
                 //one included, changes the key, as Stripe would replay a failure saved under the old one
                 new RequestOptions {
                     IdempotencyKey =
-                        $"{paymentTransaction.Id}-refund-{refunds.Data.Count}-{amountInCents?.ToString() ?? "full"}"
+                        $"{paymentTransaction.Id}-refund-{refunds.Data.Count}-{amountInSmallestUnit?.ToString() ?? "full"}"
                 });
             //the request that made the refund records it; a replay must not record it a second time
             if (refund.StripeResponse?.Headers != null
@@ -129,11 +131,6 @@ public class StripeCheckoutService : IStripeCheckoutService
         }
 
         return [];
-    }
-
-    private static string FormatCents(long cents)
-    {
-        return (cents / 100.0).ToString("0.00", CultureInfo.InvariantCulture);
     }
 
     public async Task<IList<string>> CancelSubscription(RecurringPayment recurringPayment)
@@ -254,8 +251,8 @@ public class StripeCheckoutService : IStripeCheckoutService
         if (!IsRecurringCycle(invoice, out var subscription, out var recurringPaymentId))
             return;
 
-        //in the smallest unit, as the price was created with the order total * 100
-        var amount = invoice.AmountPaid / 100.0;
+        //in the smallest unit of the currency, as the price was created
+        var amount = StripeAmount.FromMinorUnits(invoice.AmountPaid, invoice.Currency);
         if (invoice.BillingReason == SubscriptionCreate)
             await MarkInitialOrderPaid(invoice, subscription.Metadata, amount);
 
@@ -352,13 +349,17 @@ public class StripeCheckoutService : IStripeCheckoutService
             return false;
         }
 
-        //the session asks for the order total * 100, which Stripe rounds to a whole unit: one unit less is the rounding
-        var dueInSmallestUnit = (long)Math.Round(paymentTransaction.AmountLeftToPay() * 100);
+        //the session asks for the order total in the smallest unit, which Stripe rounds to a whole unit: one unit less
+        //is the rounding
+        var currencyCode = paymentTransaction.CurrencyCode;
+        var dueInSmallestUnit =
+            (long)Math.Round(StripeAmount.ToMinorUnits(paymentTransaction.AmountLeftToPay(), currencyCode));
         if (amountInSmallestUnit >= dueInSmallestUnit - 1)
             return true;
 
         _logger.LogError("Stripe {StripeId}: took {Paid} of the {Due} order {OrderCode} has left to pay; the order stays unpaid",
-            stripeId, amountInSmallestUnit / 100.0, dueInSmallestUnit / 100.0, paymentTransaction.OrderCode);
+            stripeId, StripeAmount.FromMinorUnits(amountInSmallestUnit, currencyCode),
+            StripeAmount.FromMinorUnits(dueInSmallestUnit, currencyCode), paymentTransaction.OrderCode);
         return false;
     }
 
@@ -407,8 +408,8 @@ public class StripeCheckoutService : IStripeCheckoutService
                 await _mediator.Send(new MarkAsPaidCommand {
                     PaymentTransaction = paymentTransaction,
                     CreatedBy = StripeCheckoutDefaults.ProviderSystemName,
-                    //in the smallest unit, as the session was created with the order total * 100
-                    Amount = paymentIntent.Amount / 100.0,
+                    //in the smallest unit of the currency, as the session was created
+                    Amount = StripeAmount.FromMinorUnits(paymentIntent.Amount, paymentIntent.Currency),
                     Reference = paymentIntent.Id
                 });
             }
@@ -450,6 +451,11 @@ public class StripeCheckoutService : IStripeCheckoutService
 
     private async Task<Session> CreateUrlSession(Order order)
     {
+        //the payment method is hidden for such a currency, but an order may still come in it: the currency changed
+        //after the method was chosen, or the order was placed before the method was hidden
+        if (!StripeAmount.IsSupported(order.CustomerCurrencyCode))
+            throw new InvalidOperationException($"Stripe Checkout does not support the currency {order.CustomerCurrencyCode}");
+
         var storeLocation = _contextAccessor.StoreContext.CurrentHost.Url.TrimEnd('/');
 
         //a recurring payment cancelled before the order was paid leaves an order to pay once
@@ -462,7 +468,7 @@ public class StripeCheckoutService : IStripeCheckoutService
             LineItems = [
                 new SessionLineItemOptions {
                     PriceData = new SessionLineItemPriceDataOptions {
-                        UnitAmountDecimal = (decimal?)order.OrderTotal * 100,
+                        UnitAmountDecimal = StripeAmount.ToMinorUnits(order.OrderTotal, order.CustomerCurrencyCode),
                         ProductData = new SessionLineItemPriceDataProductDataOptions {
                             Name = string.Format(_stripeCheckoutPaymentSettings.Line
                                                  ?? throw new InvalidOperationException("The Stripe order line is not configured"),
