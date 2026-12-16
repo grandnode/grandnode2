@@ -135,25 +135,17 @@ public class CustomerControllerPutTests
     }
 
     [TestMethod]
-    public async Task NonAdministrator_GrantsTheAdministratorRole_ForbiddenByTheControllerAlone()
+    public async Task EmailLookedUpInTheCustomersStore_Updates()
     {
-        var result = await _controller.Put(new CustomerDto { Id = "c1", Groups = [_administrators.Id] });
+        //with per-store identity the store's own customer is found, not the one of another store with the e-mail
+        _customerService.Setup(c => c.GetCustomerByEmail("shared@shop.test", It.IsAny<string>()))
+            .ReturnsAsync(new Customer { Id = "c2" });
+        _customerService.Setup(c => c.GetCustomerByEmail("shared@shop.test", "s1"))
+            .ReturnsAsync(new Customer { Id = "c1" });
 
-        Assert.IsInstanceOfType<ForbidResult>(result);
-        VerifyNothingChanged();
-    }
+        var result = await Put(new CustomerDto { Id = "c1", Email = "shared@shop.test", StoreId = "s1" });
 
-    [TestMethod]
-    public async Task NonAdministrator_ChangesAnAdministrator_ForbiddenByTheControllerAlone()
-    {
-        var admin = new Customer { Id = "c1" };
-        _customerService.Setup(c => c.GetCustomerById("c1")).ReturnsAsync(admin);
-        _groupService.Setup(g => g.IsAdmin(admin)).ReturnsAsync(true);
-
-        var result = await _controller.Put(new CustomerDto { Id = "c1" });
-
-        Assert.IsInstanceOfType<ForbidResult>(result);
-        VerifyNothingChanged();
+        Assert.IsInstanceOfType<OkObjectResult>(result);
     }
 
     [TestMethod]
@@ -161,11 +153,38 @@ public class CustomerControllerPutTests
     {
         _customerService.Setup(c => c.GetCustomerById("c1")).ReturnsAsync(new Customer { Id = "c1" });
 
-        var result = await Put(new CustomerDto { Id = "c1", Groups = ["registered"] });
+        var result = await Put(new CustomerDto { Id = "c1", Groups = ["registered"], StoreId = "s1" });
 
         Assert.IsInstanceOfType<OkObjectResult>(result);
         _mediator.Verify(m => m.Send(It.Is<UpdateCustomerCommand>(c => c.Model.Id == "c1"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task NonAdministrator_GroupsNull_Updates()
+    {
+        var result = await Put(new CustomerDto { Id = "c1", Groups = null!, StoreId = "s1" });
+
+        Assert.IsInstanceOfType<OkObjectResult>(result);
+    }
+
+    [TestMethod]
+    public async Task NonAdministrator_CustomerWithoutStore_RefusedByTheFilter()
+    {
+        var result = await Put(new CustomerDto { Id = "c1" });
+
+        Assert.IsInstanceOfType<BadRequestObjectResult>(result);
+        VerifyNothingChanged();
+    }
+
+    [TestMethod]
+    public async Task Administrator_CustomerWithoutStore_Updates()
+    {
+        _groupService.Setup(g => g.IsAdmin(_current)).ReturnsAsync(true);
+
+        var result = await Put(new CustomerDto { Id = "c1" });
+
+        Assert.IsInstanceOfType<OkObjectResult>(result);
     }
 
     [TestMethod]

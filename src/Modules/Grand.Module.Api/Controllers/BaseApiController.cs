@@ -1,11 +1,12 @@
-﻿using FluentValidation;
-using Grand.Domain.Customers;
+﻿using Grand.Domain.Customers;
 using Grand.Domain.Audit;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Audit;
+using Grand.Infrastructure.Validators;
 using Grand.Module.Api.Attributes;
 using Grand.Module.Api.Constants;
 using Grand.Module.Api.Filters;
+using Grand.Module.Api.Models;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
@@ -32,19 +33,18 @@ public abstract class BaseApiController : ControllerBase
     /// <summary>
     ///     Applies the patch to the record; an operation it cannot apply, such as an unknown path or a value of the
     ///     wrong type, becomes a model error and the record must not be saved. The patched record is then validated
-    ///     like a PUT body, because the validation filter only sees the patch document
+    ///     like a PUT body, because the validation filter only sees the patch document. The key stays the one of the
+    ///     route, so a patch cannot move the update onto another record
     /// </summary>
-    protected async Task<bool> TryApplyPatch<T>(JsonPatchDocument<T> patch, T record) where T : class
+    protected async Task<bool> TryApplyPatch<T>(JsonPatchDocument<T> patch, T record) where T : BaseApiEntityModel
     {
+        var key = record.Id;
         patch.ApplyTo(record, error => ModelState.AddModelError(error.Operation?.path ?? "", error.ErrorMessage));
+        if (record.Id != key) ModelState.AddModelError(nameof(record.Id), "The key of the record cannot be changed");
         if (!ModelState.IsValid) return false;
 
-        var validator = HttpContext.RequestServices.GetService<IValidator<T>>();
-        if (validator is null) return true;
-
-        var result = await validator.ValidateAsync(record, HttpContext.RequestAborted);
-        foreach (var error in result.Errors)
-            ModelState.AddModelError(error.PropertyName, error.ErrorMessage);
+        await ValidationFilter.ValidateModel(HttpContext.RequestServices, record, ModelState,
+            HttpContext.RequestAborted);
         return ModelState.IsValid;
     }
 

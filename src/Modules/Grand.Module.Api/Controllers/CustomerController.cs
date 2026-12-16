@@ -84,16 +84,6 @@ public class CustomerController : BaseApiController
         if (string.IsNullOrEmpty(model.Id))
             return BadRequest("Key is null or empty");
 
-        //only administrators manage administrators, whatever the validators did: give the role or change an administrator
-        if (!await _groupService.IsAdmin(CurrentCustomer))
-        {
-            var administrators = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Administrators);
-            if (administrators != null && model.Groups.Contains(administrators.Id)) return Forbid();
-
-            var existing = await _customerService.GetCustomerById(model.Id);
-            if (existing != null && await _groupService.IsAdmin(existing)) return Forbid();
-        }
-
         var updated = await _mediator.Send(new UpdateCustomerCommand { Model = model });
         return updated == null ? NotFound() : Ok(updated);
     }

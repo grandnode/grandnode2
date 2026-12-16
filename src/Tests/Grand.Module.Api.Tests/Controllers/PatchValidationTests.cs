@@ -76,4 +76,18 @@ public class PatchValidationTests
         _mediator.Verify(m => m.Send(It.Is<UpdateCustomerGroupCommand>(c => c.Model.Name == "VIP Customers"),
             It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [TestMethod]
+    public async Task Patch_ChangesTheKey_BadRequestWithoutUpdating()
+    {
+        //the patch must not move the update onto another record, such as a system group
+        var patch = new JsonPatchDocument<CustomerGroupDto>();
+        patch.Replace(x => x.Id, "cg-admins");
+
+        var result = await _controller.Patch("cg-2", patch);
+
+        Assert.IsInstanceOfType<BadRequestObjectResult>(result);
+        _mediator.Verify(m => m.Send(It.IsAny<UpdateCustomerGroupCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
 }
