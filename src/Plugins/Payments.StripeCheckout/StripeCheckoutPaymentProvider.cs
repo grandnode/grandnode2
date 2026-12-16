@@ -14,6 +14,7 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
 {
     private readonly IContextAccessor _contextAccessor;
     private readonly IOrderService _orderService;
+    private readonly IPaymentTransactionService _paymentTransactionService;
     private readonly IRecurringPaymentService _recurringPaymentService;
     private readonly StripeCheckoutPaymentSettings _stripeCheckoutPaymentSettings;
     private readonly IStripeCheckoutService _stripeCheckoutService;
@@ -26,9 +27,11 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
         IOrderService orderService,
         IRecurringPaymentService recurringPaymentService,
         StripeCheckoutPaymentSettings stripeCheckoutPaymentSettings, IStripeCheckoutService stripeCheckoutService,
-        IContextAccessor contextAccessor)
+        IContextAccessor contextAccessor,
+        IPaymentTransactionService paymentTransactionService)
     {
         _contextAccessor = contextAccessor;
+        _paymentTransactionService = paymentTransactionService;
         _translationService = translationService;
         _orderService = orderService;
         _recurringPaymentService = recurringPaymentService;
@@ -162,9 +165,11 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     ///     Cancel a payment
     /// </summary>
     /// <returns>Result</returns>
-    public Task CancelPayment(PaymentTransaction paymentTransaction)
+    public async Task CancelPayment(PaymentTransaction paymentTransaction)
     {
-        return Task.CompletedTask;
+        //a Checkout Session opened earlier can still be paid: a Canceled transaction is what the webhook refuses to record
+        paymentTransaction.TransactionStatus = TransactionStatus.Canceled;
+        await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
     }
 
 

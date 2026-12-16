@@ -1,4 +1,5 @@
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Directory;
 using Grand.Domain.Orders;
@@ -29,11 +30,13 @@ public class StripeCheckoutPaymentProviderTests
         _recurringPaymentService = new Mock<IRecurringPaymentService>();
         var contextAccessor = new Mock<IContextAccessor>();
         contextAccessor.Setup(c => c.WorkContext.WorkingCurrency).Returns(() => _workingCurrency);
+        _paymentTransactionService = new Mock<IPaymentTransactionService>();
         _provider = new StripeCheckoutPaymentProvider(Mock.Of<IRequestTranslationService>(),
             _orderService.Object, _recurringPaymentService.Object, new StripeCheckoutPaymentSettings(),
-            _stripeCheckoutService.Object, contextAccessor.Object);
+            _stripeCheckoutService.Object, contextAccessor.Object, _paymentTransactionService.Object);
     }
 
+    private Mock<IPaymentTransactionService> _paymentTransactionService;
     private Mock<IOrderService> _orderService;
     private Mock<IRecurringPaymentService> _recurringPaymentService;
     private Currency _workingCurrency = new() { CurrencyCode = "EUR" };
@@ -120,6 +123,18 @@ public class StripeCheckoutPaymentProviderTests
             .ReturnsAsync(new RecurringPayment { ProviderReference = "sub_1" });
 
         Assert.IsFalse(await _provider.CanRePostRedirectPayment(transaction));
+    }
+
+    [TestMethod]
+    public async Task CancelPayment_SetsTheTransactionCanceledAndSavesIt()
+    {
+        //a session opened earlier may still be paid: a Canceled transaction is what the webhook refuses to mark as paid
+        var transaction = new PaymentTransaction { TransactionStatus = TransactionStatus.Pending };
+
+        await _provider.CancelPayment(transaction);
+
+        Assert.AreEqual(TransactionStatus.Canceled, transaction.TransactionStatus);
+        _paymentTransactionService.Verify(s => s.UpdatePaymentTransaction(transaction), Times.Once);
     }
 
     [TestMethod]

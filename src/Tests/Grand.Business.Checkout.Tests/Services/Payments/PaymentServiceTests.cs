@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Checkout.Services.Payments;
 using Grand.Business.Core.Enums.Checkout;
+using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Utilities.Checkout;
@@ -28,9 +29,13 @@ public class PaymentServiceTests
         };
         _settingService = new Mock<ISettingService>();
         _paymentProviderMock = new Mock<IPaymentProvider>();
+        _orderService = new Mock<IOrderService>();
+        _orderService.Setup(o => o.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order());
         _paymentService = new PaymentService(_paymentSettings,
-            new List<IPaymentProvider> { _paymentProviderMock.Object }, _settingService.Object);
+            new List<IPaymentProvider> { _paymentProviderMock.Object }, _settingService.Object, _orderService.Object);
     }
+
+    private readonly Mock<IOrderService> _orderService;
 
     [TestMethod]
     public void LoadPaymentMethodBySystemName_ReturnPeyment()
@@ -264,6 +269,33 @@ public class PaymentServiceTests
         Assert.IsFalse(await _paymentService.CanRePostRedirectPayment(request));
         _paymentProviderMock.Setup(c => c.PaymentMethodType).Returns(PaymentMethodType.Redirection);
         request.TransactionStatus = TransactionStatus.Pending;
+        Assert.IsTrue(await _paymentService.CanRePostRedirectPayment(request));
+    }
+
+    [TestMethod]
+    public async Task CanRePostRedirectPayment_CancelledOrDeletedOrder_IsFalse()
+    {
+        //a provider that leaves its transaction Pending on cancel must not make a cancelled order payable
+        _paymentProviderMock.Setup(c => c.SystemName).Returns("systemName");
+        _paymentProviderMock.Setup(c => c.PaymentMethodType).Returns(PaymentMethodType.Redirection);
+        _paymentProviderMock.Setup(c => c.CanRePostRedirectPayment(It.IsAny<PaymentTransaction>())).ReturnsAsync(true);
+        _paymentSettings.AllowRePostingPayments = true;
+        var request = new PaymentTransaction {
+            PaymentMethodSystemName = "systemName", OrderGuid = Guid.NewGuid(),
+            TransactionStatus = TransactionStatus.Pending
+        };
+
+        _orderService.Setup(o => o.GetOrderByGuid(request.OrderGuid))
+            .ReturnsAsync(new Order { OrderStatusId = (int)OrderStatusSystem.Cancelled });
+        Assert.IsFalse(await _paymentService.CanRePostRedirectPayment(request));
+
+        _orderService.Setup(o => o.GetOrderByGuid(request.OrderGuid)).ReturnsAsync(new Order { Deleted = true });
+        Assert.IsFalse(await _paymentService.CanRePostRedirectPayment(request));
+
+        _orderService.Setup(o => o.GetOrderByGuid(request.OrderGuid)).ReturnsAsync((Order?)null);
+        Assert.IsFalse(await _paymentService.CanRePostRedirectPayment(request));
+
+        _orderService.Setup(o => o.GetOrderByGuid(request.OrderGuid)).ReturnsAsync(new Order());
         Assert.IsTrue(await _paymentService.CanRePostRedirectPayment(request));
     }
 
