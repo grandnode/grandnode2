@@ -3333,4 +3333,7 @@
 	<Resource Name="Admin.PaymentTransaction.GatewayCheckRequired" Area="Admin">
 		<Value>The payment gateway may have moved money the shop did not record, so capture, refund and void are blocked. Check the payment at the gateway, record what it did with an offline action, then click &quot;Checked at the gateway&quot;.</Value>
 	</Resource>
+	<Resource Name="Admin.Picture.NotOwned" Area="Admin">
+		<Value>This picture was not uploaded for this record. Upload it again on this page.</Value>
+	</Resource>
 </Language>
