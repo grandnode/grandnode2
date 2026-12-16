@@ -151,8 +151,8 @@ public class ScheduleTaskController : BaseAdminController
             //outside this request with the task's store and the background work customer, and records only
             //its result, so an edit of the task saved meanwhile stays. Stopped only when the application
             //stops - not when the browser or a proxy gives up on a long request, which would leave the run half done
-            var result = await _scheduleTaskRunner.RunOutsideRequest(scheduleTask, _logger,
-                _applicationLifetime.ApplicationStopping);
+            //a manual run never disables the task
+            var result = await _scheduleTaskRunner.Run(scheduleTask, false, _applicationLifetime.ApplicationStopping);
             if (result != null)
             {
                 if (!result.Claimed)

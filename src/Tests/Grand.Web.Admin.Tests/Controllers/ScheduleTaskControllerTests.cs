@@ -26,6 +26,7 @@ public class ScheduleTaskControllerTests
 {
     private readonly ScheduleTaskController _controller;
     private readonly Mock<ILogger<ScheduleTaskController>> _logger = new();
+    private readonly Mock<ILogger<ScheduleTaskRunner>> _runnerLogger = new();
     private readonly Mock<IScheduleTask> _task = new();
     private readonly Mock<IScheduleTaskService> _scheduleTaskService = new();
     private readonly Mock<ISettingService> _settingService = new();
@@ -62,7 +63,7 @@ public class ScheduleTaskControllerTests
         var provider = services.BuildServiceProvider();
         _controller = new ScheduleTaskController(scheduleTaskService.Object, translationService.Object,
             Mock.Of<IDateTimeService>(), Mock.Of<IStoreService>(), Mock.Of<IHostApplicationLifetime>(),
-            _logger.Object, new ScheduleTaskRunner(provider));
+            _logger.Object, new ScheduleTaskRunner(provider.GetRequiredService<IServiceScopeFactory>(), _runnerLogger.Object));
         var httpContext = new DefaultHttpContext { RequestServices = provider };
         _httpContextAccessor.HttpContext = httpContext;
         _controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
@@ -77,7 +78,7 @@ public class ScheduleTaskControllerTests
 
         await _controller.RunNow("t1");
 
-        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
+        _runnerLogger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
             It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("SendEmails")), exception,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         Assert.IsNull(_controller.TempData["grand.notifications.Success"]);

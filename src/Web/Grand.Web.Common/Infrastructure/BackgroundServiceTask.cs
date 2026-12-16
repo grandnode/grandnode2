@@ -1,8 +1,6 @@
 ﻿using System.Runtime.CompilerServices;
-using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
 using Grand.Domain.Tasks;
-using Grand.Infrastructure;
 using Grand.Infrastructure.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -14,22 +12,20 @@ namespace Grand.Web.Common.Infrastructure;
 
 public class BackgroundServiceTask : BackgroundService
 {
-    private readonly IServiceProvider _serviceProvider;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ScheduleTaskRunner _runner;
+    private readonly ILogger<BackgroundServiceTask> _logger;
+    private readonly AppConfig _appConfig;
     private readonly string Name;
 
-    public BackgroundServiceTask(string name, IServiceProvider serviceProvider)
-        : this(name, serviceProvider, ScheduleTaskRunner.LeaseRenewInterval)
-    {
-    }
-
-    internal BackgroundServiceTask(string name, IServiceProvider serviceProvider, TimeSpan leaseRenewInterval,
-        TimeSpan? leaseDuration = null)
+    public BackgroundServiceTask(string name, IServiceScopeFactory scopeFactory, ScheduleTaskRunner runner,
+        ILogger<BackgroundServiceTask> logger, AppConfig appConfig)
     {
         Name = name;
-        _serviceProvider = serviceProvider;
-        _runner = new ScheduleTaskRunner(serviceProvider, leaseRenewInterval,
-            leaseDuration ?? ScheduleTaskRunner.LeaseDuration);
+        _scopeFactory = scopeFactory;
+        _runner = runner;
+        _logger = logger;
+        _appConfig = appConfig;
     }
 
     internal enum ScheduleAction
@@ -101,25 +97,18 @@ public class BackgroundServiceTask : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        //resolved once from the root provider (not the per-iteration scope) so it also
-        //survives to log failures raised before/around a scope, e.g. in the outer catch
-        var logger = _serviceProvider.GetRequiredService<ILogger<BackgroundServiceTask>>();
-        var instanceName = _serviceProvider.GetService<AppConfig>()?.InstanceName;
-
         while (!stoppingToken.IsCancellationRequested)
             try
             {
-                using var scope = _serviceProvider.CreateScope();
-                var serviceProvider = scope.ServiceProvider;
-                var scheduleTaskService = serviceProvider.GetRequiredService<IScheduleTaskService>();
-                var task = await scheduleTaskService.GetTaskByName(Name);
-                var decision = Decide(task, Environment.MachineName, instanceName, DateTime.UtcNow);
+                ScheduleTask? task;
+                using (var scope = _scopeFactory.CreateScope())
+                    task = await scope.ServiceProvider.GetRequiredService<IScheduleTaskService>().GetTaskByName(Name);
+                var decision = Decide(task, Environment.MachineName, _appConfig.InstanceName, DateTime.UtcNow);
 
                 if (task == null)
-                    logger.LogInformation("Task {TaskName} is not exists in the database", Name);
-                else if (decision.Action != ScheduleAction.Retry)
-                    await RunTask(serviceProvider, scheduleTaskService, task,
-                        decision.Action == ScheduleAction.RunNow, logger, stoppingToken);
+                    _logger.LogInformation("Task {TaskName} is not exists in the database", Name);
+                else if (decision.Action == ScheduleAction.RunNow)
+                    await RunTask(task, stoppingToken);
 
                 //every branch above falls through to here - the loop always sleeps and
                 //retries, it never exits on its own (only cancellation ends it)
@@ -131,38 +120,19 @@ public class BackgroundServiceTask : BackgroundService
             }
             catch (Exception exc)
             {
-                logger.LogError(exc, "Unhandled error in the background loop for task {TaskName}", Name);
+                _logger.LogError(exc, "Unhandled error in the background loop for task {TaskName}", Name);
                 await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
             }
     }
 
-    private async Task RunTask(IServiceProvider serviceProvider, IScheduleTaskService scheduleTaskService,
-        ScheduleTask task, bool due, ILogger logger, CancellationToken stoppingToken)
+    private async Task RunTask(ScheduleTask task, CancellationToken stoppingToken)
     {
-        //the task, and the settings injected into it, are resolved before the store context is set,
-        //so with the global settings - read here, as the container cannot wait for a query
-        await serviceProvider.GetRequiredService<ISettingService>().LoadStoreSettings("");
-
-        var scheduleTask =serviceProvider.GetRequiredKeyedService<IScheduleTask>(task.ScheduleTaskName);
-        if (scheduleTask != null)
-        {
-            if (!due)
-                return;
-
-            //the run is claimed, so it never overlaps a run of the task on another instance or one started from
-            //the admin panel; a failed run disables the task when it stops on errors
-            var result = await _runner.Run(serviceProvider, task, scheduleTask, task.StopOnError, logger,
-                stoppingToken);
-            //another instance executes this run - check again on the next interval
-            if (!result.Claimed && logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Task {TaskName} claimed by another instance, skipping", Name);
-        }
-        else
-        {
-            task.Enabled = !task.StopOnError;
-            task.LastNonSuccessEndUtc = DateTime.UtcNow;
-            logger.LogError("Type {TaskName} is not registered", Name);
-            await scheduleTaskService.UpdateTask(task);
-        }
+        //the run is claimed, so it never overlaps a run of the task on another instance or one started from
+        //the admin panel; a failed run disables the task when it stops on errors. The implementation is
+        //registered - a loop is started only for registered tasks
+        var result = await _runner.Run(task, task.StopOnError, stoppingToken);
+        //another instance executes this run - check again on the next interval
+        if (result is { Claimed: false } && _logger.IsEnabled(LogLevel.Debug))
+            _logger.LogDebug("Task {TaskName} claimed by another instance, skipping", Name);
     }
 }

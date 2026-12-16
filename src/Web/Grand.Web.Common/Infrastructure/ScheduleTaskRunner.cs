@@ -27,72 +27,60 @@ public class ScheduleTaskRunner
     internal static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan LeaseRenewInterval = TimeSpan.FromMinutes(1);
 
-    private readonly IServiceProvider _serviceProvider;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<ScheduleTaskRunner> _logger;
     private readonly TimeSpan _leaseDuration;
     private readonly TimeSpan _leaseRenewInterval;
 
-    public ScheduleTaskRunner(IServiceProvider serviceProvider)
-        : this(serviceProvider, LeaseRenewInterval, LeaseDuration)
+    public ScheduleTaskRunner(IServiceScopeFactory scopeFactory, ILogger<ScheduleTaskRunner> logger)
+        : this(scopeFactory, logger, LeaseRenewInterval, LeaseDuration)
     {
     }
 
-    internal ScheduleTaskRunner(IServiceProvider serviceProvider, TimeSpan leaseRenewInterval, TimeSpan leaseDuration)
+    internal ScheduleTaskRunner(IServiceScopeFactory scopeFactory, ILogger<ScheduleTaskRunner> logger,
+        TimeSpan leaseRenewInterval, TimeSpan leaseDuration)
     {
-        _serviceProvider = serviceProvider;
+        _scopeFactory = scopeFactory;
+        _logger = logger;
         _leaseRenewInterval = leaseRenewInterval;
         _leaseDuration = leaseDuration;
     }
 
     /// <summary>
-    ///     Runs the task from a request ("Run now" in the admin panel) the way the background loop runs it: in a scope
-    ///     of its own with the global settings, and without the request's HttpContext - the context setters would
-    ///     otherwise take the signed-in admin and the admin's store instead of the background work customer and the
-    ///     task's store. A manual run records only its result and never disables the task
+    ///     Claims the run of the task and executes it in a scope of its own, with the global settings, the task's
+    ///     store and the background work customer - the same from the background loop and from "Run now"
     /// </summary>
     /// <param name="task">The task as read from the database just before</param>
-    /// <param name="logger">Logger</param>
+    /// <param name="disableOnError">Whether a failed run disables the task</param>
     /// <param name="stoppingToken">Cancelled when the application stops</param>
     /// <returns>The result, or null when the task's implementation is not registered</returns>
-    public async Task<ScheduleTaskRunResult?> RunOutsideRequest(ScheduleTask task, ILogger logger,
+    public async Task<ScheduleTaskRunResult?> Run(ScheduleTask task, bool disableOnError,
         CancellationToken stoppingToken)
     {
-        //the HttpContext is an AsyncLocal - a run started while the execution context does not flow never sees it
+        //the HttpContext of a request ("Run now") is an AsyncLocal - a run started while the execution context
+        //does not flow never sees it, so the context setters give it the background work customer and the
+        //task's store, not the signed-in admin and the admin's store
         Task<ScheduleTaskRunResult?> run;
         using (ExecutionContext.SuppressFlow())
-            run = Task.Run(() => RunInOwnScope(task, logger, stoppingToken));
+            run = Task.Run(() => RunInOwnScope(task, disableOnError, stoppingToken));
 
         return await run;
     }
 
-    private async Task<ScheduleTaskRunResult?> RunInOwnScope(ScheduleTask task, ILogger logger,
+    private async Task<ScheduleTaskRunResult?> RunInOwnScope(ScheduleTask task, bool disableOnError,
         CancellationToken stoppingToken)
     {
-        using var scope = _serviceProvider.CreateScope();
+        using var scope = _scopeFactory.CreateScope();
         var serviceProvider = scope.ServiceProvider;
 
         //the task, and the settings injected into it, are resolved before the store context is set,
-        //so with the global settings - as in the background loop
+        //so with the global settings - read here, as the container cannot wait for a query
         await serviceProvider.GetRequiredService<ISettingService>().LoadStoreSettings("");
 
         var scheduleTask = serviceProvider.GetKeyedService<IScheduleTask>(task.ScheduleTaskName);
         if (scheduleTask == null)
             return null;
 
-        return await Run(serviceProvider, task, scheduleTask, false, logger, stoppingToken);
-    }
-
-    /// <summary>
-    ///     Claims the run of the task and executes it with the task's store and the background work customer
-    /// </summary>
-    /// <param name="serviceProvider">The scope the run uses</param>
-    /// <param name="task">The task as read from the database just before</param>
-    /// <param name="scheduleTask">The task's implementation</param>
-    /// <param name="disableOnError">Whether a failed run disables the task</param>
-    /// <param name="logger">Logger</param>
-    /// <param name="stoppingToken">Cancelled when the application stops</param>
-    public async Task<ScheduleTaskRunResult> Run(IServiceProvider serviceProvider, ScheduleTask task,
-        IScheduleTask scheduleTask, bool disableOnError, ILogger logger, CancellationToken stoppingToken)
-    {
         var scheduleTaskService = serviceProvider.GetRequiredService<IScheduleTaskService>();
 
         //the claim is owned by this run, not by the process: on one instance a run from the admin panel can
@@ -115,19 +103,18 @@ public class ScheduleTaskRunner
         //keeps other instances off the task while it runs, even past its next due time.
         //Its token is also the task's: cancelled on shutdown and when the lease is lost
         using var leaseCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var leaseRenewal = RenewLease(task, runId, runStartUtc.Add(_leaseDuration), logger, leaseCts);
+        var leaseRenewal = RenewLease(task, runId, runStartUtc.Add(_leaseDuration), leaseCts);
         try
         {
             //assign current customer (background task) / current store (from task).
             //Set in this frame, not in an awaited helper: AsyncLocal values written inside
-            //an async method are discarded when it returns, so Execute would see null.
-            //For the same reason the context of an admin request is back once the run returns
+            //an async method are discarded when it returns, so Execute would see null
             var contextAccessor = serviceProvider.GetRequiredService<IContextAccessor>();
             var (storeContext, workContext) = await InitializeContext(serviceProvider, task);
             contextAccessor.StoreContext = storeContext;
             contextAccessor.WorkContext = workContext;
 
-            logger.LogInformation("Task {TaskName} execute", task.ScheduleTaskName);
+            _logger.LogInformation("Task {TaskName} execute", task.ScheduleTaskName);
             await scheduleTask.Execute(leaseCts.Token);
             succeeded = true;
         }
@@ -136,19 +123,19 @@ public class ScheduleTaskRunner
             //application shutdown - not a task error. The run is still completed below, so its
             //lease is released and another instance need not wait for it to run out
             stopped = true;
-            logger.LogInformation("Task {TaskName} stopped: the application is shutting down", task.ScheduleTaskName);
+            _logger.LogInformation("Task {TaskName} stopped: the application is shutting down", task.ScheduleTaskName);
         }
         catch (OperationCanceledException exc) when (leaseCts.IsCancellationRequested)
         {
             //the lease was lost - another instance may run the task now, so this run stopped.
             //Not a task error, so it never disables the task
             stopped = true;
-            logger.LogWarning(exc, "Task {TaskName} stopped: its lease was lost", task.ScheduleTaskName);
+            _logger.LogWarning(exc, "Task {TaskName} stopped: its lease was lost", task.ScheduleTaskName);
         }
         catch (Exception exc)
         {
             error = exc;
-            logger.LogError(exc,
+            _logger.LogError(exc,
                 "Error while running the \'{TaskScheduleTaskName}\' schedule task",
                 task.ScheduleTaskName);
         }
@@ -175,7 +162,7 @@ public class ScheduleTaskRunner
     /// or when renewals kept failing and the next one would come too late: once the lease runs out
     /// another instance may claim the task, and the two must not run side by side.
     /// </summary>
-    private async Task RenewLease(ScheduleTask task, string runId, DateTime leasedUntilUtc, ILogger logger,
+    private async Task RenewLease(ScheduleTask task, string runId, DateTime leasedUntilUtc,
         CancellationTokenSource leaseCts)
     {
         var cancellationToken = leaseCts.Token;
@@ -184,7 +171,7 @@ public class ScheduleTaskRunner
             {
                 await Task.Delay(_leaseRenewInterval, cancellationToken);
 
-                using var scope = _serviceProvider.CreateScope();
+                using var scope = _scopeFactory.CreateScope();
                 var scheduleTaskService = scope.ServiceProvider.GetRequiredService<IScheduleTaskService>();
                 var renewedUntilUtc = DateTime.UtcNow.Add(_leaseDuration);
                 if (await scheduleTaskService.RenewTaskLease(task.Id, runId, renewedUntilUtc))
@@ -193,7 +180,7 @@ public class ScheduleTaskRunner
                 }
                 else
                 {
-                    logger.LogWarning("Task {TaskName} lost its lease to another run", task.ScheduleTaskName);
+                    _logger.LogWarning("Task {TaskName} lost its lease to another run", task.ScheduleTaskName);
                     await leaseCts.CancelAsync();
                 }
             }
@@ -203,7 +190,7 @@ public class ScheduleTaskRunner
             }
             catch (Exception exc)
             {
-                logger.LogWarning(exc, "Could not renew the lease of task {TaskName}", task.ScheduleTaskName);
+                _logger.LogWarning(exc, "Could not renew the lease of task {TaskName}", task.ScheduleTaskName);
                 //stop while the lease still holds, not once it has run out: the task only notices
                 //between units of work, and until then another instance could already be running it.
                 //A renewal whose outcome is unknown counts as failed - stopping early is the safe side.
