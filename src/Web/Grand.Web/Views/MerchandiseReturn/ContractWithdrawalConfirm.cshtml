@@ -29,7 +29,14 @@
                 <dt class="col-sm-4">@Loc["MerchandiseReturns.Withdrawal.Name"]</dt>
                 <dd class="col-sm-8">@Model.Name</dd>
             </dl>
-            <p>@Loc["MerchandiseReturns.Withdrawal.Summary.Text", Model.OrderNumber ?? "", Model.Quantity]</p>
+            @if (Model.CancelsOrder)
+            {
+                <p>@Loc["MerchandiseReturns.Withdrawal.Summary.Cancel", Model.OrderNumber ?? ""]</p>
+            }
+            else
+            {
+                <p>@Loc["MerchandiseReturns.Withdrawal.Summary.Text", Model.OrderNumber ?? "", Model.Quantity]</p>
+            }
             <input type="hidden" name="token" value="@Model.Token"/>
             <div class="row text-xs-center mt-3">
                 <div class="col-12">

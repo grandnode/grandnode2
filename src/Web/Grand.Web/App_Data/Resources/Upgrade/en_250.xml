@@ -2266,7 +2266,7 @@
 		<Value>Offer the withdrawal from the contract</Value>
 	</Resource>
 	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled.Hint" Area="Admin">
-		<Value>Check to show the 'Withdraw from contract' link in the footer and on orders, and the form that withdraws from an order without a reason. Works whether merchandise returns are enabled or not; the return period and products that cannot be returned still apply.</Value>
+		<Value>Check to show the 'Withdraw from contract' link in the footer and on orders, and the form that withdraws from an order without a reason. Works whether merchandise returns are enabled or not; the return period and products that cannot be returned still apply. An order nothing of which has been shipped yet is cancelled instead.</Value>
 	</Resource>
 	<Resource Name="Admin.Settings.GeneralCommon.CaptchaShowOnGuestOrderPage" Area="Admin">
 		<Value>Show on the guest order page</Value>
@@ -3174,6 +3174,9 @@
 	<Resource Name="MerchandiseReturns.Withdrawal" Area="Front">
 		<Value>Withdraw from contract</Value>
 	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Cancelled" Area="Front">
+		<Value>We have received your withdrawal from the contract of order {0}. The order is cancelled, and a confirmation is on its way to your e-mail address.</Value>
+	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.Comments" Area="Front">
 		<Value>Withdrawal from the contract, declared online by {0} ({1}).</Value>
 	</Resource>
@@ -3224,6 +3227,9 @@
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.Summary" Area="Front">
 		<Value>Confirm your withdrawal</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Cancel" Area="Front">
+		<Value>You are withdrawing from the contract of order {0}. Nothing has been shipped yet, so the order is cancelled. A confirmation is sent to the e-mail address of the order.</Value>
 	</Resource>
 	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Text" Area="Front">
 		<Value>You are withdrawing from the contract of order {0}. The withdrawal covers {1} item(s) that can still be returned. A confirmation is sent to the e-mail address of the order, and the store tells you how to send the items back.</Value>

@@ -23,6 +23,10 @@ public class ContractWithdrawalModel : BaseModel
     [BindNever]
     public int Quantity { get; set; }
 
+    /// <summary>Set by the server only: nothing of the order was shipped yet, so the withdrawal cancels it</summary>
+    [BindNever]
+    public bool CancelsOrder { get; set; }
+
     /// <summary>
     ///     Set by the server only: the token of the summary, which the confirmation posts. The order, the name and the
     ///     address come from it, never from fields the visitor could change
