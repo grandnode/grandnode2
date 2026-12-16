@@ -1,6 +1,7 @@
 using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Common.Pdf;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Queries.Checkout.Orders;
@@ -48,10 +49,11 @@ public class BaseOrderManagementControllerTests
         IAdminDataScope<Order> scope,
         IOrderNoteViewModelService orderNoteViewModelService,
         IOrderAddressViewModelService orderAddressViewModelService,
-        IOrderProductViewModelService orderProductViewModelService)
+        IOrderProductViewModelService orderProductViewModelService,
+        IPaymentTransactionService paymentTransactionService)
         : BaseOrderManagementController(orderViewModelService, orderService, orderStatusService,
             translationService, contextAccessor, pdfService, mediator, scope, orderNoteViewModelService,
-            orderAddressViewModelService, orderProductViewModelService);
+            orderAddressViewModelService, orderProductViewModelService, paymentTransactionService);
 
     private TestOrderManagementController _controller;
     private Mock<IOrderService> _orderServiceMock;
@@ -63,6 +65,7 @@ public class BaseOrderManagementControllerTests
     private Mock<IOrderStatusService> _orderStatusServiceMock;
     private Mock<IRequestTranslationService> _translationServiceMock;
     private Mock<IOrderViewModelService> _orderViewModelServiceMock;
+    private Mock<IPaymentTransactionService> _paymentTransactionServiceMock = new();
     private Grand.Domain.Customers.Customer _staff;
 
     private Order OrderInScope(bool inScope = true)
@@ -211,7 +214,8 @@ public class BaseOrderManagementControllerTests
             _orderStatusServiceMock.Object, _translationServiceMock.Object,
             contextAccessor.Object, new Mock<IPdfService>().Object,
             _mediatorMock.Object, _scopeMock.Object, _orderNoteViewModelServiceMock.Object,
-            _orderAddressViewModelServiceMock.Object, _orderProductViewModelServiceMock.Object);
+            _orderAddressViewModelServiceMock.Object, _orderProductViewModelServiceMock.Object,
+            _paymentTransactionServiceMock.Object);
 
         var httpContext = new DefaultHttpContext();
         var loggerFactoryMock = new Mock<ILoggerFactory>();
@@ -389,6 +393,7 @@ public class BaseOrderManagementControllerTests
 
         Assert.AreEqual("List", (result as RedirectToActionResult)?.ActionName);
         _orderServiceMock.Verify(s => s.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        _paymentTransactionServiceMock.Verify(s => s.SyncAmountWithOrder(It.IsAny<Order>()), Times.Never);
     }
 
     [TestMethod]
@@ -404,6 +409,9 @@ public class BaseOrderManagementControllerTests
         Assert.AreEqual("o1", (result as RedirectToActionResult)?.RouteValues?["id"]);
         Assert.AreEqual(99.0, order.OrderTotal);
         _orderServiceMock.Verify(s => s.InsertOrderNote(It.Is<OrderNote>(n => n.Note == "Order totals have been edited")), Times.Once);
+        //the payment transaction takes the edited total
+        _paymentTransactionServiceMock.Verify(s => s.SyncAmountWithOrder(It.Is<Order>(o => o == order && o.OrderTotal == 99.0)),
+            Times.Once);
     }
 
     [TestMethod]

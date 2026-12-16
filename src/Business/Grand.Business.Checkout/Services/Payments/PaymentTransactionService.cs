@@ -2,6 +2,7 @@
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Data;
 using Grand.Domain;
+using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
@@ -170,5 +171,24 @@ public class PaymentTransactionService : IPaymentTransactionService
     public virtual async Task RequireGatewayCheck(string paymentTransactionId)
     {
         await _repositoryPaymentTransaction.UpdateField(paymentTransactionId, x => x.GatewayCheckRequired, true);
+    }
+
+    /// <summary>
+    ///     Sets the amount of the order's payment transaction to the order total after the order was edited
+    /// </summary>
+    /// <param name="order">The edited order</param>
+    public virtual async Task SyncAmountWithOrder(Order order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+
+        var paymentTransaction = await GetOrderByGuid(order.OrderGuid);
+        if (paymentTransaction is not { TransactionStatus: TransactionStatus.Pending or TransactionStatus.Authorized })
+            return;
+        if (paymentTransaction.TransactionAmount == order.OrderTotal)
+            return;
+
+        //a field write: a payment recorded meanwhile keeps its paid amount
+        await _repositoryPaymentTransaction.UpdateField(paymentTransaction.Id, x => x.TransactionAmount,
+            order.OrderTotal);
     }
 }

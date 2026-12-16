@@ -336,6 +336,23 @@ public class StripeCheckoutServiceTests
                 System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    [TestMethod]
+    public async Task CreateRedirectUrl_TransactionHasLessToPay_AsksForWhatIsLeftToPay()
+    {
+        _handler.Respond(HttpMethod.Post, HttpStatusCode.OK, Session);
+        var order = Order();
+        order.OrderTotal = 100;
+        //the charge and the check of the payment use the one amount
+        _paymentTransactionService.Setup(x => x.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(
+            new PaymentTransaction { TransactionAmount = 60, CurrencyCode = "USD" });
+
+        await _service.CreateRedirectUrl(order);
+
+        Assert.AreEqual(6000m,
+            decimal.Parse(Field(_handler.Requests[0].Body, "line_items[0][price_data][unit_amount_decimal]"),
+                System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     //Stripe takes them in thousandths, which the plugin does not convert: the order would be paid at a tenth
     [TestMethod]
     [DataRow("KWD")]
