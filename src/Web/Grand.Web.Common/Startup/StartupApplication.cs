@@ -106,6 +106,8 @@ public class StartupApplication : IStartupApplication
         serviceCollection.AddScoped<IWorkContextSetter, WorkContextSetter>();
         serviceCollection.AddRequestCustomerResolvers();
         serviceCollection.AddScoped<IStoreContextSetter, StoreContextSetter>();
+        //a schedule task's claimed run, for the background loop and "Run now" in the admin panel
+        serviceCollection.AddSingleton<ScheduleTaskRunner>();
         serviceCollection.AddScoped<IAdminStoreService, AdminStoreService>();
         //View factory
         serviceCollection.AddScoped<IViewFactory, ViewFactory>();

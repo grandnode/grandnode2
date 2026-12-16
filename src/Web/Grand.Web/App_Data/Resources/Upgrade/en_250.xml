@@ -3300,4 +3300,10 @@
 	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
 		<Value>Some of the selected shipments failed: {0}</Value>
 	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.Running" Area="Admin">
+		<Value>The task is running now, or an instance stopped during its run and the task stays locked for up to 5 minutes. Try again later.</Value>
+	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.Stopped" Area="Admin">
+		<Value>The schedule task stopped before it finished: the application is shutting down, or another instance took the task over.</Value>
+	</Resource>
 </Language>

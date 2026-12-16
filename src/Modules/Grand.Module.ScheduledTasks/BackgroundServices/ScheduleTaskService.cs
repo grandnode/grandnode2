@@ -150,8 +150,7 @@ public class ScheduleTaskService : IScheduleTaskService
         if (disableTask)
             update.Set(x => x.Enabled, false);
 
-        //LeasedByInstance changes only with a new claim, so a match means no other instance has
-        //taken the task over - runs of one task on one instance never overlap
+        //LeasedByInstance changes only with a new claim, so a match means no other run has taken the task over
         await _taskRepository.UpdateOneAsync(x => x.Id == taskId && x.LeasedByInstance == instanceId, update);
     }
 

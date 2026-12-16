@@ -4,7 +4,9 @@ using Grand.Domain.Tasks;
 using Grand.Infrastructure;
 using Grand.Web.Common.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Grand.Infrastructure.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using static Grand.Web.Common.Infrastructure.BackgroundServiceTask;
@@ -66,7 +68,7 @@ public class BackgroundServiceTaskTests
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string>()))
             .ReturnsAsync(true);
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider);
+        var service = CreateService(_serviceProvider);
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -95,7 +97,7 @@ public class BackgroundServiceTaskTests
             })
             .ReturnsAsync(true);
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider);
+        var service = CreateService(_serviceProvider);
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -103,7 +105,7 @@ public class BackgroundServiceTaskTests
             i.Method.Name == nameof(IScheduleTaskService.CompleteTaskRun)));
         cts.Cancel();
 
-        Assert.AreEqual(LeaseDuration, claimedLeasedUntilUtc - claimedRunStartUtc);
+        Assert.AreEqual(ScheduleTaskRunner.LeaseDuration, claimedLeasedUntilUtc - claimedRunStartUtc);
         //released as the instance that claimed the run - a takeover by another instance is left alone
         Assert.IsNotNull(claimingInstanceId);
         _scheduleTaskServiceMock.Verify(s => s.CompleteTaskRun(_task.Id, claimingInstanceId, It.IsAny<bool>(),
@@ -119,7 +121,7 @@ public class BackgroundServiceTaskTests
             .ReturnsAsync(true);
         _scheduleTaskMock.Setup(t => t.Execute(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("task failure"));
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider);
+        var service = CreateService(_serviceProvider);
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -165,7 +167,7 @@ public class BackgroundServiceTaskTests
         services.AddSingleton(storeContextSetter.Object);
         services.AddSingleton(workContextSetter.Object);
 
-        var service = new BackgroundServiceTask(TaskName, services.BuildServiceProvider());
+        var service = CreateService(services.BuildServiceProvider());
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -184,7 +186,7 @@ public class BackgroundServiceTaskTests
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string>()))
             .ReturnsAsync(false);
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider);
+        var service = CreateService(_serviceProvider);
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -206,7 +208,7 @@ public class BackgroundServiceTaskTests
     {
         _task.LastStartUtc = DateTime.UtcNow;
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider);
+        var service = CreateService(_serviceProvider);
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -219,8 +221,6 @@ public class BackgroundServiceTaskTests
             It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string>()), Times.Never);
         _scheduleTaskMock.Verify(t => t.Execute(It.IsAny<CancellationToken>()), Times.Never);
         _scheduleTaskServiceMock.Verify(s => s.UpdateTask(It.IsAny<ScheduleTask>()), Times.Never);
-        //the task is still resolved, so its global settings are read ahead - the container cannot wait for a query
-        _settingServiceMock.Verify(s => s.LoadStoreSettings(""), Times.AtLeastOnce);
     }
 
     [TestMethod]
@@ -228,7 +228,7 @@ public class BackgroundServiceTaskTests
     {
         _task.LeasedByMachineName = "other-machine";
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider);
+        var service = CreateService(_serviceProvider);
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -257,7 +257,7 @@ public class BackgroundServiceTaskTests
         services.AddSingleton(loggerMock.Object);
         var serviceProvider = services.BuildServiceProvider();
 
-        var service = new BackgroundServiceTask(TaskName, serviceProvider);
+        var service = CreateService(serviceProvider);
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -298,7 +298,7 @@ public class BackgroundServiceTaskTests
                 }
             });
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider, TimeSpan.FromMilliseconds(20));
+        var service = CreateService(_serviceProvider, TimeSpan.FromMilliseconds(20));
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -338,8 +338,7 @@ public class BackgroundServiceTaskTests
 
         //the run stops at the latest one renewal interval before the lease runs out, so a renewal timer that
         //comes late on a busy machine still finds the lease held
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider, TimeSpan.FromMilliseconds(500),
-            TimeSpan.FromSeconds(2));
+        var service = CreateService(_serviceProvider, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2));
         using var cts = new CancellationTokenSource();
         await service.StartAsync(cts.Token);
 
@@ -377,7 +376,7 @@ public class BackgroundServiceTaskTests
                 }
             });
 
-        var service = new BackgroundServiceTask(TaskName, _serviceProvider);
+        var service = CreateService(_serviceProvider);
         await service.StartAsync(CancellationToken.None);
         await WaitFor(() => started);
 
@@ -388,6 +387,31 @@ public class BackgroundServiceTaskTests
         //and a shutdown is not a task error - even a StopOnError task stays enabled
         _scheduleTaskServiceMock.Verify(s => s.CompleteTaskRun(_task.Id, It.IsAny<string>(), false,
             It.IsAny<DateTime>(), false), Times.Once);
+    }
+
+    [TestMethod]
+    public void Constructor_ResolvesItsDependenciesFromTheContainer_WithTheTaskName()
+    {
+        //as TaskHandler registers it: the task name is the only argument that does not come from the container
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(new AppConfig());
+        services.AddSingleton<ScheduleTaskRunner>();
+
+        var service = ActivatorUtilities.CreateInstance<BackgroundServiceTask>(services.BuildServiceProvider(), TaskName);
+
+        Assert.IsNotNull(service);
+    }
+
+    private static BackgroundServiceTask CreateService(IServiceProvider serviceProvider,
+        TimeSpan? leaseRenewInterval = null, TimeSpan? leaseDuration = null)
+    {
+        var scopeFactory = serviceProvider.GetRequiredService<IServiceScopeFactory>();
+        var runner = new ScheduleTaskRunner(scopeFactory, NullLogger<ScheduleTaskRunner>.Instance,
+            leaseRenewInterval ?? ScheduleTaskRunner.LeaseRenewInterval, leaseDuration ?? ScheduleTaskRunner.LeaseDuration);
+        return new BackgroundServiceTask(TaskName, scopeFactory, runner,
+            serviceProvider.GetService<ILogger<BackgroundServiceTask>>() ?? NullLogger<BackgroundServiceTask>.Instance,
+            new AppConfig());
     }
 
     private static async Task WaitFor(Func<bool> condition)

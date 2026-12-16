@@ -19,7 +19,8 @@ public static class TaskHandler
 
         foreach (var task in scheduleTaskKeyedServices)
         {
-            services.AddSingleton<IHostedService, BackgroundServiceTask>(sp => new BackgroundServiceTask(task, sp));
+            services.AddSingleton<IHostedService, BackgroundServiceTask>(sp =>
+                ActivatorUtilities.CreateInstance<BackgroundServiceTask>(sp, task));
         }
     }
 }
