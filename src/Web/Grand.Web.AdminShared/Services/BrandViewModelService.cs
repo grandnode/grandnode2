@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Brands;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -147,7 +148,7 @@ public class BrandViewModelService : IBrandViewModelService
         await _pictureService.DeleteReplacedPicture(prevPictureId, brand.PictureId, Reference.Brand, brand.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(brand.PictureId, brand.Name);
+        await _pictureService.UpdatePictureSeoName(brand.PictureId, Reference.Brand, brand.Id, brand.Name);
 
         return brand;
     }

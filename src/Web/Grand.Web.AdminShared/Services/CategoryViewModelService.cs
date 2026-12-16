@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Categories;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -180,7 +181,7 @@ public class CategoryViewModelService : ICategoryViewModelService
         await _pictureService.DeleteReplacedPicture(prevPictureId, category.PictureId, Reference.Category, category.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(category.PictureId, category.Name);
+        await _pictureService.UpdatePictureSeoName(category.PictureId, Reference.Category, category.Id, category.Name);
 
         return category;
     }

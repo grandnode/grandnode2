@@ -1,9 +1,11 @@
 ﻿using Grand.Module.Api.Commands.Models.Catalog;
 using Grand.Module.Api.DTOs.Catalog;
 using Grand.Module.Api.Extensions;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Collections;
 using Grand.Business.Core.Interfaces.Common.Seo;
 using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Common;
 using Grand.Mediator;
 
 namespace Grand.Module.Api.Commands.Handlers.Catalog;
@@ -33,6 +35,7 @@ public class UpdateCollectionCommandHandler : IRequestHandler<UpdateCollectionCo
             return null;
         var prevPictureId = collection.PictureId;
         collection = request.Model.ToEntity(collection);
+        collection.PictureId = await _pictureService.AcceptPictureId(collection.PictureId, prevPictureId, Reference.Collection, collection.Id);
         request.Model.SeName = await _seNameService.ValidateSeName(collection, request.Model.SeName, collection.Name, true);
         collection.SeName = request.Model.SeName;
         await _collectionService.UpdateCollection(collection);
@@ -40,20 +43,10 @@ public class UpdateCollectionCommandHandler : IRequestHandler<UpdateCollectionCo
         await _slugService.SaveSlug(collection, request.Model.SeName, "");
         await _collectionService.UpdateCollection(collection);
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != collection.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, collection.PictureId, Reference.Collection, collection.Id);
 
         //update picture seo file name
-        if (!string.IsNullOrEmpty(collection.PictureId))
-        {
-            var picture = await _pictureService.GetPictureById(collection.PictureId);
-            if (picture != null)
-                await _pictureService.SetSeoFilename(picture, _pictureService.GetPictureSeName(collection.Name));
-        }
+        await _pictureService.UpdatePictureSeoName(collection.PictureId, Reference.Collection, collection.Id, collection.Name);
 
         return collection.ToModel();
     }

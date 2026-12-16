@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Collections;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Collections;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -161,7 +162,8 @@ public class CollectionViewModelService : ICollectionViewModelService
             collection.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(collection.PictureId, collection.Name);
+        await _pictureService.UpdatePictureSeoName(collection.PictureId, Reference.Collection, collection.Id,
+            collection.Name);
 
         return collection;
     }

@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Cms;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Cms;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Seo;
 using Grand.Business.Core.Interfaces.Customers;
@@ -97,7 +98,7 @@ public class NewsViewModelService : INewsViewModelService
         await _pictureService.DeleteReplacedPicture(prevPictureId, newsItem.PictureId, Reference.News, newsItem.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(newsItem.PictureId, newsItem.Title);
+        await _pictureService.UpdatePictureSeoName(newsItem.PictureId, Reference.News, newsItem.Id, newsItem.Title);
         return newsItem;
     }
 

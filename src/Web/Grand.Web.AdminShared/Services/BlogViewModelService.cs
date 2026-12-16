@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Products;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Cms;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -114,7 +115,7 @@ public class BlogViewModelService : IBlogViewModelService
         await _pictureService.DeleteReplacedPicture(prevPictureId, blogPost.PictureId, Reference.Blog, blogPost.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(blogPost.PictureId, blogPost.Title);
+        await _pictureService.UpdatePictureSeoName(blogPost.PictureId, Reference.Blog, blogPost.Id, blogPost.Title);
 
         return blogPost;
     }
