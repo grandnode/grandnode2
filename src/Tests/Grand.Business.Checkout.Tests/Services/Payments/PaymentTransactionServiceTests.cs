@@ -8,6 +8,7 @@ using Grand.Mediator;
 using Grand.SharedKernel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Linq.Expressions;
 
 namespace Grand.Business.Checkout.Tests.Services.Payments;
 
@@ -16,13 +17,18 @@ public class PaymentTransactionServiceTests
 {
     private Mock<IMediator> _mediatorMock;
     private Mock<IRepository<PaymentTransaction>> _repositoryMock;
+    private Mock<IResourceLock> _resourceLockMock;
     private PaymentTransactionService _service;
 
     public PaymentTransactionServiceTests()
     {
         _repositoryMock = new Mock<IRepository<PaymentTransaction>>();
         _mediatorMock = new Mock<IMediator>();
-        _service = new PaymentTransactionService(_repositoryMock.Object, _mediatorMock.Object);
+        _resourceLockMock = new Mock<IResourceLock>();
+        _resourceLockMock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
+        _service = new PaymentTransactionService(_repositoryMock.Object, _mediatorMock.Object,
+            _resourceLockMock.Object);
     }
 
     [TestMethod]
@@ -77,48 +83,63 @@ public class PaymentTransactionServiceTests
         Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.DeletePaymentTransaction(null!));
     }
 
-    private PaymentTransaction TransactionOfOrder(Order order, TransactionStatus status, double amount)
+    private PaymentTransaction TransactionOfOrder(Order order, TransactionStatus status, double amount,
+        double currencyRate = 1)
     {
         var transaction = new PaymentTransaction {
-            Id = "t1", OrderGuid = order.OrderGuid, TransactionStatus = status, TransactionAmount = amount
+            Id = "t1", OrderGuid = order.OrderGuid, TransactionStatus = status, TransactionAmount = amount,
+            CurrencyRate = currencyRate
         };
         _repositoryMock.Setup(c => c.Table).Returns(new List<PaymentTransaction> { transaction }.AsQueryable());
         _repositoryMock.Setup(c => c.FirstOrDefaultAsync(It.IsAny<IQueryable<PaymentTransaction>>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(transaction);
+        _repositoryMock.Setup(c => c.GetByIdAsync("t1")).ReturnsAsync(transaction);
         return transaction;
     }
 
-    private void VerifyAmountWrites(Times times, string? id = null, double? amount = null)
+    private void VerifyAmountWrites(Times times)
     {
-        _repositoryMock.Verify(c => c.UpdateField(id ?? It.IsAny<string>(),
-            It.IsAny<System.Linq.Expressions.Expression<Func<PaymentTransaction, double>>>(),
-            amount ?? It.IsAny<double>()), times);
+        _repositoryMock.Verify(c => c.UpdateOneAsync(It.IsAny<Expression<Func<PaymentTransaction, bool>>>(),
+            It.IsAny<UpdateBuilder<PaymentTransaction>>()), times);
     }
 
     [TestMethod]
-    [DataRow(TransactionStatus.Pending)]
-    [DataRow(TransactionStatus.Authorized)]
-    public async Task SyncAmountWithOrder_OpenTransaction_TakesTheOrderTotal(TransactionStatus status)
+    public async Task SyncAmountWithOrder_PendingTransaction_TakesTheOrderTotalAndRateUnderTheLock()
     {
-        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 60 };
-        TransactionOfOrder(order, status, 100);
+        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 60, CurrencyRate = 4.3 };
+        TransactionOfOrder(order, TransactionStatus.Pending, 100, 4.0);
+        Expression<Func<PaymentTransaction, bool>>? filter = null;
+        UpdateBuilder<PaymentTransaction>? update = null;
+        _repositoryMock.Setup(c => c.UpdateOneAsync(It.IsAny<Expression<Func<PaymentTransaction, bool>>>(),
+                It.IsAny<UpdateBuilder<PaymentTransaction>>()))
+            .Callback((Expression<Func<PaymentTransaction, bool>> f, UpdateBuilder<PaymentTransaction> u) =>
+            {
+                filter = f;
+                update = u;
+            });
 
         await _service.SyncAmountWithOrder(order);
 
-        VerifyAmountWrites(Times.Once(), "t1", 60);
+        _resourceLockMock.Verify(c => c.Acquire(new[] { "PaymentTransaction:t1" }, It.IsAny<CancellationToken>()),
+            Times.Once);
+        CollectionAssert.AreEqual(new object[] { 60.0, 4.3 }, update!.ExpressionFields.Select(f => f.Value).ToList());
+        var matches = filter!.Compile();
+        Assert.IsTrue(matches(new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending }));
+        Assert.IsFalse(matches(new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Paid }));
     }
 
     [TestMethod]
+    [DataRow(TransactionStatus.Authorized)]
     [DataRow(TransactionStatus.PartialPaid)]
     [DataRow(TransactionStatus.Paid)]
     [DataRow(TransactionStatus.PartiallyRefunded)]
     [DataRow(TransactionStatus.Refunded)]
     [DataRow(TransactionStatus.Voided)]
     [DataRow(TransactionStatus.Canceled)]
-    public async Task SyncAmountWithOrder_MoneyMovedOrEnded_LeavesTheTransaction(TransactionStatus status)
+    public async Task SyncAmountWithOrder_AuthorizedMoneyMovedOrEnded_LeavesTheTransaction(TransactionStatus status)
     {
-        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 60 };
+        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 60, CurrencyRate = 1 };
         TransactionOfOrder(order, status, 100);
 
         await _service.SyncAmountWithOrder(order);
@@ -126,10 +147,36 @@ public class PaymentTransactionServiceTests
         VerifyAmountWrites(Times.Never());
     }
 
+    //read pending, then paid by a gateway event before the lock was taken
     [TestMethod]
-    public async Task SyncAmountWithOrder_SameAmount_WritesNothing()
+    public async Task SyncAmountWithOrder_PaidBeforeTheLock_LeavesTheTransaction()
     {
-        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 100 };
+        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 60, CurrencyRate = 1 };
+        TransactionOfOrder(order, TransactionStatus.Pending, 100);
+        _repositoryMock.Setup(c => c.GetByIdAsync("t1")).ReturnsAsync(new PaymentTransaction {
+            Id = "t1", TransactionStatus = TransactionStatus.Paid, TransactionAmount = 100, PaidAmount = 100
+        });
+
+        await _service.SyncAmountWithOrder(order);
+
+        VerifyAmountWrites(Times.Never());
+    }
+
+    [TestMethod]
+    public async Task SyncAmountWithOrder_OnlyTheRateChanged_WritesIt()
+    {
+        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 100, CurrencyRate = 4.3 };
+        TransactionOfOrder(order, TransactionStatus.Pending, 100, 4.0);
+
+        await _service.SyncAmountWithOrder(order);
+
+        VerifyAmountWrites(Times.Once());
+    }
+
+    [TestMethod]
+    public async Task SyncAmountWithOrder_SameAmountAndRate_WritesNothing()
+    {
+        var order = new Order { OrderGuid = Guid.NewGuid(), OrderTotal = 100, CurrencyRate = 1 };
         TransactionOfOrder(order, TransactionStatus.Pending, 100);
 
         await _service.SyncAmountWithOrder(order);

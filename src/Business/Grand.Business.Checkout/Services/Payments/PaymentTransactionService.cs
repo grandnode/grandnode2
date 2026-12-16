@@ -14,13 +14,16 @@ public class PaymentTransactionService : IPaymentTransactionService
 {
     private readonly IMediator _mediator;
     private readonly IRepository<PaymentTransaction> _repositoryPaymentTransaction;
+    private readonly IResourceLock _resourceLock;
 
     public PaymentTransactionService(
         IRepository<PaymentTransaction> repositoryPaymentTransaction,
-        IMediator mediator)
+        IMediator mediator,
+        IResourceLock resourceLock)
     {
         _repositoryPaymentTransaction = repositoryPaymentTransaction;
         _mediator = mediator;
+        _resourceLock = resourceLock;
     }
 
     /// <summary>
@@ -174,21 +177,33 @@ public class PaymentTransactionService : IPaymentTransactionService
     }
 
     /// <summary>
-    ///     Sets the amount of the order's payment transaction to the order total after the order was edited
+    ///     Sets the amount and currency rate of the order's payment transaction to the order's after the order was edited
     /// </summary>
     /// <param name="order">The edited order</param>
     public virtual async Task SyncAmountWithOrder(Order order)
     {
         ArgumentNullException.ThrowIfNull(order);
 
+        //an authorized amount is what the gateway holds, and a capture cannot take more
         var paymentTransaction = await GetOrderByGuid(order.OrderGuid);
-        if (paymentTransaction is not { TransactionStatus: TransactionStatus.Pending or TransactionStatus.Authorized })
-            return;
-        if (paymentTransaction.TransactionAmount == order.OrderTotal)
+        if (paymentTransaction is not { TransactionStatus: TransactionStatus.Pending })
             return;
 
-        //a field write: a payment recorded meanwhile keeps its paid amount
-        await _repositoryPaymentTransaction.UpdateField(paymentTransaction.Id, x => x.TransactionAmount,
-            order.OrderTotal);
+        //a payment is marked paid under the same lock: it reads the amount written here, or this write finds it paid
+        await using (await _resourceLock.Acquire([$"PaymentTransaction:{paymentTransaction.Id}"]))
+        {
+            var stored = await GetById(paymentTransaction.Id);
+            if (stored is not { TransactionStatus: TransactionStatus.Pending })
+                return;
+            if (stored.TransactionAmount == order.OrderTotal && stored.CurrencyRate == order.CurrencyRate)
+                return;
+
+            //the status filter keeps a payment recorded without the lock from taking the new amount
+            await _repositoryPaymentTransaction.UpdateOneAsync(
+                x => x.Id == stored.Id && x.TransactionStatus == TransactionStatus.Pending,
+                UpdateBuilder<PaymentTransaction>.Create()
+                    .Set(x => x.TransactionAmount, order.OrderTotal)
+                    .Set(x => x.CurrencyRate, order.CurrencyRate));
+        }
     }
 }
