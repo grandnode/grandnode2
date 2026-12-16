@@ -101,7 +101,7 @@ public class CategoryController : BaseApiController
         if (!category.Any()) return NotFound();
 
         var cat = category.FirstOrDefault();
-        model.ApplyTo(cat);
+        if (!await TryApplyPatch(model, cat)) return BadRequest(ModelState);
         await _mediator.Send(new UpdateCategoryCommand { Model = cat });
         return Ok();
     }

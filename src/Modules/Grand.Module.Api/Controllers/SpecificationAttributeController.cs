@@ -99,7 +99,7 @@ public class SpecificationAttributeController : BaseApiController
         if (!specification.Any()) return NotFound();
 
         var spec = specification.FirstOrDefault();
-        model.ApplyTo(spec);
+        if (!await TryApplyPatch(model, spec)) return BadRequest(ModelState);
         await _mediator.Send(new UpdateSpecificationAttributeCommand { Model = spec });
         return Ok();
     }

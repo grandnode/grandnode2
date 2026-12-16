@@ -1,3 +1,4 @@
+using FluentValidation;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Domain.Customers;
 using Grand.Mediator;
@@ -5,8 +6,10 @@ using Grand.Module.Api.Commands.Models.Customers;
 using Grand.Module.Api.Controllers;
 using Grand.Module.Api.DTOs.Customers;
 using Grand.Module.Api.Queries.Models.Common;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -24,7 +27,18 @@ public class CustomerGroupControllerTests
         _mediatorMock = new Mock<IMediator>();
         var permissionService = new Mock<IPermissionService>();
         permissionService.Setup(p => p.Authorize(It.IsAny<string>())).ReturnsAsync(true);
-        _controller = new CustomerGroupController(_mediatorMock.Object, permissionService.Object);
+
+        //the validator of the patched DTO: a name is required, like in the real CustomerGroupValidator
+        var validator = new InlineValidator<CustomerGroupDto>();
+        validator.RuleFor(x => x.Name).NotEmpty();
+        var services = new ServiceCollection()
+            .AddSingleton<IValidator<CustomerGroupDto>>(validator)
+            .BuildServiceProvider();
+
+        _controller = new CustomerGroupController(_mediatorMock.Object, permissionService.Object) {
+            ControllerContext = new ControllerContext
+                { HttpContext = new DefaultHttpContext { RequestServices = services } }
+        };
     }
 
     private void SetupStoredGroup(CustomerGroupDto group)
@@ -90,5 +104,48 @@ public class CustomerGroupControllerTests
         Assert.IsInstanceOfType(result, typeof(BadRequestObjectResult));
         _mediatorMock.Verify(m => m.Send(It.IsAny<UpdateCustomerGroupCommand>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Patch_ResultFailsTheValidator_ReturnsBadRequestWithoutUpdating()
+    {
+        SetupStoredGroup(new CustomerGroupDto { Id = "cg-2", Name = "VIP" });
+        var patch = new JsonPatchDocument<CustomerGroupDto>();
+        patch.Replace(x => x.Name, "");
+
+        var result = await _controller.Patch("cg-2", patch);
+
+        Assert.IsInstanceOfType(result, typeof(BadRequestObjectResult));
+        _mediatorMock.Verify(m => m.Send(It.IsAny<UpdateCustomerGroupCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Patch_ChangesTheKey_ReturnsBadRequestWithoutUpdating()
+    {
+        //the patch must not move the update onto another record, such as a system group
+        SetupStoredGroup(new CustomerGroupDto { Id = "cg-2", Name = "VIP" });
+        var patch = new JsonPatchDocument<CustomerGroupDto>();
+        patch.Replace(x => x.Id, "cg-admins");
+
+        var result = await _controller.Patch("cg-2", patch);
+
+        Assert.IsInstanceOfType(result, typeof(BadRequestObjectResult));
+        _mediatorMock.Verify(m => m.Send(It.IsAny<UpdateCustomerGroupCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Patch_ResultPassesTheValidator_Updates()
+    {
+        SetupStoredGroup(new CustomerGroupDto { Id = "cg-2", Name = "VIP" });
+        var patch = new JsonPatchDocument<CustomerGroupDto>();
+        patch.Replace(x => x.Name, "VIP Customers");
+
+        var result = await _controller.Patch("cg-2", patch);
+
+        Assert.IsInstanceOfType(result, typeof(OkResult));
+        _mediatorMock.Verify(m => m.Send(It.Is<UpdateCustomerGroupCommand>(c => c.Model.Name == "VIP Customers"),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 }

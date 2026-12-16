@@ -99,7 +99,7 @@ public class CollectionController : BaseApiController
         if (!collection.Any()) return NotFound();
 
         var man = collection.FirstOrDefault();
-        model.ApplyTo(man);
+        if (!await TryApplyPatch(model, man)) return BadRequest(ModelState);
         await _mediator.Send(new UpdateCollectionCommand { Model = man });
         return Ok();
     }

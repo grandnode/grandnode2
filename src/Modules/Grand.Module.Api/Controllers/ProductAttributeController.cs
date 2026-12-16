@@ -101,7 +101,7 @@ public class ProductAttributeController : BaseApiController
         if (!productAttribute.Any()) return NotFound();
 
         var pa = productAttribute.FirstOrDefault();
-        model.ApplyTo(pa);
+        if (!await TryApplyPatch(model, pa)) return BadRequest(ModelState);
         pa = await _mediator.Send(new UpdateProductAttributeCommand { Model = pa });
         return Ok(pa);
     }
