@@ -720,7 +720,7 @@ public class StripeCheckoutServiceTests
     [TestMethod]
     public async Task WebHook_InvoicePaidForTheSubscriptionStartAgain_RecordsTheCycleWithoutPayingTwice()
     {
-        SetupInitialPayment(canMarkPaid: false);
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
 
         Assert.IsTrue(await Deliver("invoice.paid", InvoiceJson("subscription_create")));
 
@@ -728,6 +728,19 @@ public class StripeCheckoutServiceTests
         Assert.AreEqual(0, _handler.Requests.Count);
         _mediator.Verify(x => x.Send(It.IsAny<RecordRecurringPaymentCycleCommand>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        VerifyErrorLogged(Times.Never());
+    }
+
+    //a subscription session paid after the order was cancelled: nothing is recorded, staff must refund it
+    [TestMethod]
+    public async Task WebHook_InvoicePaidForTheSubscriptionStartOfACancelledPayment_LogsIt()
+    {
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Canceled);
+
+        Assert.IsTrue(await Deliver("invoice.paid", InvoiceJson("subscription_create")));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyErrorLogged(Times.Once(), "in_2", "#1001", nameof(TransactionStatus.Canceled));
     }
 
     [TestMethod]

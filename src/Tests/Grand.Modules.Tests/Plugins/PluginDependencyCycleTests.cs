@@ -85,7 +85,7 @@ public class PluginDependencyCycleTests
             typeof(IGiftVoucherService), typeof(ILoyaltyPointsService), typeof(IProductService),
             typeof(ICurrencyService), typeof(IGroupService), typeof(IDiscountValidationService),
             typeof(ISettingService), typeof(ITranslationService), typeof(IRequestTranslationService), typeof(IPaymentTransactionService),
-            typeof(ICustomerService), typeof(IHttpContextAccessor), typeof(ICompanyCreditService), typeof(IOrderService));
+            typeof(ICustomerService), typeof(IHttpContextAccessor), typeof(ICompanyCreditService));
         services.AddSingleton(new TaxSettings());
         services.AddSingleton(new LoyaltyPointsSettings());
         services.AddSingleton(new ShippingSettings());
@@ -140,7 +140,7 @@ public class PluginDependencyCycleTests
             typeof(ICurrencyService), typeof(IGroupService), typeof(IDiscountValidationService),
             typeof(ISettingService), typeof(ITranslationService), typeof(IRequestTranslationService),
             typeof(IPaymentTransactionService), typeof(ICustomerService), typeof(IHttpContextAccessor),
-            typeof(IPriceFormatter), typeof(ILogger<OrderPlacementService>), typeof(IOrderService));
+            typeof(IPriceFormatter), typeof(ILogger<OrderPlacementService>));
         services.AddSingleton(new TaxSettings());
         services.AddSingleton(new LoyaltyPointsSettings());
         services.AddSingleton(new ShippingSettings());

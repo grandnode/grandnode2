@@ -1,5 +1,4 @@
 using Grand.Business.Core.Enums.Checkout;
-using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Utilities.Checkout;
@@ -26,16 +25,13 @@ public class PaymentService : IPaymentService
     /// <param name="paymentSettings">Payment settings</param>
     /// <param name="paymentProviders">Payment providers</param>
     /// <param name="settingService">Setting service</param>
-    /// <param name="orderService">Order service</param>
     public PaymentService(PaymentSettings paymentSettings,
         IEnumerable<IPaymentProvider> paymentProviders,
-        ISettingService settingService,
-        IOrderService orderService)
+        ISettingService settingService)
     {
         _paymentSettings = paymentSettings;
         _paymentProviders = paymentProviders;
         _settingService = settingService;
-        _orderService = orderService;
     }
 
     #endregion
@@ -45,7 +41,6 @@ public class PaymentService : IPaymentService
     private readonly PaymentSettings _paymentSettings;
     private readonly IEnumerable<IPaymentProvider> _paymentProviders;
     private readonly ISettingService _settingService;
-    private readonly IOrderService _orderService;
 
     #endregion
 
@@ -283,11 +278,6 @@ public class PaymentService : IPaymentService
 
         if (paymentTransaction.TransactionStatus is TransactionStatus.Canceled or not TransactionStatus.Pending)
             return false; //do not allow for cancelled orders
-
-        //a provider may leave its transaction Pending when the order is cancelled
-        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
-        if (order is not { Deleted: false } || order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
-            return false;
 
         return await paymentMethod.CanRePostRedirectPayment(paymentTransaction);
     }
