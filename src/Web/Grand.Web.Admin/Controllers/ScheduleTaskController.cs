@@ -133,7 +133,9 @@ public class ScheduleTaskController : BaseAdminController
         return View(model);
     }
 
+    //a post with the antiforgery token: running a task changes data and sends messages
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> RunNow(string id)
     {
         try
@@ -141,7 +143,7 @@ public class ScheduleTaskController : BaseAdminController
             var scheduleTask = await _scheduleTaskService.GetTaskById(id);
             if (scheduleTask == null) throw new Exception("Schedule task cannot be loaded");
            
-            var task = HttpContext.RequestServices.GetRequiredKeyedService<IScheduleTask>(scheduleTask.ScheduleTaskName);
+            var task = HttpContext.RequestServices.GetKeyedService<IScheduleTask>(scheduleTask.ScheduleTaskName);
             if (task != null)
             {
                 scheduleTask.LastStartUtc = DateTime.UtcNow;
@@ -166,6 +168,8 @@ public class ScheduleTaskController : BaseAdminController
             }
             else
             {
+                _logger.LogError("The {ScheduleTaskName} schedule task has not been registered",
+                    scheduleTask.ScheduleTaskName);
                 Error($"Task {scheduleTask.ScheduleTaskName} has not been registered");
             }
         }

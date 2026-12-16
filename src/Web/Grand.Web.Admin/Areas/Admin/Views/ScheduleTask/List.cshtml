@@ -50,8 +50,14 @@
 </admin-page>
 <script>
     $(document).ready(function () {
+        //run now is a post with the antiforgery token; a form, so the page follows the redirect with its notice
         $("#schedule-tasks-grid").on("click", ".run-now", function (e) {
+            e.preventDefault();
             showThrobber('@Html.Raw(JavaScriptEncoder.Default.Encode(Loc["Admin.System.ScheduleTasks.RunNow.Progress"]))');
+            var form = $('<form method="post"></form>').attr('action', $(this).attr('href'));
+            $('<input type="hidden" name="__RequestVerificationToken" />')
+                .val(addAntiForgeryToken({}).__RequestVerificationToken).appendTo(form);
+            form.appendTo('body').trigger('submit');
         });
     });
 </script>
