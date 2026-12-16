@@ -311,8 +311,94 @@ public class BaseOrderControllerTests
 
         Assert.IsInstanceOfType(result, typeof(FileContentResult));
         _pdfServiceMock.Verify(
-            p => p.PrintOrdersToPdf(It.IsAny<Stream>(), It.IsAny<IList<Order>>(), "lang-1", "vendor-A"),
+            p => p.PrintOrdersToPdf(It.IsAny<Stream>(), It.Is<IList<Order>>(l => l.Count == 1 && l[0].Id == "o1"),
+                "lang-1", "vendor-A"),
             Times.Once);
+    }
+
+    [TestMethod]
+    public async Task PdfInvoiceAll_AdminScope_PrintsTheSearchResultWithThePostedVendorId()
+    {
+        // Main admin has no default store/vendor: the posted filter and the search result go through unchanged.
+        var orders = new List<Order> { new() { Id = "o1" }, new() { Id = "o2" } };
+        var model = new OrderListModel { StoreId = "store-2", VendorId = "vendor-B" };
+        _orderViewModelServiceMock.Setup(v => v.PrepareOrders(model)).ReturnsAsync((IList<Order>)orders);
+
+        await _controller.PdfInvoiceAll(model);
+
+        Assert.AreEqual("store-2", model.StoreId);
+        _pdfServiceMock.Verify(
+            p => p.PrintOrdersToPdf(It.IsAny<Stream>(), orders, "lang-1", "vendor-B"),
+            Times.Once);
+    }
+
+    // PrepareOrders is stubbed over an installation-wide order set with the vendor filter of
+    // GetOrderQueryHandler: an empty VendorId matches every order, any other value only orders
+    // with an item of that vendor. The PDF content then depends on the VendorId the controller sends.
+    private (TestOrderController Controller, Mock<IPdfService> Pdf)
+        CreateVendorScopedController(string vendorId, IList<Order> installationOrders)
+    {
+        var workContextMock = new Mock<IWorkContext>();
+        workContextMock.Setup(w => w.WorkingLanguage).Returns(new Language { Id = "lang-1" });
+        workContextMock.Setup(w => w.CurrentVendor).Returns(new Domain.Vendors.Vendor { Id = vendorId });
+        var contextAccessorMock = new Mock<IContextAccessor>();
+        contextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
+
+        var viewModelServiceMock = new Mock<IOrderViewModelService>();
+        viewModelServiceMock.Setup(v => v.PrepareOrders(It.IsAny<OrderListModel>()))
+            .ReturnsAsync((OrderListModel m) => installationOrders
+                .Where(o => string.IsNullOrEmpty(m.VendorId) || o.OrderItems.Any(i => i.VendorId == m.VendorId))
+                .ToList());
+        var pdfMock = new Mock<IPdfService>();
+
+        var controller = new TestOrderController(viewModelServiceMock.Object, _orderServiceMock.Object,
+            new Mock<ITranslationService>().Object, contextAccessorMock.Object, pdfMock.Object,
+            new Grand.Web.AdminShared.Services.VendorOrderDataScope(contextAccessorMock.Object))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        return (controller, pdfMock);
+    }
+
+    private static Order OrderOf(string id, params string[] itemVendorIds)
+    {
+        var order = new Order { Id = id };
+        foreach (var vendorId in itemVendorIds)
+            order.OrderItems.Add(new OrderItem { VendorId = vendorId });
+        return order;
+    }
+
+    [TestMethod]
+    [DataRow(null, DisplayName = "no VendorId posted")]
+    [DataRow("", DisplayName = "empty VendorId posted")]
+    [DataRow("vendor-B", DisplayName = "another vendor's VendorId posted")]
+    public async Task PdfInvoiceAll_VendorScope_PrintsOnlyOrdersWithTheVendorsItems(string? postedVendorId)
+    {
+        var own = OrderOf("own", "vendor-A");
+        var mixed = OrderOf("mixed", "vendor-B", "vendor-A");
+        var foreign = OrderOf("foreign", "vendor-B");
+        var noVendor = OrderOf("no-vendor", "");
+        var (controller, pdf) = CreateVendorScopedController("vendor-A", [own, foreign, mixed, noVendor]);
+
+        var result = await controller.PdfInvoiceAll(new OrderListModel { VendorId = postedVendorId });
+
+        Assert.IsInstanceOfType(result, typeof(FileContentResult));
+        pdf.Verify(p => p.PrintOrdersToPdf(It.IsAny<Stream>(),
+                It.Is<IList<Order>>(l => l.Select(o => o.Id).SequenceEqual(new[] { "own", "mixed" })),
+                "lang-1", "vendor-A"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task PdfInvoiceAll_StoreScope_OverridesThePostedStoreId()
+    {
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns("store-1");
+        var model = new OrderListModel { StoreId = "store-2" };
+        _orderViewModelServiceMock.Setup(v => v.PrepareOrders(model))
+            .ReturnsAsync((IList<Order>)new List<Order>());
+
+        await _controller.PdfInvoiceAll(model);
+
+        Assert.AreEqual("store-1", model.StoreId);
     }
 
     [TestMethod]
