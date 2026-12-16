@@ -103,7 +103,7 @@ public class CollectionController : BaseApiController
         if (collection == null) return NotFound();
 
         var man = collection;
-        if (!TryApplyPatch(model, man)) return BadRequest(ModelState);
+        if (!await TryApplyPatch(model, man)) return BadRequest(ModelState);
         await _mediator.Send(new UpdateCollectionCommand { Model = man });
         return Ok();
     }

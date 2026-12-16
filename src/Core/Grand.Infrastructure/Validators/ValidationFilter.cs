@@ -32,8 +32,9 @@ public class ValidationFilter : IAsyncActionFilter
     /// <param name="next"></param>
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        //only in POST requests
-        if (!HttpMethods.IsPost(context.HttpContext.Request.Method))
+        //only in requests that carry a model: POST, PUT and PATCH
+        var method = context.HttpContext.Request.Method;
+        if (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method) && !HttpMethods.IsPatch(method))
         {
             await next();
             return;

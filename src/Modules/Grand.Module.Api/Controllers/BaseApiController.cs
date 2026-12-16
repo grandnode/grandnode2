@@ -1,4 +1,5 @@
-﻿using Grand.Domain.Customers;
+﻿using FluentValidation;
+using Grand.Domain.Customers;
 using Grand.Domain.Audit;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Audit;
@@ -30,11 +31,20 @@ public abstract class BaseApiController : ControllerBase
 
     /// <summary>
     ///     Applies the patch to the record; an operation it cannot apply, such as an unknown path or a value of the
-    ///     wrong type, becomes a model error and the record must not be saved
+    ///     wrong type, becomes a model error and the record must not be saved. The patched record is then validated
+    ///     like a PUT body, because the validation filter only sees the patch document
     /// </summary>
-    protected bool TryApplyPatch<T>(JsonPatchDocument<T> patch, T record) where T : class
+    protected async Task<bool> TryApplyPatch<T>(JsonPatchDocument<T> patch, T record) where T : class
     {
         patch.ApplyTo(record, error => ModelState.AddModelError(error.Operation?.path ?? "", error.ErrorMessage));
+        if (!ModelState.IsValid) return false;
+
+        var validator = HttpContext.RequestServices.GetService<IValidator<T>>();
+        if (validator is null) return true;
+
+        var result = await validator.ValidateAsync(record, HttpContext.RequestAborted);
+        foreach (var error in result.Errors)
+            ModelState.AddModelError(error.PropertyName, error.ErrorMessage);
         return ModelState.IsValid;
     }
 
