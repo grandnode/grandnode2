@@ -1,8 +1,10 @@
 ﻿using FluentValidation;
 using Grand.Module.Api.DTOs.Catalog;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Collections;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Common;
 using Grand.Infrastructure.Validators;
 
 namespace Grand.Module.Api.Validators.Catalog;
@@ -27,6 +29,16 @@ public class CollectionValidator : BaseGrandValidator<CollectionDto>
 
             return true;
         }).WithMessage(translationService.GetResource("Api.Catalog.Collection.Fields.PictureId.NotExists"));
+
+        RuleFor(x => x).MustAsync(async (x, _, _) =>
+        {
+            if (string.IsNullOrEmpty(x.PictureId))
+                return true;
+
+            //a picture is uploaded for the collection with its reference and id, a new collection has none yet
+            var currentPictureId = string.IsNullOrEmpty(x.Id) ? null : (await collectionService.GetCollectionById(x.Id))?.PictureId;
+            return await pictureService.MayUsePicture(x.PictureId, currentPictureId, Reference.Collection, x.Id);
+        }).WithMessage(translationService.GetResource("Api.Catalog.Collection.Fields.PictureId.NotOwned"));
 
         RuleFor(x => x).MustAsync(async (x, _, _) =>
         {

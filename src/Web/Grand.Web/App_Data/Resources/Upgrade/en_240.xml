@@ -561,4 +561,7 @@
 	<Resource Name="MerchandiseReturns.QuantityExceeded" Area="Front">
 		<Value>Your merchandise return has not been submitted because the quantity is more than you can still return.</Value>
 	</Resource>
+	<Resource Name="Admin.Picture.NotOwned" Area="Admin">
+		<Value>This picture was not uploaded for this record. Upload it again on this page.</Value>
+	</Resource>
 </Language>

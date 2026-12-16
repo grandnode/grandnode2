@@ -80,7 +80,7 @@ public partial class InstallationService
         //oldest first: the storefront lists news by CreatedOnUtc, which is the insert time
         foreach (var (item, image) in news.OrderBy(n => n.Item.StartDateUtc))
         {
-            item.PictureId = (await InsertSamplePicture(image, item.Title, Reference.None, item.Id, item.Title)).Id;
+            item.PictureId = (await InsertSamplePicture(image, item.Title, Reference.News, item.Id, item.Title)).Id;
             await _newsItemRepository.InsertAsync(item);
             await InsertSlug(item.Id, EntityTypes.NewsItem, item.Title, seName => item.SeName = seName);
             await _newsItemRepository.UpdateAsync(item);

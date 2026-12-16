@@ -1,8 +1,10 @@
 ﻿using FluentValidation;
 using Grand.Module.Api.DTOs.Catalog;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Common;
 using Grand.Infrastructure.Validators;
 
 namespace Grand.Module.Api.Validators.Catalog;
@@ -27,6 +29,16 @@ public class CategoryValidator : BaseGrandValidator<CategoryDto>
 
             return true;
         }).WithMessage(translationService.GetResource("Api.Catalog.Category.Fields.PictureId.NotExists"));
+
+        RuleFor(x => x).MustAsync(async (x, _, _) =>
+        {
+            if (string.IsNullOrEmpty(x.PictureId))
+                return true;
+
+            //a picture is uploaded for the category with its reference and id, a new category has none yet
+            var currentPictureId = string.IsNullOrEmpty(x.Id) ? null : (await categoryService.GetCategoryById(x.Id))?.PictureId;
+            return await pictureService.MayUsePicture(x.PictureId, currentPictureId, Reference.Category, x.Id);
+        }).WithMessage(translationService.GetResource("Api.Catalog.Category.Fields.PictureId.NotOwned"));
 
         RuleFor(x => x).MustAsync(async (x, _, _) =>
         {

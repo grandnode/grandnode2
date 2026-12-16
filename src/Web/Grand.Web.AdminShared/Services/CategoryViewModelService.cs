@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Categories;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Localization;
@@ -7,6 +8,7 @@ using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Discounts;
 using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
@@ -128,6 +130,8 @@ public class CategoryViewModelService : ICategoryViewModelService
     public async Task<Category> InsertCategoryModel(CategoryModel model)
     {
         var category = model.ToEntity();
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        category.PictureId = "";
         var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCategories);
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
@@ -140,9 +144,6 @@ public class CategoryViewModelService : ICategoryViewModelService
         await _categoryService.InsertCategory(category);
         await _seNameService.SaveSeName(category);
 
-        //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(category.PictureId, category.Name);
-
         return category;
     }
 
@@ -150,6 +151,8 @@ public class CategoryViewModelService : ICategoryViewModelService
     {
         var prevPictureId = category.PictureId;
         category = model.ToEntity(category);
+        category.PictureId = await _pictureService.AcceptPictureId(category.PictureId, prevPictureId, Reference.Category,
+            category.Id);
 
         category.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, category, x => x.Name);
         category.SeName = await _seNameService.ValidateSeName(category, model.SeName, category.Name, true);
@@ -176,15 +179,10 @@ public class CategoryViewModelService : ICategoryViewModelService
         await _seNameService.SaveSeName(category);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != category.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, category.PictureId, Reference.Category, category.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(category.PictureId, category.Name);
+        await _pictureService.UpdatePictureSeoName(category.PictureId, Reference.Category, category.Id, category.Name);
 
         return category;
     }

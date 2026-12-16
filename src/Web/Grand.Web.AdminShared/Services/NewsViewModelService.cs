@@ -1,9 +1,11 @@
-﻿using Grand.Business.Core.Interfaces.Cms;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Cms;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Common.Seo;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Common;
 using Grand.Domain.News;
 using Grand.SharedKernel.Extensions;
 using Grand.Web.AdminShared.Extensions;
@@ -63,6 +65,8 @@ public class NewsViewModelService : INewsViewModelService
     public virtual async Task<NewsItem> InsertNewsItemModel(NewsItemModel model)
     {
         var newsItem = model.ToEntity(_dateTimeService);
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        newsItem.PictureId = "";
 
         newsItem.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, newsItem, x => x.Title);
         newsItem.SeName = await _seNameService.ValidateSeName(newsItem, model.SeName, newsItem.Title, true);
@@ -71,8 +75,6 @@ public class NewsViewModelService : INewsViewModelService
         //search engine name
         await _seNameService.SaveSeName(newsItem);
 
-        //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(newsItem.PictureId, newsItem.Title);
         return newsItem;
     }
 
@@ -80,7 +82,9 @@ public class NewsViewModelService : INewsViewModelService
     {
         var prevPictureId = newsItem.PictureId;
         newsItem = model.ToEntity(newsItem, _dateTimeService);
-        
+        newsItem.PictureId = await _pictureService.AcceptPictureId(newsItem.PictureId, prevPictureId, Reference.News,
+            newsItem.Id);
+
         newsItem.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, newsItem, x => x.Title);
         newsItem.SeName = await _seNameService.ValidateSeName(newsItem, model.SeName, newsItem.Title, true);
 
@@ -89,15 +93,10 @@ public class NewsViewModelService : INewsViewModelService
         await _seNameService.SaveSeName(newsItem);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != newsItem.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, newsItem.PictureId, Reference.News, newsItem.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(newsItem.PictureId, newsItem.Title);
+        await _pictureService.UpdatePictureSeoName(newsItem.PictureId, Reference.News, newsItem.Id, newsItem.Title);
         return newsItem;
     }
 
