@@ -110,7 +110,7 @@ public class CustomerGroupController : BaseApiController
         var cr = customerGroup;
         if (cr!.IsSystem) return BadRequest(ModelState);
 
-        if (!TryApplyPatch(model, cr)) return BadRequest(ModelState);
+        if (!await TryApplyPatch(model, cr)) return BadRequest(ModelState);
         await _mediator.Send(new UpdateCustomerGroupCommand { Model = cr });
         return Ok();
     }
