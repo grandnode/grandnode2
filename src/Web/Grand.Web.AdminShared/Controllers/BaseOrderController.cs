@@ -113,18 +113,18 @@ public abstract class BaseOrderController(
     [HttpPost]
     public async Task<IActionResult> PdfInvoiceAll(OrderListModel model)
     {
+        // The posted filter is client-controlled: force the panel's own store/vendor exactly as
+        // OrderList does, otherwise an omitted VendorId searches every order in the installation.
+        if (scope.DefaultStoreId is not null) model.StoreId = scope.DefaultStoreId;
+        if (scope.DefaultVendorId is not null) model.VendorId = scope.DefaultVendorId;
+
         var orders = await orderViewModelService.PrepareOrders(model);
-        // Store's original code post-filtered by StoreId here even though PrepareOrders already
-        // takes model.StoreId as a search filter - keep the extra filter for defense in depth,
-        // matching Store's original exactly; harmless no-op for Admin/Vendor (DefaultStoreId null).
-        if (scope.DefaultStoreId is not null)
-            orders = orders.Where(x => x.StoreId == scope.DefaultStoreId).ToList();
 
         byte[] bytes;
         using (var stream = new MemoryStream())
         {
             await pdfService.PrintOrdersToPdf(stream, orders, contextAccessor.WorkContext.WorkingLanguage.Id,
-                scope.DefaultVendorId ?? model.VendorId);
+                model.VendorId);
             bytes = stream.ToArray();
         }
 
