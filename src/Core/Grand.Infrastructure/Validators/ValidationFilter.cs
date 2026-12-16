@@ -3,6 +3,7 @@ using Grand.SharedKernel.Extensions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Grand.Infrastructure.Validators;
 
@@ -32,30 +33,16 @@ public class ValidationFilter : IAsyncActionFilter
     /// <param name="next"></param>
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        //only in POST requests
-        if (!HttpMethods.IsPost(context.HttpContext.Request.Method))
+        //only in requests that carry a model: POST, PUT and PATCH
+        var method = context.HttpContext.Request.Method;
+        if (!HttpMethods.IsPost(method) && !HttpMethods.IsPut(method) && !HttpMethods.IsPatch(method))
         {
             await next();
             return;
         }
 
         foreach (var argument in context.ActionArguments.Where(x => !CommonHelper.IsSimpleType(x.Value?.GetType())))
-        {
-            var targetType = argument.Value!.GetType();
-            var implementedInterfaces = new[] { targetType }.Concat(targetType.GetInterfaces()).ToArray();
-            foreach (var interfaceType in implementedInterfaces)
-            {
-                var genericType = typeof(IValidator<>).MakeGenericType(interfaceType);
-                var validator = (IValidator)_serviceProvider.GetService(genericType);
-                if (validator is null) continue;
-
-                var contextValidator = new ValidationContext<object>(argument.Value);
-                var result = await validator.ValidateAsync(contextValidator);
-                if (result.IsValid) continue;
-                foreach (var error in result.Errors)
-                    context.ModelState.AddModelError(error.PropertyName, error.ErrorMessage);
-            }
-        }
+            await ValidateModel(_serviceProvider, argument.Value!, context.ModelState);
 
         var hasJsonData = context.HttpContext.Request.ContentType?.Contains("application/json") ?? false;
         if (hasJsonData && !context.ModelState.IsValid)
@@ -65,6 +52,26 @@ public class ValidationFilter : IAsyncActionFilter
         }
 
         await next();
+    }
+
+    /// <summary>
+    ///     Runs the validators registered for the model's type and for each interface it implements, and adds their
+    ///     errors to the model state
+    /// </summary>
+    public static async Task ValidateModel(IServiceProvider serviceProvider, object model,
+        ModelStateDictionary modelState)
+    {
+        var targetType = model.GetType();
+        foreach (var interfaceType in new[] { targetType }.Concat(targetType.GetInterfaces()))
+        {
+            var genericType = typeof(IValidator<>).MakeGenericType(interfaceType);
+            var validator = (IValidator)serviceProvider.GetService(genericType);
+            if (validator is null) continue;
+
+            var result = await validator.ValidateAsync(new ValidationContext<object>(model));
+            foreach (var error in result.Errors)
+                modelState.AddModelError(error.PropertyName, error.ErrorMessage);
+        }
     }
 
     #endregion
