@@ -1,6 +1,10 @@
 ﻿using FluentValidation;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Localization;
+using Grand.Business.Core.Interfaces.Marketing.Courses;
+using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Common;
 using Grand.Infrastructure.Validators;
 using Grand.Web.AdminShared.Models.Courses;
 
@@ -12,7 +16,9 @@ public class CourseValidator : BaseGrandValidator<CourseModel>
         IEnumerable<IValidatorConsumer<CourseModel>> validators,
         ITranslationService translationService,
         IProductService productService,
-        IProductCourseService productCourseService)
+        IProductCourseService productCourseService,
+        IPictureService pictureService,
+        ICourseService courseService)
         : base(validators)
     {
         RuleFor(x => x.Name).NotEmpty()
@@ -42,5 +48,12 @@ public class CourseValidator : BaseGrandValidator<CourseModel>
 
             return true;
         }).WithMessage(translationService.GetResource("Admin.Courses.Course.Fields.ProductId.Assigned"));
+        RuleFor(x => x.PictureId).MustAsync(async (x, pictureId, _) =>
+        {
+            if (string.IsNullOrEmpty(pictureId)) return true;
+
+            var course = await courseService.GetById(x.Id);
+            return await pictureService.MayUsePicture(pictureId, course?.PictureId, Reference.Course, x.Id);
+        }).WithMessage(translationService.GetResource("Admin.Picture.NotOwned"));
     }
 }

@@ -1,3 +1,4 @@
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Collections;
@@ -9,21 +10,26 @@ using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Common.Seo;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Blogs;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
+using Grand.Domain.Courses;
 using Grand.Domain.Discounts;
 using Grand.Domain.Media;
 using Grand.Domain.News;
+using Grand.Domain.Vendors;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Mapper;
 using Grand.Mapping;
-using Grand.Web.AdminShared.Extensions;
+using Grand.Mediator;
 using Grand.Web.AdminShared.Mapper;
 using Grand.Web.AdminShared.Models.Blogs;
 using Grand.Web.AdminShared.Models.Catalog;
+using Grand.Web.AdminShared.Models.Courses;
 using Grand.Web.AdminShared.Models.News;
+using Grand.Web.AdminShared.Models.Vendors;
 using Grand.Web.AdminShared.Services;
 using Grand.Web.Common.Localization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -56,6 +62,10 @@ public class PictureOwnershipTests
             cfg.AddProfile<CollectionProfile>();
             cfg.AddProfile<BlogPostProfile>();
             cfg.AddProfile<NewsItemProfile>();
+            cfg.AddProfile<VendorProfile>();
+            cfg.AddProfile<AddressProfile>();
+            cfg.AddProfile<CourseProfile>();
+            cfg.AddProfile<CourseLessonProfile>();
         }));
 
         _pictureServiceMock.Setup(x => x.GetPictureById(It.IsAny<string>()))
@@ -146,12 +156,63 @@ public class PictureOwnershipTests
     [TestMethod]
     public async Task DeleteReplacedPicture_PictureWithoutReference_IsDeleted()
     {
-        //the installer stores sample news pictures with the item id but no reference
+        //older installs stored sample news pictures with the item id but no reference
         AddPicture(Legacy, Reference.None, "news-1");
 
         await _pictureServiceMock.Object.DeleteReplacedPicture(Legacy, "", Reference.News, "news-1");
 
         VerifyDeleted(Legacy);
+    }
+
+    [TestMethod]
+    public async Task DeleteReplacedPicture_PictureWithoutOwner_IsDeleted()
+    {
+        await _pictureServiceMock.Object.DeleteReplacedPicture(Imported, "", Reference.Category, "cat-1");
+
+        VerifyDeleted(Imported);
+    }
+
+    [TestMethod]
+    public async Task DeleteReplacedPicture_PictureWithoutReferenceOfAnotherRecord_IsNotDeleted()
+    {
+        AddPicture(Legacy, Reference.None, "news-2");
+
+        await _pictureServiceMock.Object.DeleteReplacedPicture(Legacy, "", Reference.Category, "cat-1");
+
+        VerifyUntouched(Legacy);
+    }
+
+    [TestMethod]
+    public async Task AcceptPictureId_PictureWithoutReferenceSavedForTheRecord_IsAccepted()
+    {
+        AddPicture(Legacy, Reference.None, "news-1");
+
+        Assert.AreEqual(Legacy, await _pictureServiceMock.Object.AcceptPictureId(Legacy, "", Reference.News, "news-1"));
+    }
+
+    [TestMethod]
+    public async Task UpdatePictureSeoName_PictureOfAnotherRecord_IsNotRenamed()
+    {
+        AddPicture(Legacy, Reference.None, "news-2");
+
+        await _pictureServiceMock.Object.UpdatePictureSeoName(Foreign, Reference.Category, "cat-1", "name");
+        await _pictureServiceMock.Object.UpdatePictureSeoName(Legacy, Reference.Category, "cat-1", "name");
+
+        VerifyUntouched(Foreign);
+        VerifyUntouched(Legacy);
+    }
+
+    [TestMethod]
+    public async Task UpdatePictureSeoName_OwnAndUnownedPicture_AreRenamed()
+    {
+        AddPicture(Own, Reference.Category, "cat-1");
+        _pictureServiceMock.Setup(x => x.GetPictureSeName("name")).Returns("name");
+
+        await _pictureServiceMock.Object.UpdatePictureSeoName(Own, Reference.Category, "cat-1", "name");
+        await _pictureServiceMock.Object.UpdatePictureSeoName(Imported, Reference.Category, "cat-1", "name");
+
+        _pictureServiceMock.Verify(x => x.SetSeoFilename(_pictures[Own], "name"), Times.Once);
+        _pictureServiceMock.Verify(x => x.SetSeoFilename(_pictures[Imported], "name"), Times.Once);
     }
 
     #endregion
@@ -200,6 +261,18 @@ public class PictureOwnershipTests
             new CategoryModel { Id = "cat-1", Name = "c", PictureId = "" });
 
         Assert.AreEqual("", category.PictureId);
+        VerifyUntouched(Foreign);
+    }
+
+    [TestMethod]
+    public async Task Category_Update_KeepingAForeignStoredPicture_DoesNotRenameIt()
+    {
+        var category = new Category { Id = "cat-1", Name = "c", PictureId = Foreign };
+
+        await CreateCategoryService().UpdateCategoryModel(category,
+            new CategoryModel { Id = "cat-1", Name = "c", PictureId = Foreign });
+
+        Assert.AreEqual(Foreign, category.PictureId);
         VerifyUntouched(Foreign);
     }
 
@@ -459,6 +532,154 @@ public class PictureOwnershipTests
             new NewsItemModel { Id = "news-1", Title = "t", PictureId = Own });
 
         Assert.AreEqual(Own, newsItem.PictureId);
+        VerifyDeleted(Legacy);
+    }
+
+    #endregion
+
+    #region Vendor
+
+    private VendorViewModelService CreateVendorService() => new(
+        _discountServiceMock.Object, new Mock<IVendorService>().Object, new Mock<ICustomerService>().Object,
+        new Mock<ITranslationService>().Object, _dateTimeServiceMock.Object, new Mock<ICountryService>().Object,
+        new Mock<IStoreService>().Object, _pictureServiceMock.Object, new Mock<IMediator>().Object,
+        new VendorSettings(), _seNameServiceMock.Object);
+
+    [TestMethod]
+    public async Task Vendor_Insert_PostedPictureId_IsIgnored()
+    {
+        var vendor = await CreateVendorService().InsertVendorModel(new VendorModel { Name = "v", PictureId = Imported });
+
+        Assert.AreEqual("", vendor.PictureId);
+        VerifyUntouched(Imported);
+    }
+
+    [TestMethod]
+    [DataRow(Foreign)]
+    [DataRow(Imported)]
+    public async Task Vendor_Update_PictureOfAnotherRecord_IsIgnored(string postedId)
+    {
+        AddPicture(Own, Reference.Vendor, "vendor-1");
+        var vendor = new Vendor { Id = "vendor-1", Name = "v", PictureId = Own };
+
+        await CreateVendorService().UpdateVendorModel(vendor,
+            new VendorModel { Id = "vendor-1", Name = "v", PictureId = postedId });
+
+        Assert.AreEqual(Own, vendor.PictureId);
+        _pictureServiceMock.Verify(x => x.DeletePicture(It.IsAny<Picture>()), Times.Never);
+        VerifyUntouched(postedId);
+    }
+
+    [TestMethod]
+    public async Task Vendor_Update_OwnUpload_ReplacesThePreviousPicture()
+    {
+        AddPicture(Legacy);
+        AddPicture(Own, Reference.Vendor, "vendor-1");
+        var vendor = new Vendor { Id = "vendor-1", Name = "v", PictureId = Legacy };
+
+        await CreateVendorService().UpdateVendorModel(vendor,
+            new VendorModel { Id = "vendor-1", Name = "v", PictureId = Own });
+
+        Assert.AreEqual(Own, vendor.PictureId);
+        VerifyDeleted(Legacy);
+    }
+
+    #endregion
+
+    #region Course and lesson
+
+    private CourseViewModelService CreateCourseService() => new(
+        new Mock<ICourseService>().Object, new Mock<ICourseLevelService>().Object,
+        new Mock<ICourseLessonService>().Object, new Mock<ICourseSubjectService>().Object, _pictureServiceMock.Object,
+        new Mock<ITranslationService>().Object, new Mock<IProductCourseService>().Object,
+        new Mock<IDownloadService>().Object, new Mock<IProductService>().Object, new Mock<IStoreService>().Object,
+        new Mock<IVendorService>().Object, _seNameServiceMock.Object, new Mock<IEnumTranslationService>().Object);
+
+    [TestMethod]
+    public async Task Course_Insert_PostedPictureId_IsIgnored()
+    {
+        var course = await CreateCourseService().InsertCourseModel(new CourseModel { Name = "c", PictureId = Imported });
+
+        Assert.AreEqual("", course.PictureId);
+        VerifyUntouched(Imported);
+    }
+
+    [TestMethod]
+    [DataRow(Foreign)]
+    [DataRow(Imported)]
+    public async Task Course_Update_PictureOfAnotherRecord_IsIgnored(string postedId)
+    {
+        AddPicture(Own, Reference.Course, "course-1");
+        var course = new Course { Id = "course-1", Name = "c", PictureId = Own };
+
+        await CreateCourseService().UpdateCourseModel(course,
+            new CourseModel { Id = "course-1", Name = "c", PictureId = postedId });
+
+        Assert.AreEqual(Own, course.PictureId);
+        _pictureServiceMock.Verify(x => x.DeletePicture(It.IsAny<Picture>()), Times.Never);
+        VerifyUntouched(postedId);
+    }
+
+    [TestMethod]
+    public async Task Course_Update_OwnUpload_ReplacesThePreviousPicture()
+    {
+        AddPicture(Legacy);
+        AddPicture(Own, Reference.Course, "course-1");
+        var course = new Course { Id = "course-1", Name = "c", PictureId = Legacy };
+
+        await CreateCourseService().UpdateCourseModel(course,
+            new CourseModel { Id = "course-1", Name = "c", PictureId = Own });
+
+        Assert.AreEqual(Own, course.PictureId);
+        VerifyDeleted(Legacy);
+    }
+
+    [TestMethod]
+    public async Task Lesson_Insert_UploadForItsCourse_IsKept()
+    {
+        AddPicture(Own, Reference.Course, "course-1");
+
+        var lesson = await CreateCourseService().InsertCourseLessonModel(
+            new CourseLessonModel { Name = "l", CourseId = "course-1", PictureId = Own });
+
+        Assert.AreEqual(Own, lesson.PictureId);
+    }
+
+    [TestMethod]
+    public async Task Lesson_Insert_PictureOfAnotherRecord_IsIgnored()
+    {
+        var lesson = await CreateCourseService().InsertCourseLessonModel(
+            new CourseLessonModel { Name = "l", CourseId = "course-1", PictureId = Foreign });
+
+        Assert.IsTrue(string.IsNullOrEmpty(lesson.PictureId));
+    }
+
+    [TestMethod]
+    public async Task Lesson_Update_UploadForAnotherCourse_IsIgnored()
+    {
+        AddPicture(Own, Reference.Course, "course-1");
+        AddPicture("other-course", Reference.Course, "course-2");
+        var lesson = new CourseLesson { Id = "lesson-1", CourseId = "course-1", Name = "l", PictureId = Own };
+
+        //a posted course id does not let the lesson take a picture of another course
+        await CreateCourseService().UpdateCourseLessonModel(lesson,
+            new CourseLessonModel { Id = "lesson-1", CourseId = "course-2", Name = "l", PictureId = "other-course" });
+
+        Assert.AreEqual(Own, lesson.PictureId);
+        VerifyUntouched(Own);
+    }
+
+    [TestMethod]
+    public async Task Lesson_Update_UploadForItsCourse_ReplacesThePreviousPicture()
+    {
+        AddPicture(Legacy);
+        AddPicture(Own, Reference.Course, "course-1");
+        var lesson = new CourseLesson { Id = "lesson-1", CourseId = "course-1", Name = "l", PictureId = Legacy };
+
+        await CreateCourseService().UpdateCourseLessonModel(lesson,
+            new CourseLessonModel { Id = "lesson-1", CourseId = "course-1", Name = "l", PictureId = Own });
+
+        Assert.AreEqual(Own, lesson.PictureId);
         VerifyDeleted(Legacy);
     }
 

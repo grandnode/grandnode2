@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Products;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Common.Seo;
 using Grand.Business.Core.Interfaces.Common.Stores;
@@ -6,6 +7,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Courses;
 using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
@@ -53,6 +55,8 @@ public class CourseViewModelService(
     public virtual async Task<Course> InsertCourseModel(CourseModel model)
     {
         var course = model.ToEntity();
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        course.PictureId = "";
 
         //locales
         course.Locales = await seNameService.TranslationSeNameProperties(model.Locales, course, x => x.Name);
@@ -60,9 +64,6 @@ public class CourseViewModelService(
         
         await courseService.Insert(course);
         await seNameService.SaveSeName(course);
-        
-        //update picture seo file name
-        await pictureService.UpdatePictureSeoNames(course.PictureId, course.Name);
 
         //course on the product 
         if (!string.IsNullOrEmpty(course.ProductId))
@@ -77,6 +78,7 @@ public class CourseViewModelService(
         var prevProductId = course.ProductId;
 
         course = model.ToEntity(course);
+        course.PictureId = await pictureService.AcceptPictureId(course.PictureId, prevPictureId, Reference.Course, course.Id);
         
         //locales
         course.Locales = await seNameService.TranslationSeNameProperties(model.Locales, course, x => x.Name);
@@ -88,15 +90,10 @@ public class CourseViewModelService(
         await seNameService.SaveSeName(course);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != course.PictureId)
-        {
-            var prevPicture = await pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await pictureService.DeletePicture(prevPicture);
-        }
+        await pictureService.DeleteReplacedPicture(prevPictureId, course.PictureId, Reference.Course, course.Id);
 
         //update picture seo file name
-        await pictureService.UpdatePictureSeoNames(course.PictureId, course.Name);
+        await pictureService.UpdatePictureSeoName(course.PictureId, Reference.Course, course.Id, course.Name);
 
         //course on the product 
         if (!string.IsNullOrEmpty(prevProductId))
@@ -133,6 +130,8 @@ public class CourseViewModelService(
     public virtual async Task<CourseLesson> InsertCourseLessonModel(CourseLessonModel model)
     {
         var lesson = model.ToEntity();
+        //a lesson's picture is uploaded for its course
+        lesson.PictureId = await pictureService.AcceptPictureId(lesson.PictureId, null, Reference.Course, lesson.CourseId);
         await courseLessonService.Insert(lesson);
 
         return lesson;
@@ -144,16 +143,13 @@ public class CourseViewModelService(
         var prevVideoFile = lesson.VideoFile;
 
         var prevPictureId = lesson.PictureId;
+        var courseId = lesson.CourseId;
         lesson = model.ToEntity(lesson);
+        lesson.PictureId = await pictureService.AcceptPictureId(lesson.PictureId, prevPictureId, Reference.Course, courseId);
         await courseLessonService.Update(lesson);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != lesson.PictureId)
-        {
-            var prevPicture = await pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await pictureService.DeletePicture(prevPicture);
-        }
+        await pictureService.DeleteReplacedPicture(prevPictureId, lesson.PictureId, Reference.Course, courseId);
 
         //delete an old "attachment" file (if deleted or updated)
         if (!string.IsNullOrEmpty(prevAttachmentId) && prevAttachmentId != lesson.AttachmentId)
