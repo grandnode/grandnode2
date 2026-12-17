@@ -11,10 +11,12 @@ using Grand.Domain.Customers;
 using Grand.Domain.Media;
 using Grand.Domain.Orders;
 using Grand.Infrastructure;
+using Grand.Mediator;
 using Grand.SharedKernel.Attributes;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
 using Grand.Web.Extensions;
+using Grand.Web.Features.Models.Products;
 using Grand.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 using System.IO.Compression;
@@ -60,15 +62,11 @@ public class DownloadController : BasePublicController
     }
 
     [HttpGet]
-    public virtual async Task<IActionResult> Sample(string productId,
-        [FromServices] IAclService aclService,
-        [FromServices] IPermissionService permissionService,
-        [FromServices] CatalogSettings catalogSettings)
+    public virtual async Task<IActionResult> Sample(string productId, [FromServices] IMediator mediator)
     {
         //a product the customer may not see answers the same as a missing one
-        var product = await _productService.GetProductById(productId);
-        if (product == null ||
-            !await product.CanViewOnStorefront(_contextAccessor, aclService, permissionService, catalogSettings))
+        var product = await mediator.Send(new GetStorefrontProduct { ProductId = productId });
+        if (product == null)
             return NotFound();
 
         if (!product.HasSampleDownload)

@@ -69,16 +69,19 @@ public class ProductControllerRestrictedProductTests
         translationMock.Setup(x => x.GetResource(It.IsAny<string>())).Returns("resource");
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(true);
+        var catalogSettings = new CatalogSettings { EmailAFriendEnabled = true, AskQuestionOnProduct = true };
+        var permissionService = new Mock<IPermissionService>().Object;
+        _mediatorMock.AnswerStorefrontProduct(_productServiceMock.Object, contextAccessorMock.Object,
+            _aclServiceMock.Object, permissionService, catalogSettings);
 
         _controller = new ProductController(
             _productServiceMock.Object,
             contextAccessorMock.Object,
             translationMock.Object,
             new Mock<IRecentlyViewedProductsService>().Object,
-            _aclServiceMock.Object,
-            new Mock<IPermissionService>().Object,
+            permissionService,
             _mediatorMock.Object,
-            new CatalogSettings { EmailAFriendEnabled = true, AskQuestionOnProduct = true },
+            catalogSettings,
             new CaptchaSettings(),
             new Mock<IGuestCustomerPersistence>().Object,
             new Mock<ILogger<ProductController>>().Object) {

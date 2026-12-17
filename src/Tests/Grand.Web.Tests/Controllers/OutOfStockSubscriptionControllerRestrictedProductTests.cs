@@ -49,25 +49,26 @@ public class OutOfStockSubscriptionControllerRestrictedProductTests
 
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(true);
+        var mediatorMock = new Mock<IMediator>();
+        mediatorMock.AnswerStorefrontProduct(productService.Object, context.Object, _aclServiceMock.Object,
+            new Mock<IPermissionService>().Object, new CatalogSettings());
 
         _controller = new OutOfStockSubscriptionController(productService.Object, context.Object, groups.Object,
             new Mock<IRequestTranslationService>().Object, _subscriptionServiceMock.Object,
             new Mock<IProductAttributeFormatter>().Object, new Mock<IStockQuantityService>().Object,
-            new Mock<IMediator>().Object, new CustomerSettings(), new ShoppingCartSettings()) {
+            mediatorMock.Object, new CustomerSettings(), new ShoppingCartSettings()) {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
     }
 
     private Task<IActionResult> SubscribePopup()
     {
-        return _controller.SubscribePopup(new ProductModel { ProductId = "p1" }, _aclServiceMock.Object,
-            new Mock<IPermissionService>().Object, new CatalogSettings());
+        return _controller.SubscribePopup(new ProductModel { ProductId = "p1" });
     }
 
     private Task<IActionResult> SubscribeButton()
     {
-        return _controller.SubscribeButton("p1", null, _aclServiceMock.Object, new Mock<IPermissionService>().Object,
-            new CatalogSettings());
+        return _controller.SubscribeButton("p1", null);
     }
 
     [TestMethod]

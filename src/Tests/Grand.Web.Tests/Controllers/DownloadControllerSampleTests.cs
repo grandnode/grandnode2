@@ -7,6 +7,7 @@ using Grand.Domain.Catalog;
 using Grand.Domain.Customers;
 using Grand.Domain.Media;
 using Grand.Infrastructure;
+using Grand.Mediator;
 using Grand.Web.Common.Localization;
 using Grand.Web.Controllers;
 using Grand.Web.Services;
@@ -25,6 +26,7 @@ public class DownloadControllerSampleTests
 {
     private readonly Mock<IAclService> _aclServiceMock = new();
     private readonly DownloadController _controller;
+    private readonly Mock<IMediator> _mediatorMock = new();
 
     public DownloadControllerSampleTests()
     {
@@ -48,6 +50,8 @@ public class DownloadControllerSampleTests
 
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(true);
+        _mediatorMock.AnswerStorefrontProduct(productService.Object, context.Object, _aclServiceMock.Object,
+            new Mock<IPermissionService>().Object, new CatalogSettings());
 
         _controller = new DownloadController(downloads.Object, productService.Object, new Mock<IOrderService>().Object,
             new Mock<IMerchandiseReturnService>().Object, context.Object,
@@ -59,8 +63,7 @@ public class DownloadControllerSampleTests
 
     private Task<IActionResult> Sample()
     {
-        return _controller.Sample("p1", _aclServiceMock.Object, new Mock<IPermissionService>().Object,
-            new CatalogSettings());
+        return _controller.Sample("p1", _mediatorMock.Object);
     }
 
     [TestMethod]
