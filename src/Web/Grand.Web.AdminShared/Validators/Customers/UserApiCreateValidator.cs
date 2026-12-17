@@ -1,5 +1,7 @@
 ﻿using FluentValidation;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Customers;
+using Grand.Infrastructure;
 using Grand.Infrastructure.Validators;
 using Grand.Web.AdminShared.Models.Customers;
 using Grand.Web.Common.Localization;
@@ -13,7 +15,7 @@ public class UserApiCreateValidator : BaseGrandValidator<UserApiCreateModel>
     public UserApiCreateValidator(
         IEnumerable<IValidatorConsumer<UserApiCreateModel>> validators,
         IRequestTranslationService translationService, ICustomerService customerService,
-        IUserApiService userApiService)
+        IUserApiService userApiService, IGroupService groupService, IContextAccessor contextAccessor)
         : base(validators)
     {
         RuleFor(x => x.Password).NotEmpty()
@@ -31,6 +33,15 @@ public class UserApiCreateValidator : BaseGrandValidator<UserApiCreateModel>
 
             return false;
         }).WithMessage(translationService.GetResource("Admin.System.UserApi.Email.CustomerNotExist"));
+        RuleFor(x => x.Email).MustAsync(async (email, _) =>
+            {
+                if (string.IsNullOrEmpty(email))
+                    return true;
+                var customer = await customerService.GetCustomerByEmail(email.ToLowerInvariant());
+                return customer == null || await groupService.IsAdmin(contextAccessor.WorkContext.CurrentCustomer) ||
+                       !await groupService.IsAdmin(customer);
+            })
+            .WithMessage("Only administrators can manage an API user of an administrator");
         RuleFor(x => x.Email).MustAsync(async (email, _) =>
                 string.IsNullOrEmpty(email) || await userApiService.GetUserByEmail(email) == null)
             .WithMessage(translationService.GetResource("Admin.System.UserApi.Email.Registered"));
