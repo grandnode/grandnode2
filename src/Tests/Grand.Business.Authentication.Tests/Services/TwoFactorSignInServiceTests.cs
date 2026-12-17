@@ -3,6 +3,7 @@ using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Utilities.Authentication;
+using Grand.Business.Core.Utilities.Customers;
 using Grand.Data;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
@@ -123,11 +124,11 @@ public class TwoFactorSignInServiceTests
     }
 
     [TestMethod]
-    public async Task CheckedUnderTheCustomersLock()
+    public async Task CheckedUnderTheLockOfThePasswordCheck()
     {
         await _service.CheckCode(Loaded(), "123456", Type);
 
-        _resourceLock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "TwoFactorSignIn:c1"),
+        _resourceLock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == CustomerLoginLock.Key("c1")),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 }

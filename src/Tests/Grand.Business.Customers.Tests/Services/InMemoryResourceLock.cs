@@ -1,7 +1,7 @@
 ﻿using Grand.Data;
 using System.Collections.Concurrent;
 
-namespace Grand.Business.Customers.Tests.Handler;
+namespace Grand.Business.Customers.Tests.Services;
 
 /// <summary>
 ///     Holds a key for one caller at a time within the process, as the database lock does across instances

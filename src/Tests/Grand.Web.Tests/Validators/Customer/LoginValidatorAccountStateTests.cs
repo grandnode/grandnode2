@@ -1,15 +1,12 @@
-using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Utilities.Authentication;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
-using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Models;
 using Grand.Infrastructure.Validators;
-using Grand.Mediator;
 using Grand.SharedKernel.Captcha;
 using Grand.Web.Common.Localization;
 using Grand.Web.Models.Customer;
@@ -34,7 +31,7 @@ public class LoginValidatorAccountStateTests
 
     private Mock<ICustomerService> _customerService;
     private Mock<IGroupService> _groups;
-    private Mock<IMediator> _mediator;
+    private Mock<ICustomerLoginAttemptService> _loginAttempts;
 
     public LoginValidatorAccountStateTests()
     {
@@ -42,16 +39,14 @@ public class LoginValidatorAccountStateTests
         _customerService.Setup(c => c.GetCustomerByEmail("a@b.c", It.IsAny<string>())).ReturnsAsync(_customer);
         _groups = new Mock<IGroupService>();
         _groups.Setup(g => g.IsRegistered(_customer)).ReturnsAsync(true);
-        _mediator = new Mock<IMediator>();
+        _loginAttempts = new Mock<ICustomerLoginAttemptService>();
+        _loginAttempts.Setup(s => s.CheckPassword(It.IsAny<Customer>(), It.IsAny<string>()))
+            .ReturnsAsync((Customer c, string entered) =>
+                entered == c.Password ? CustomerLoginResults.Successful : CustomerLoginResults.WrongPassword);
     }
 
     private async Task<string[]> Errors(string email, string password)
     {
-        var encryption = new Mock<IEncryptionService>();
-        encryption.Setup(e => e.VerifyPassword(It.IsAny<string>(), It.IsAny<PasswordFormat>(), It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<HashedPasswordFormat>()))
-            .Returns((string entered, PasswordFormat _, string stored, string _, HashedPasswordFormat _) =>
-                entered == stored);
         var translation = new Mock<IRequestTranslationService>();
         translation.Setup(t => t.GetResource(It.IsAny<string>())).Returns<string>(k => k);
         var policy = new Mock<IExternalSignInPolicy>();
@@ -64,9 +59,9 @@ public class LoginValidatorAccountStateTests
 
         var validator = new LoginValidator(
             new List<IValidatorConsumer<LoginModel>>(), new List<IValidatorConsumer<ICaptchaValidModel>>(),
-            _customerService.Object, _groups.Object, encryption.Object, translation.Object, new CustomerSettings(),
+            _customerService.Object, _groups.Object, _loginAttempts.Object, translation.Object, new CustomerSettings(),
             new CaptchaSettings(), new Mock<IHttpContextAccessor>().Object, new Mock<IGoogleReCaptchaValidator>().Object,
-            ctx.Object, policy.Object, _mediator.Object);
+            ctx.Object, policy.Object);
 
         var result = await validator.ValidateAsync(new LoginModel { Email = email, Password = password });
         return result.Errors.Select(e => e.ErrorMessage).ToArray();
@@ -100,8 +95,7 @@ public class LoginValidatorAccountStateTests
         _customer.Active = false;
 
         CollectionAssert.AreEqual(new[] { WrongCredentials }, await Errors("a@b.c", "wrong"));
-        _mediator.Verify(m => m.Publish(It.IsAny<CustomerLoginFailedEvent>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _loginAttempts.Verify(s => s.CheckPassword(_customer, "wrong"), Times.Once);
     }
 
     [TestMethod]
