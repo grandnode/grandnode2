@@ -3,9 +3,7 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain;
 using Grand.Domain.Media;
-using Grand.Domain.Customers;
 using Grand.Domain.Messages;
-using Grand.Infrastructure;
 using Grand.Infrastructure.Mapper;
 using Grand.Mapping;
 using Grand.Web.AdminShared.Controllers;
@@ -320,22 +318,11 @@ public class BaseMessageTemplateControllerTests
         Assert.IsFalse(((MessageTemplateModel)result.Model).HasAttachedDownload);
     }
 
-    private Download StoredDownload(string id, string referenceId, string customerId = "staff")
+    private Download StoredDownload(string id, string referenceId)
     {
-        var download = new Download {
-            Id = id, DownloadType = DownloadType.MessageTemplate, ReferenceId = referenceId, CustomerId = customerId
-        };
+        var download = new Download { Id = id, DownloadType = DownloadType.MessageTemplate, ReferenceId = referenceId };
         _downloadService.Setup(s => s.GetDownloadById(id)).ReturnsAsync(download);
         return download;
-    }
-
-    private static IContextAccessor StaffContext()
-    {
-        var workContext = new Mock<IWorkContext>();
-        workContext.Setup(w => w.CurrentCustomer).Returns(new Customer { Id = "staff" });
-        var contextAccessor = new Mock<IContextAccessor>();
-        contextAccessor.Setup(c => c.WorkContext).Returns(workContext.Object);
-        return contextAccessor.Object;
     }
 
     private MessageTemplate SetUpEditedTemplate(string attachedDownloadId)
@@ -383,56 +370,18 @@ public class BaseMessageTemplateControllerTests
     }
 
     [TestMethod]
-    public async Task CreatePost_ForeignAttachment_IsNotTaken()
+    public async Task CreatePost_PostedAttachment_IsNotTaken()
     {
-        StoredDownload("foreign", "mt-2");
         MessageTemplate? saved = null;
         _messageTemplateService.Setup(s => s.InsertMessageTemplate(It.IsAny<MessageTemplate>()))
             .Callback<MessageTemplate>(t => saved = t)
             .Returns(Task.CompletedTask);
 
         await CreateController().Create(
-            new MessageTemplateModel { Name = "N", AttachedDownloadId = "foreign", HasAttachedDownload = true }, false,
-            StaffContext());
+            new MessageTemplateModel { Name = "N", AttachedDownloadId = "foreign", HasAttachedDownload = true }, false);
 
         Assert.IsNotNull(saved);
         Assert.IsTrue(string.IsNullOrEmpty(saved.AttachedDownloadId));
-    }
-
-    [TestMethod]
-    public async Task CreatePost_UploadOfTheNewForm_IsTakenAndTiedToTheTemplate()
-    {
-        var upload = StoredDownload("up", "");
-        MessageTemplate? saved = null;
-        _messageTemplateService.Setup(s => s.InsertMessageTemplate(It.IsAny<MessageTemplate>()))
-            .Callback<MessageTemplate>(t => saved = t)
-            .Returns(Task.CompletedTask);
-
-        await CreateController().Create(
-            new MessageTemplateModel { Name = "N", AttachedDownloadId = "up", HasAttachedDownload = true }, false,
-            StaffContext());
-
-        Assert.IsNotNull(saved);
-        Assert.AreEqual("up", saved.AttachedDownloadId);
-        Assert.AreEqual(saved.Id, upload.ReferenceId);
-    }
-
-    [TestMethod]
-    public async Task CreatePost_UnreferencedFileUploadedByAnotherCustomer_IsNotTaken()
-    {
-        var other = StoredDownload("other", "", "anotherStaff");
-        MessageTemplate? saved = null;
-        _messageTemplateService.Setup(s => s.InsertMessageTemplate(It.IsAny<MessageTemplate>()))
-            .Callback<MessageTemplate>(t => saved = t)
-            .Returns(Task.CompletedTask);
-
-        await CreateController().Create(
-            new MessageTemplateModel { Name = "N", AttachedDownloadId = "other", HasAttachedDownload = true }, false,
-            StaffContext());
-
-        Assert.IsNotNull(saved);
-        Assert.IsTrue(string.IsNullOrEmpty(saved.AttachedDownloadId));
-        Assert.AreEqual("", other.ReferenceId);
     }
 
     [TestMethod]

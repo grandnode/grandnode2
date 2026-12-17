@@ -5,7 +5,6 @@ using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Media;
 using Grand.Domain.Messages;
 using Grand.Domain.Permissions;
-using Grand.Infrastructure;
 using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Interfaces;
@@ -61,8 +60,7 @@ public abstract class BaseMessageTemplateController(
     [PermissionAuthorizeAction(PermissionActionName.Create)]
     [HttpPost]
     [ArgumentNameFilter(KeyName = "save-continue", Argument = "continueEditing")]
-    public async Task<IActionResult> Create(MessageTemplateModel model, bool continueEditing,
-        [FromServices] IContextAccessor contextAccessor)
+    public async Task<IActionResult> Create(MessageTemplateModel model, bool continueEditing)
     {
         if (ModelState.IsValid)
         {
@@ -87,12 +85,8 @@ public abstract class BaseMessageTemplateController(
             }
 
             var messageTemplate = model.ToEntity();
-            if (!model.HasAttachedDownload)
-                messageTemplate.AttachedDownloadId = "";
-            //the id comes from the request: a file is taken only when this form uploaded it
-            messageTemplate.AttachedDownloadId = await downloadService.ClaimNewRecordDownload(
-                messageTemplate.AttachedDownloadId, DownloadType.MessageTemplate, messageTemplate.Id,
-                contextAccessor.WorkContext.CurrentCustomer.Id);
+            //an attachment is uploaded once the template is saved
+            messageTemplate.AttachedDownloadId = "";
             if (model.SendImmediately)
                 messageTemplate.DelayBeforeSend = null;
 

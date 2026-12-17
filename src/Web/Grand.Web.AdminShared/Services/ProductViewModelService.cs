@@ -738,12 +738,9 @@ public class ProductViewModelService(
     {
         //product
         var product = model.ToEntity(dateTimeService);
-        //the ids come from the request: a file is taken only when this form uploaded it
-        var customerId = contextAccessor.WorkContext.CurrentCustomer.Id;
-        product.DownloadId = await downloadService.ClaimNewRecordDownload(product.DownloadId, DownloadType.Product,
-            product.Id, customerId);
-        product.SampleDownloadId = await downloadService.ClaimNewRecordDownload(product.SampleDownloadId,
-            DownloadType.Product, product.Id, customerId);
+        //files are uploaded once the product is saved
+        product.DownloadId = null;
+        product.SampleDownloadId = null;
 
         // VendorId: forced onto new products when scope.DefaultVendorId is set - mirrors Vendor's original
         // InsertProductModel, which always set product.VendorId = CurrentVendor?.Id explicitly and ignored
