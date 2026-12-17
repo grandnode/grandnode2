@@ -69,6 +69,10 @@ public abstract class BaseCustomerController(
     protected CustomerSettings CustomerSettings => customerSettings;
     protected IAdminDataScope<Customer> Scope => scope;
 
+    /// <summary>A staff member who is not an administrator never acts on an administrator account.</summary>
+    protected async Task<bool> IsAdministratorOutOfReach(Customer customer) =>
+        !await groupService.IsAdmin(contextAccessor.WorkContext.CurrentCustomer) && await groupService.IsAdmin(customer);
+
     /// <summary>Store-only: forces StoreId/blanks Owner/VendorId/StaffStoreId/SeId/CustomerGroups
     /// on the posted model, ported from Store's original ApplyStoreConstraints. No-op for Admin
     /// (BaseCustomerManagementController never overrides this — Admin never had this method).</summary>
@@ -311,6 +315,12 @@ public abstract class BaseCustomerController(
         {
             Error(translationService.GetResource("Admin.Customers.Customers.NoSelfDelete"));
             return RedirectToAction("List");
+        }
+
+        if (await IsAdministratorOutOfReach(customer))
+        {
+            Error("A non-admin user cannot delete an administrator");
+            return RedirectToAction("Edit", new { id = customer.Id });
         }
 
         try
