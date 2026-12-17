@@ -16,6 +16,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
+using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
@@ -50,6 +51,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     private readonly IOrderApprovalService _orderApprovalService;
     private readonly IOrderPlacementService _orderPlacementService;
     private readonly ICheckoutClaimService _checkoutClaimService;
+    private readonly IResourceLock _resourceLock;
     private readonly ITranslationService _translationService;
     private readonly ICatalogMessageProviderService _catalogMessageProviderService;
     private readonly IOrderService _orderService;
@@ -109,6 +111,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         IOrderApprovalService orderApprovalService,
         IOrderPlacementService orderPlacementService,
         ICheckoutClaimService checkoutClaimService,
+        IResourceLock resourceLock,
         IRecurringPaymentService recurringPaymentService,
         ITranslationService translationService,
         ShippingSettings shippingSettings,
@@ -150,6 +153,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         _orderApprovalService = orderApprovalService;
         _orderPlacementService = orderPlacementService;
         _checkoutClaimService = checkoutClaimService;
+        _resourceLock = resourceLock;
         _recurringPaymentService = recurringPaymentService;
         _translationService = translationService;
         _shippingSettings = shippingSettings;
@@ -168,6 +172,26 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             ArgumentNullException.ThrowIfNull(command.Context);
             ArgumentNullException.ThrowIfNull(command.Language);
             ArgumentNullException.ThrowIfNull(command.Host);
+
+            var customer = command.Context.Customer ?? throw new ArgumentException("Customer is not set");
+
+            //two requests for one cart (a double submit, a script) would both find it full and each place an order.
+            //Held until the cart is cleared, and the customer is read again under it
+            IAsyncDisposable lockHandle;
+            try
+            {
+                lockHandle = await _resourceLock.Acquire(await PlacementLockKeys(customer), cancellationToken);
+            }
+            catch (ResourceLockTimeoutException exc)
+            {
+                //another request of this buyer, or of the buyer's company, is still placing its order
+                _logger.LogWarning(exc, "An order of the customer {CustomerId} was already being placed", customer.Id);
+                result.AddError(_translationService.GetResource("Checkout.MinOrderPlacementInterval",
+                    command.Language.Id));
+                return result;
+            }
+
+            await using var placementLock = new PlacementLock(lockHandle, _logger);
 
             //prepare order details
             var details = await PreparePlaceOrderDetails(command);
@@ -275,6 +299,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                     //from here on what was claimed belongs to the order
                     orderInserted = true;
                     await CompleteOrderDetails(details, result.PlacedOrder);
+                    //the cart is cleared, so a request waiting for the same cart now finds it empty
+                    await placementLock.DisposeAsync();
                     //after the cart is cleared, so a failed write cannot lead to a second paid order; still before the
                     //provider's post-process step, which starts the gateway's schedule for it
                     if (details.IsRecurring)
@@ -357,6 +383,38 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         #endregion
 
         return result;
+    }
+
+    //the buyers of a company share its credit limit: they are serialized as a whole, so they do not all read what it
+    //owes before any of their orders is saved. Other buyers of a company share nothing at checkout
+    private async Task<string[]> PlacementLockKeys(Customer customer)
+    {
+        var customerKey = $"PlaceOrder:{customer.Id}";
+        if (string.IsNullOrEmpty(customer.OwnerId))
+            return [customerKey];
+
+        var owner = await _customerService.GetCustomerById(customer.OwnerId);
+        return owner is { CreditLimit: not null } ? [customerKey, $"PlaceOrder:{customer.OwnerId}"] : [customerKey];
+    }
+
+    //lets go of the placement lock once; a failed release is only logged, as the order it guarded may already be placed
+    private sealed class PlacementLock(IAsyncDisposable handle, ILogger logger) : IAsyncDisposable
+    {
+        private IAsyncDisposable? _handle = handle;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _handle, null) is not { } held)
+                return;
+            try
+            {
+                await held.DisposeAsync();
+            }
+            catch (Exception exc)
+            {
+                logger.LogError(exc, "Could not release the order placement lock");
+            }
+        }
     }
 
     private Task InsertRecurringPayment(Order order, string customerId)
@@ -586,15 +644,17 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
 
     protected virtual async Task<PlaceOrderContainer> PreparePlaceOrderDetails(PlaceOrderCommand command)
     {
+        //read again under the placement lock: the customer of the request may have been loaded before an earlier
+        //request for the same cart placed its order, cleared the cart and reset the checkout data
+        var customer = await _customerService.GetCustomerById(command.Context.Customer.Id) ??
+                       throw new ArgumentException("Customer is not set");
         var details = new PlaceOrderContainer {
-            Context = command.Context,
-            Customer = command.Context.Customer,
+            Context = command.Context with { Customer = customer },
+            Customer = customer,
             Store = command.Context.Store,
             WorkingLanguage = command.Language,
             Host = command.Host
         };
-        if (details.Customer == null)
-            throw new ArgumentException("Customer is not set");
 
         //check whether customer is guest
         if (await _groupService.IsGuest(details.Customer) && !_orderSettings.AnonymousCheckoutAllowed(_oidcLoginConfig))
