@@ -373,4 +373,16 @@ public class ProductReservationExtensionsTests
         Assert.AreEqual("2030-01-09 09:00<br>Wall A<br>1 hour",
             item.FormatReservationInfo(Warsaw, "yyyy-MM-dd HH:mm"));
     }
+
+    [TestMethod]
+    public void FormatReservationInfo_ParameterAndDuration_AreHtmlEncoded()
+    {
+        var item = new Grand.Domain.Orders.ShoppingCartItem {
+            RentalStartDateUtc = new DateTime(2030, 1, 9, 9, 0, 0).StoreTimeToUtc(Warsaw),
+            Parameter = "<img src=x onerror=alert(1)>", Duration = "<b>1</b> & 2"
+        };
+
+        Assert.AreEqual("2030-01-09 09:00<br>&lt;img src=x onerror=alert(1)&gt;<br>&lt;b&gt;1&lt;/b&gt; &amp; 2",
+            item.FormatReservationInfo(Warsaw, "yyyy-MM-dd HH:mm"));
+    }
 }

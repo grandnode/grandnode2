@@ -1,6 +1,7 @@
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
+using System.Net;
 
 namespace Grand.Business.Core.Extensions;
 
@@ -259,9 +260,11 @@ public static class ProductReservationExtensions
             : start?.FormatReservationDate(storeTimeZone, format) + " - " +
               end.Value.FormatReservationDate(storeTimeZone, format);
 
-        if (!string.IsNullOrEmpty(shoppingCartItem.Parameter)) reservationInfo += "<br>" + shoppingCartItem.Parameter;
+        if (!string.IsNullOrEmpty(shoppingCartItem.Parameter))
+            reservationInfo += "<br>" + WebUtility.HtmlEncode(shoppingCartItem.Parameter);
 
-        if (!string.IsNullOrEmpty(shoppingCartItem.Duration)) reservationInfo += "<br>" + shoppingCartItem.Duration;
+        if (!string.IsNullOrEmpty(shoppingCartItem.Duration))
+            reservationInfo += "<br>" + WebUtility.HtmlEncode(shoppingCartItem.Duration);
 
         return reservationInfo;
     }

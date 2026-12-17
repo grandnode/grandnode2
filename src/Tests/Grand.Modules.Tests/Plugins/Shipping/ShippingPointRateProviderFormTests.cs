@@ -94,6 +94,22 @@ public class ShippingPointRateProviderFormTests
     }
 
     [TestMethod]
+    public async Task PointNameAndDescription_AreEncodedInTheShippingDescription()
+    {
+        Offered(PluginName);
+
+        await Post(new ShippingPoints {
+            Id = "p1", StoreId = "store1", ShippingPointName = "<img src=x onerror=alert(1)>",
+            Description = "<script>alert(2)</script> & more"
+        });
+
+        _customers.Verify(x => x.UpdateUserField(_customer, SystemCustomerFieldNames.ShippingOptionAttributeDescription,
+            It.Is<string>(d => d.Contains("&lt;img src=x onerror=alert(1)&gt;") &&
+                               d.Contains("&lt;script&gt;alert(2)&lt;/script&gt; &amp; more") &&
+                               !d.Contains("<img") && !d.Contains("<script")), "store1"), Times.Once);
+    }
+
+    [TestMethod]
     public async Task PointOfEveryStore_Accepted()
     {
         Offered(PluginName);
