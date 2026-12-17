@@ -140,8 +140,20 @@ public class TokenWebController : ControllerBase
         else if (!string.IsNullOrEmpty(guid))
             customer = await _customerService.GetCustomerByGuid(Guid.Parse(guid));
 
-        if (customer == null)
+        if (customer == null || !customer.Active || customer.Deleted)
             return BadRequest("Invalid access token");
+
+        //the access token is checked by its signature only: one issued before the password was changed carries a
+        //replaced password token and is not renewed. Guests have no password token.
+        //A guest token of a customer who has since registered has no Token claim either and is not turned into a
+        //registered session: the client signs in with the password through Login
+        if (!string.IsNullOrEmpty(customer.Email))
+        {
+            var presentedToken = principal.Claims.FirstOrDefault(x => x.Type == "Token")?.Value;
+            var currentToken = customer.GetUserFieldFromEntity<string>(SystemCustomerFieldNames.PasswordToken);
+            if (!string.Equals(presentedToken ?? "", currentToken ?? "", StringComparison.Ordinal))
+                return BadRequest("Invalid access token");
+        }
 
         //rebuild the claims from the resolved customer (registered carry id/email/token, guests carry the guid)
         if (!string.IsNullOrEmpty(customer.Email))
