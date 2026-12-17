@@ -444,14 +444,18 @@ public abstract class BaseOrderManagementController(
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> UploadLicenseFilePopup(OrderModel.UploadLicenseModel model)
+    public async Task<IActionResult> UploadLicenseFilePopup(OrderModel.UploadLicenseModel model,
+        [FromServices] Grand.Business.Core.Interfaces.Storage.IDownloadService downloadService)
     {
         var (order, denied) = await LoadAuthorizedOrder(model.OrderId);
         if (denied != null) return denied;
 
         var orderItem = order.OrderItems.FirstOrDefault(x => x.Id == model.OrderItemId)
             ?? throw new ArgumentException("No order item found with the specified id");
-        orderItem.LicenseDownloadId = !string.IsNullOrEmpty(model.LicenseDownloadId) ? model.LicenseDownloadId : null;
+        //the id comes from the request: a license file is taken only when it was uploaded for this order item
+        var licenseDownloadId = await downloadService.OwnedDownloadId(model.LicenseDownloadId,
+            orderItem.LicenseDownloadId, Grand.Domain.Media.DownloadType.Order, orderItem.Id);
+        orderItem.LicenseDownloadId = !string.IsNullOrEmpty(licenseDownloadId) ? licenseDownloadId : null;
         await OrderService.UpdateOrder(order);
 
         model.RefreshPage = true;

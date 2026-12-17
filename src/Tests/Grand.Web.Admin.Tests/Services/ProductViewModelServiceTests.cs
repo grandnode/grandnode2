@@ -77,7 +77,7 @@ public class ProductViewModelServiceTests
         _translationServiceMock.Setup(t => t.GetResource(It.IsAny<string>())).Returns("resource");
 
         var workContextMock = new Mock<IWorkContext>();
-        workContextMock.Setup(w => w.CurrentCustomer).Returns(new Customer { StaffStoreId = StaffStoreId });
+        workContextMock.Setup(w => w.CurrentCustomer).Returns(new Customer { Id = "staff", StaffStoreId = StaffStoreId });
         var contextAccessorMock = new Mock<IContextAccessor>();
         contextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
 
@@ -153,7 +153,7 @@ public class ProductViewModelServiceTests
             new Mock<ICustomerService>().Object,
             _storeServiceMock.Object,
             new Mock<IOutOfStockSubscriptionService>().Object,
-            new Mock<IDownloadService>().Object,
+            _downloadServiceMock.Object,
             new Mock<ILanguageService>().Object,
             new Mock<IProductAttributeFormatter>().Object,
             new Mock<IStockQuantityService>().Object,
@@ -616,5 +616,128 @@ public class ProductViewModelServiceTests
         _productServiceMock.Verify(p => p.InsertRecommendedProduct("main", "owned"), Times.Once);
         _productServiceMock.Verify(p => p.InsertRecommendedProduct("main", "not-owned"), Times.Never,
             "A not-owned selected product must be silently dropped, not inserted.");
+    }
+
+    private readonly Mock<IDownloadService> _downloadServiceMock = new();
+
+    private Download StoredDownload(string id, string referenceId, string customerId = "staff")
+    {
+        var download = new Download
+            { Id = id, DownloadType = DownloadType.Product, ReferenceId = referenceId, CustomerId = customerId };
+        _downloadServiceMock.Setup(d => d.GetDownloadById(id)).ReturnsAsync(download);
+        return download;
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ForeignDownloadIds_KeepsTheStoredOnesAndDeletesNothing()
+    {
+        var product = new Product { DownloadId = "own", SampleDownloadId = "ownSample" };
+        StoredDownload("own", product.Id);
+        StoredDownload("ownSample", product.Id);
+        StoredDownload("foreign", "otherProduct");
+        StoredDownload("foreignSample", "otherProduct");
+        var model = new ProductModel { Name = "p", DownloadId = "foreign", SampleDownloadId = "foreignSample" };
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        Assert.AreEqual("own", product.DownloadId);
+        Assert.AreEqual("ownSample", product.SampleDownloadId);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ClearedDownloads_DeletesTheProductsOwn()
+    {
+        var product = new Product { DownloadId = "own", SampleDownloadId = "ownSample" };
+        var own = StoredDownload("own", product.Id);
+        var ownSample = StoredDownload("ownSample", product.Id);
+        var model = new ProductModel { Name = "p", DownloadId = "", SampleDownloadId = "" };
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(own), Times.Once);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(ownSample), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ClearedDownloadOfAnotherRecord_IsNotDeleted()
+    {
+        var product = new Product { DownloadId = "foreign", SampleDownloadId = "foreignSample" };
+        StoredDownload("foreign", "otherProduct");
+        StoredDownload("foreignSample", "otherProduct");
+        var model = new ProductModel { Name = "p", DownloadId = "", SampleDownloadId = "" };
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ReplacedWithOwnUpload_TakesItAndDeletesTheOldOne()
+    {
+        var product = new Product { DownloadId = "old" };
+        var old = StoredDownload("old", product.Id);
+        StoredDownload("new", product.Id);
+        var model = new ProductModel { Name = "p", DownloadId = "new" };
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        Assert.AreEqual("new", product.DownloadId);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(old), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task InsertProductModel_ForeignDownloadIds_AreNotTaken()
+    {
+        StoredDownload("foreign", "otherProduct");
+        StoredDownload("foreignSample", "otherProduct");
+        var model = new ProductModel { Name = "p", DownloadId = "foreign", SampleDownloadId = "foreignSample" };
+
+        var product = await _productViewModelService.InsertProductModel(model);
+
+        Assert.IsTrue(string.IsNullOrEmpty(product.DownloadId));
+        Assert.IsTrue(string.IsNullOrEmpty(product.SampleDownloadId));
+        _downloadServiceMock.Verify(d => d.UpdateDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task InsertProductModel_UploadOfTheNewForm_IsTakenAndTiedToTheProduct()
+    {
+        //a new product has no id yet, so what its form uploads carries none
+        var upload = StoredDownload("up", "");
+        var model = new ProductModel { Name = "p", DownloadId = "up" };
+
+        var product = await _productViewModelService.InsertProductModel(model);
+
+        Assert.AreEqual("up", product.DownloadId);
+        Assert.AreEqual(product.Id, upload.ReferenceId);
+        _downloadServiceMock.Verify(d => d.UpdateDownload(upload), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task InsertProductModel_UnreferencedFileUploadedByAnotherCustomer_IsNotTaken()
+    {
+        //a file of another product created before uploads were tied to a record, or a sample one
+        var other = StoredDownload("other", "", "anotherStaff");
+        var model = new ProductModel { Name = "p", DownloadId = "other" };
+
+        var product = await _productViewModelService.InsertProductModel(model);
+
+        Assert.IsTrue(string.IsNullOrEmpty(product.DownloadId));
+        Assert.AreEqual("", other.ReferenceId);
+        _downloadServiceMock.Verify(d => d.UpdateDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task DeleteProduct_DeletesOnlyTheFilesTheProductOwns()
+    {
+        var product = new Product { DownloadId = "own", SampleDownloadId = "foreign" };
+        var own = StoredDownload("own", product.Id);
+        StoredDownload("foreign", "otherProduct");
+
+        await _productViewModelService.DeleteProduct(product);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(own), Times.Once);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Once);
     }
 }
