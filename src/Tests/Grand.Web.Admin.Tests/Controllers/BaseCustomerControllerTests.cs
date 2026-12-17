@@ -66,6 +66,7 @@ public class BaseCustomerControllerTests
     protected Mock<IAddressAttributeService> AddressAttributeServiceMock;
     protected Mock<Grand.Business.Core.Interfaces.Catalog.Products.IProductReviewService> ProductReviewServiceMock;
     protected Mock<ICustomerProductService> CustomerProductServiceMock;
+    protected Mock<IContextAccessor> ContextAccessorMock;
 
     [TestInitialize]
     public void Setup()
@@ -84,7 +85,7 @@ public class BaseCustomerControllerTests
         ProductReviewServiceMock = new Mock<Grand.Business.Core.Interfaces.Catalog.Products.IProductReviewService>();
         CustomerProductServiceMock = new Mock<ICustomerProductService>();
 
-        var contextAccessorMock = new Mock<IContextAccessor>();
+        ContextAccessorMock = new Mock<IContextAccessor>();
 
         Controller = new TestCustomerController(
             CustomerServiceMock.Object,
@@ -101,7 +102,7 @@ public class BaseCustomerControllerTests
             new Mock<Grand.Business.Core.Interfaces.Messages.IMessageProviderService>().Object,
             GroupServiceMock.Object,
             TranslationServiceMock.Object,
-            contextAccessorMock.Object,
+            ContextAccessorMock.Object,
             new CustomerSettings(),
             ScopeMock.Object);
 
@@ -377,6 +378,43 @@ public class BaseCustomerControllerTests
         Assert.IsNotNull(redirect);
         Assert.AreEqual("List", redirect.ActionName);
         CustomerViewModelServiceMock.Verify(v => v.DeleteCustomer(It.IsAny<Customer>()), Times.Never);
+    }
+
+    private Customer SetupAdministratorTarget(Customer caller)
+    {
+        var workContextMock = new Mock<IWorkContext>();
+        workContextMock.Setup(w => w.CurrentCustomer).Returns(caller);
+        ContextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
+        var admin = new Customer { Id = "admin" };
+        CustomerServiceMock.Setup(s => s.GetCustomerById("admin")).ReturnsAsync(admin);
+        ScopeMock.Setup(s => s.HasAccess(admin)).ReturnsAsync(true);
+        GroupServiceMock.Setup(g => g.IsAdmin(admin)).ReturnsAsync(true);
+        return admin;
+    }
+
+    [TestMethod]
+    public async Task Delete_NonAdminDeletingAdministrator_ErrorsAndRedirectsWithoutDeleting()
+    {
+        SetupAdministratorTarget(new Customer { Id = "staff" });
+
+        var result = await Controller.Delete("admin");
+
+        var redirect = result as RedirectToActionResult;
+        Assert.IsNotNull(redirect);
+        Assert.AreEqual("Edit", redirect.ActionName);
+        CustomerViewModelServiceMock.Verify(v => v.DeleteCustomer(It.IsAny<Customer>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Delete_AdminDeletingAdministrator_Deletes()
+    {
+        var caller = new Customer { Id = "staff" };
+        var admin = SetupAdministratorTarget(caller);
+        GroupServiceMock.Setup(g => g.IsAdmin(caller)).ReturnsAsync(true);
+
+        await Controller.Delete("admin");
+
+        CustomerViewModelServiceMock.Verify(v => v.DeleteCustomer(admin), Times.Once);
     }
 
     [TestMethod]

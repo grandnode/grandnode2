@@ -7,7 +7,9 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.ExportImport;
 using Grand.Business.Core.Interfaces.Marketing.Customers;
 using Grand.Business.Core.Interfaces.Messages;
+using Grand.Domain;
 using Grand.Domain.Customers;
+using Grand.Domain.Orders;
 using Grand.Domain.Permissions;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Configuration;
@@ -21,6 +23,7 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Linq.Expressions;
 
 namespace Grand.Web.Admin.Tests.Controllers;
 
@@ -52,6 +55,9 @@ public class BaseCustomerManagementControllerTests
     private Mock<IGroupService> _groupServiceMock;
     private Mock<IPermissionService> _permissionServiceMock;
     private Mock<IContextAccessor> _contextAccessorMock;
+    private Mock<ICustomerViewModelService> _customerViewModelServiceMock;
+    private Mock<IAdminDataScope<Customer>> _scopeMock;
+    private Mock<IExportManager<Customer>> _exportManagerMock;
 
     [TestInitialize]
     public void Setup()
@@ -64,20 +70,22 @@ public class BaseCustomerManagementControllerTests
         workContextMock.Setup(w => w.CurrentCustomer).Returns(new Customer { Id = "admin-self" });
         _contextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
 
-        var scopeMock = new Mock<IAdminDataScope<Customer>>();
-        scopeMock.Setup(s => s.HasAccess(It.IsAny<Customer>())).ReturnsAsync(true);
+        _customerViewModelServiceMock = new Mock<ICustomerViewModelService>();
+        _scopeMock = new Mock<IAdminDataScope<Customer>>();
+        _scopeMock.Setup(s => s.HasAccess(It.IsAny<Customer>())).ReturnsAsync(true);
+        _exportManagerMock = new Mock<IExportManager<Customer>>();
         var translationServiceMock = new Mock<ITranslationService>();
         translationServiceMock.Setup(t => t.GetResource(It.IsAny<string>())).Returns("resource");
 
         _controller = new TestManagementController(_customerServiceMock.Object,
-            new Mock<ICustomerViewModelService>().Object, new Mock<ICustomerManagerService>().Object,
+            _customerViewModelServiceMock.Object, new Mock<ICustomerManagerService>().Object,
             new Mock<ICustomerProductService>().Object, new Mock<IProductReviewService>().Object,
             new Mock<IProductReviewViewModelService>().Object, new Mock<IProductViewModelService>().Object,
             new Mock<ICustomerAttributeParser>().Object, new Mock<ICustomerAttributeService>().Object,
             new Mock<IAddressAttributeParser>().Object, new Mock<IAddressAttributeService>().Object,
             new Mock<IMessageProviderService>().Object, _groupServiceMock.Object, translationServiceMock.Object,
-            _contextAccessorMock.Object, new CustomerSettings(), scopeMock.Object,
-            _permissionServiceMock.Object, new Mock<IExportManager<Customer>>().Object);
+            _contextAccessorMock.Object, new CustomerSettings(), _scopeMock.Object,
+            _permissionServiceMock.Object, _exportManagerMock.Object);
 
         var httpContext = new DefaultHttpContext();
         var loggerFactoryMock = new Mock<ILoggerFactory>();
@@ -124,6 +132,129 @@ public class BaseCustomerManagementControllerTests
         Assert.AreEqual("Edit", redirect.ActionName);
         _customerServiceMock.Verify(s => s.UpdateUserField(It.IsAny<Customer>(),
             SystemCustomerFieldNames.ImpersonatedCustomerId, It.IsAny<object>()), Times.Never);
+    }
+
+    private void GivenCustomers(params Customer[] customers) =>
+        _customerServiceMock.Setup(s => s.GetCustomersByIds(It.IsAny<string[]>())).ReturnsAsync(customers.ToList());
+
+    [TestMethod]
+    public async Task DeleteSelected_ScopeDenies_OnlyCustomersInScopeAreDeleted()
+    {
+        var owned = new Customer { Id = "owned" };
+        var foreign = new Customer { Id = "foreign" };
+        GivenCustomers(owned, foreign);
+        _scopeMock.Setup(s => s.HasAccess(foreign)).ReturnsAsync(false);
+
+        await _controller.DeleteSelected(["owned", "foreign"]);
+
+        _customerViewModelServiceMock.Verify(
+            s => s.DeleteSelected(It.Is<List<string>>(ids => ids.Count == 1 && ids[0] == "owned")), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task DeleteSelected_AllOutOfScope_DoesNotDelete()
+    {
+        var foreign = new Customer { Id = "foreign" };
+        GivenCustomers(foreign);
+        _scopeMock.Setup(s => s.HasAccess(foreign)).ReturnsAsync(false);
+
+        await _controller.DeleteSelected(["foreign"]);
+
+        _customerViewModelServiceMock.Verify(s => s.DeleteSelected(It.IsAny<IEnumerable<string>>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task DeleteSelected_NonAdminCaller_SkipsAdministrators()
+    {
+        var plain = new Customer { Id = "plain" };
+        var admin = new Customer { Id = "admin" };
+        GivenCustomers(plain, admin);
+        _groupServiceMock.Setup(g => g.IsAdmin(It.Is<Customer>(c => c.Id == "admin-self"))).ReturnsAsync(false);
+        _groupServiceMock.Setup(g => g.IsAdmin(admin)).ReturnsAsync(true);
+
+        await _controller.DeleteSelected(["plain", "admin"]);
+
+        _customerViewModelServiceMock.Verify(
+            s => s.DeleteSelected(It.Is<List<string>>(ids => ids.Count == 1 && ids[0] == "plain")), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task DeleteSelected_AdminCaller_DeletesAdministratorsToo()
+    {
+        var plain = new Customer { Id = "plain" };
+        var admin = new Customer { Id = "admin" };
+        GivenCustomers(plain, admin);
+        _groupServiceMock.Setup(g => g.IsAdmin(It.IsAny<Customer>())).ReturnsAsync(true);
+
+        await _controller.DeleteSelected(["plain", "admin"]);
+
+        _customerViewModelServiceMock.Verify(
+            s => s.DeleteSelected(It.Is<List<string>>(ids => ids.Count == 2)), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ExportExcelSelected_ScopeDenies_ExcludesCustomerFromExport()
+    {
+        var owned = new Customer { Id = "owned" };
+        var foreign = new Customer { Id = "foreign" };
+        GivenCustomers(owned, foreign);
+        _scopeMock.Setup(s => s.HasAccess(foreign)).ReturnsAsync(false);
+
+        await _controller.ExportExcelSelected("owned,foreign");
+
+        _exportManagerMock.Verify(e => e.Export(
+            It.Is<IEnumerable<Customer>>(c => c.Count() == 1 && c.Single().Id == "owned")), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ExportExcelSelected_NonAdminCaller_ExcludesAdministrators()
+    {
+        var plain = new Customer { Id = "plain" };
+        var admin = new Customer { Id = "admin" };
+        GivenCustomers(plain, admin);
+        _groupServiceMock.Setup(g => g.IsAdmin(It.Is<Customer>(c => c.Id == "admin-self"))).ReturnsAsync(false);
+        _groupServiceMock.Setup(g => g.IsAdmin(admin)).ReturnsAsync(true);
+
+        await _controller.ExportExcelSelected("plain,admin");
+
+        _exportManagerMock.Verify(e => e.Export(
+            It.Is<IEnumerable<Customer>>(c => c.Count() == 1 && c.Single().Id == "plain")), Times.Once);
+    }
+
+    private void GivenAllCustomers(params Customer[] customers) =>
+        _customerServiceMock.Setup(s => s.GetAllCustomers(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string[]>(), It.IsAny<string[]>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<ShoppingCartType?>(), It.IsAny<int>(),
+                It.IsAny<int>(), It.IsAny<Expression<Func<Customer, object>>>()))
+            .ReturnsAsync(new PagedList<Customer>(customers, 0, int.MaxValue));
+
+    [TestMethod]
+    public async Task ExportExcelAll_NonAdminCaller_ExcludesAdministrators()
+    {
+        var plain = new Customer { Id = "plain" };
+        var admin = new Customer { Id = "admin" };
+        GivenAllCustomers(plain, admin);
+        _groupServiceMock.Setup(g => g.IsAdmin(It.Is<Customer>(c => c.Id == "admin-self"))).ReturnsAsync(false);
+        _groupServiceMock.Setup(g => g.IsAdmin(admin)).ReturnsAsync(true);
+
+        await _controller.ExportExcelAll(new CustomerListModel());
+
+        _exportManagerMock.Verify(e => e.Export(
+            It.Is<IEnumerable<Customer>>(c => c.Count() == 1 && c.Single().Id == "plain")), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ExportExcelAll_AdminCaller_ExportsAdministratorsToo()
+    {
+        GivenAllCustomers(new Customer { Id = "plain" }, new Customer { Id = "admin" });
+        _groupServiceMock.Setup(g => g.IsAdmin(It.IsAny<Customer>())).ReturnsAsync(true);
+
+        await _controller.ExportExcelAll(new CustomerListModel());
+
+        _exportManagerMock.Verify(e => e.Export(
+            It.Is<IEnumerable<Customer>>(c => c.Count() == 2)), Times.Once);
     }
 
     [TestMethod]
