@@ -402,6 +402,21 @@ public class CookieAuthenticationServiceTests
             It.Is<string>(v => !string.IsNullOrEmpty(v) && v != "token"), It.IsAny<string>()), Times.Once);
     }
 
+    //the API refresh token would renew the sessions the replaced password token just ended
+    [TestMethod]
+    public async Task SignOut_OnAllDevices_ClearsTheRefreshToken()
+    {
+        _customerSettings.SignOutOnAllDevices = true;
+        var customer = RegisteredCustomer();
+        _authServiceMock.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), GrandCookieAuthenticationDefaults.AuthenticationScheme))
+            .ReturnsAsync(Ticket());
+
+        await _cookieAuthService.SignOut();
+
+        _customerServiceMock.Verify(x => x.UpdateUserField(customer, SystemCustomerFieldNames.RefreshToken,
+            "", It.IsAny<string>()), Times.Once);
+    }
+
     //a cookie whose token was replaced already does not end the sign-ins made after it
     [TestMethod]
     public async Task SignOut_OldCookie_PasswordTokenKept()
