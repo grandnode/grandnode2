@@ -300,6 +300,37 @@ public class BaseCustomerControllerTests : CustomerControllerTestsBase<BaseCusto
         CustomerViewModelServiceMock.Verify(v => v.DeleteCustomer(It.IsAny<Customer>()), Times.Never);
     }
 
+    [TestMethod]
+    public async Task Delete_NonAdminDeletingAdministrator_ErrorsAndRedirectsWithoutDeleting()
+    {
+        var workContextMock = new Mock<IWorkContext>();
+        workContextMock.Setup(w => w.CurrentCustomer).Returns(new Customer { Id = "staff" });
+        ContextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
+        var admin = SetupAuthorizedCustomer("admin");
+        GroupServiceMock.Setup(g => g.IsAdmin(admin)).ReturnsAsync(true);
+
+        var result = await Controller.Delete("admin");
+
+        var redirect = result as RedirectToActionResult;
+        Assert.IsNotNull(redirect);
+        Assert.AreEqual("Edit", redirect.ActionName);
+        CustomerViewModelServiceMock.Verify(v => v.DeleteCustomer(It.IsAny<Customer>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Delete_AdminDeletingAdministrator_Deletes()
+    {
+        var workContextMock = new Mock<IWorkContext>();
+        workContextMock.Setup(w => w.CurrentCustomer).Returns(new Customer { Id = "staff" });
+        ContextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
+        var admin = SetupAuthorizedCustomer("admin");
+        GroupServiceMock.Setup(g => g.IsAdmin(It.IsAny<Customer>())).ReturnsAsync(true);
+
+        await Controller.Delete("admin");
+
+        CustomerViewModelServiceMock.Verify(v => v.DeleteCustomer(admin), Times.Once);
+    }
+
 
     [TestMethod]
     public async Task ExternalAuthenticationDelete_CustomerInScope_RemovesTheLink()
