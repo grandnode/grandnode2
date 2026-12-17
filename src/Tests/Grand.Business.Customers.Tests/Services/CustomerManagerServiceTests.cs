@@ -115,6 +115,20 @@ public class CustomerManagerServiceTests
         _customerServiceMock.Verify(c => c.GetCustomerByEmail(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
+    //the API refresh token would renew the sessions the new password token just ended
+    [TestMethod]
+    public async Task ChangePassword_ClearsRefreshTokenAndReplacesPasswordToken()
+    {
+        var customer = new Customer { Id = "c1", Email = "a@x.com", PasswordFormatId = PasswordFormat.Clear, Password = "123456" };
+
+        await _customerManagerService.ChangePassword(customer, PasswordFormat.Clear, "zxcvbn");
+
+        _customerServiceMock.Verify(c => c.UpdateUserField(customer, SystemCustomerFieldNames.RefreshToken,
+            "", It.IsAny<string>()), Times.Once);
+        _customerServiceMock.Verify(c => c.UpdateUserField(customer, SystemCustomerFieldNames.PasswordToken,
+            It.Is<string>(v => !string.IsNullOrEmpty(v)), It.IsAny<string>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task ChangePassword_ImplementationBuiltForAnEarlierRelease_UsesItsExistingMethod()
     {

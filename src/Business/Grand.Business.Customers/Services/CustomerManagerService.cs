@@ -216,7 +216,8 @@ public class CustomerManagerService : ICustomerManagerService
         //insert password history
         await _customerHistoryPasswordService.InsertCustomerPassword(customer);
 
-        //create new login token
+        //create new login token; the API refresh token would otherwise renew the old sessions
+        await _customerService.UpdateUserField(customer, SystemCustomerFieldNames.RefreshToken, "");
         await _customerService.UpdateUserField(customer, SystemCustomerFieldNames.PasswordToken, Guid.NewGuid().ToString());
     }
 
