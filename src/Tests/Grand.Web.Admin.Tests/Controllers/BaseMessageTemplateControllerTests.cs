@@ -2,6 +2,7 @@ using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain;
+using Grand.Domain.Media;
 using Grand.Domain.Messages;
 using Grand.Infrastructure.Mapper;
 using Grand.Mapping;
@@ -346,6 +347,96 @@ public class BaseMessageTemplateControllerTests
 
         Assert.IsNotNull(result);
         Assert.IsFalse(Assert.IsInstanceOfType<MessageTemplateModel>(result.Model).HasAttachedDownload);
+    }
+
+    private Download StoredDownload(string id, string referenceId)
+    {
+        var download = new Download { Id = id, DownloadType = DownloadType.MessageTemplate, ReferenceId = referenceId };
+        _downloadService.Setup(s => s.GetDownloadById(id, false)).ReturnsAsync(download);
+        return download;
+    }
+
+    private MessageTemplate SetUpEditedTemplate(string attachedDownloadId)
+    {
+        var template = new MessageTemplate { Id = "mt-1", Name = "N", AttachedDownloadId = attachedDownloadId };
+        _messageTemplateService.Setup(s => s.GetMessageTemplateById("mt-1")).ReturnsAsync(template);
+        _scope.Setup(s => s.HasAccess(template)).ReturnsAsync(true);
+        return template;
+    }
+
+    [TestMethod]
+    public async Task EditPost_ForeignAttachment_KeepsTheStoredOneAndDeletesNothing()
+    {
+        var template = SetUpEditedTemplate("own");
+        StoredDownload("own", "mt-1");
+        StoredDownload("foreign", "mt-2");
+
+        await CreateController().Edit(
+            new MessageTemplateModel { Id = "mt-1", AttachedDownloadId = "foreign", HasAttachedDownload = true }, false);
+
+        Assert.AreEqual("own", template.AttachedDownloadId);
+        _downloadService.Verify(s => s.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task EditPost_RemovedAttachment_DeletesTheTemplatesOwn()
+    {
+        SetUpEditedTemplate("own");
+        var own = StoredDownload("own", "mt-1");
+
+        await CreateController().Edit(new MessageTemplateModel { Id = "mt-1", HasAttachedDownload = false }, false);
+
+        _downloadService.Verify(s => s.DeleteDownload(own), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task EditPost_RemovedAttachmentOfAnotherRecord_IsNotDeleted()
+    {
+        SetUpEditedTemplate("foreign");
+        StoredDownload("foreign", "mt-2");
+
+        await CreateController().Edit(new MessageTemplateModel { Id = "mt-1", HasAttachedDownload = false }, false);
+
+        _downloadService.Verify(s => s.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_PostedAttachment_IsNotTaken()
+    {
+        MessageTemplate? saved = null;
+        _messageTemplateService.Setup(s => s.InsertMessageTemplate(It.IsAny<MessageTemplate>()))
+            .Callback<MessageTemplate>(t => saved = t)
+            .Returns(Task.CompletedTask);
+
+        await CreateController().Create(
+            new MessageTemplateModel { Name = "N", AttachedDownloadId = "foreign", HasAttachedDownload = true }, false);
+
+        Assert.IsNotNull(saved);
+        Assert.IsTrue(string.IsNullOrEmpty(saved.AttachedDownloadId));
+    }
+
+    [TestMethod]
+    public async Task Delete_TemplateOwnsTheAttachment_DeletesIt()
+    {
+        var template = SetUpEditedTemplate("own");
+        var own = StoredDownload("own", "mt-1");
+        _scope.Setup(s => s.HasAccess(template)).ReturnsAsync(true);
+
+        await CreateController().Delete("mt-1");
+
+        _downloadService.Verify(s => s.DeleteDownload(own), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Delete_CopyOfATemplate_KeepsTheAttachmentItShares()
+    {
+        //a copy keeps the attachment id of the template it was copied from
+        SetUpEditedTemplate("shared");
+        StoredDownload("shared", "mt-original");
+
+        await CreateController().Delete("mt-1");
+
+        _downloadService.Verify(s => s.DeleteDownload(It.IsAny<Download>()), Times.Never);
     }
 
     [TestMethod]

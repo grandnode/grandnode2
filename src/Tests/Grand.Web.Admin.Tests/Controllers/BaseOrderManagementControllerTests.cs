@@ -7,7 +7,9 @@ using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain;
+using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
+using Grand.Domain.Media;
 using Grand.Domain.Orders;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Mapper;
@@ -481,6 +483,61 @@ public class BaseOrderManagementControllerTests
         var result = await _controller.UploadLicenseFilePopup("o1", "i1", productServiceMock.Object);
 
         Assert.AreEqual("List", (result as RedirectToActionResult)?.ActionName);
+    }
+
+    private static (Order, OrderItem, Mock<IDownloadService>) LicenseSetUp(string? licenseDownloadId,
+        params (string Id, string ReferenceId)[] downloads)
+    {
+        var orderItem = new OrderItem { Id = "i1", LicenseDownloadId = licenseDownloadId };
+        var order = new Order { Id = "o1" };
+        order.OrderItems.Add(orderItem);
+        var downloadServiceMock = new Mock<IDownloadService>();
+        foreach (var (id, referenceId) in downloads)
+            downloadServiceMock.Setup(s => s.GetDownloadById(id, false)).ReturnsAsync(new Download
+                { Id = id, DownloadType = DownloadType.Order, ReferenceId = referenceId });
+        return (order, orderItem, downloadServiceMock);
+    }
+
+    [TestMethod]
+    public async Task UploadLicenseFilePopupPost_ForeignDownload_KeepsTheStoredLicense()
+    {
+        var (order, orderItem, downloads) = LicenseSetUp("own", ("own", "i1"), ("foreign", "i2"));
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        await _controller.UploadLicenseFilePopup(
+            new OrderModel.UploadLicenseModel { OrderId = "o1", OrderItemId = "i1", LicenseDownloadId = "foreign" },
+            downloads.Object);
+
+        Assert.AreEqual("own", orderItem.LicenseDownloadId);
+    }
+
+    [TestMethod]
+    public async Task UploadLicenseFilePopupPost_ForeignDownloadOnItemWithoutLicense_StaysEmpty()
+    {
+        var (order, orderItem, downloads) = LicenseSetUp(null, ("foreign", "i2"));
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        await _controller.UploadLicenseFilePopup(
+            new OrderModel.UploadLicenseModel { OrderId = "o1", OrderItemId = "i1", LicenseDownloadId = "foreign" },
+            downloads.Object);
+
+        Assert.IsNull(orderItem.LicenseDownloadId);
+    }
+
+    [TestMethod]
+    public async Task UploadLicenseFilePopupPost_FileUploadedForTheItem_IsTaken()
+    {
+        var (order, orderItem, downloads) = LicenseSetUp(null, ("up", "i1"));
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        await _controller.UploadLicenseFilePopup(
+            new OrderModel.UploadLicenseModel { OrderId = "o1", OrderItemId = "i1", LicenseDownloadId = "up" },
+            downloads.Object);
+
+        Assert.AreEqual("up", orderItem.LicenseDownloadId);
     }
 
     [TestMethod]

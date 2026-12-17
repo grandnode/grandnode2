@@ -16,6 +16,7 @@ using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Customers;
 using Grand.Domain.Directory;
+using Grand.Domain.Media;
 using Grand.Domain.Discounts;
 using Grand.Domain.Seo;
 using Grand.Domain.Shipping;
@@ -147,7 +148,7 @@ public class ProductViewModelServiceTests
             _discountServiceMock.Object,
             new Mock<ICustomerService>().Object,
             _storeServiceMock.Object,
-            new Mock<IDownloadService>().Object,
+            _downloadServiceMock.Object,
             new Mock<IStockQuantityService>().Object,
             new CurrencySettings(),
             new MeasureSettings(),
@@ -166,6 +167,7 @@ public class ProductViewModelServiceTests
     }
 
     private readonly Mock<IProductUnitService> _productUnitServiceMock = new();
+    private readonly Mock<IDownloadService> _downloadServiceMock = new();
     private readonly Mock<IWarehouseLocationService> _locationServiceMock = new();
     private readonly Mock<IProductReservationService> _productReservationServiceMock = new();
 
@@ -268,6 +270,105 @@ public class ProductViewModelServiceTests
             StockQuantity = posted, OriginalStockQuantity = original
         };
         return (product, model);
+    }
+
+    private Download StoredDownload(string id, string referenceId)
+    {
+        var download = new Download { Id = id, DownloadType = DownloadType.Product, ReferenceId = referenceId };
+        _downloadServiceMock.Setup(d => d.GetDownloadById(id, false)).ReturnsAsync(download);
+        return download;
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ForeignDownloadIds_KeepsTheStoredOnesAndDeletesNothing()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "own";
+        product.SampleDownloadId = "ownSample";
+        StoredDownload("own", product.Id);
+        StoredDownload("ownSample", product.Id);
+        StoredDownload("foreign", "otherProduct");
+        StoredDownload("foreignSample", "otherProduct");
+        model.DownloadId = "foreign";
+        model.SampleDownloadId = "foreignSample";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        Assert.AreEqual("own", product.DownloadId);
+        Assert.AreEqual("ownSample", product.SampleDownloadId);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ClearedDownloads_DeletesTheProductsOwn()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "own";
+        product.SampleDownloadId = "ownSample";
+        var own = StoredDownload("own", product.Id);
+        var ownSample = StoredDownload("ownSample", product.Id);
+        model.DownloadId = "";
+        model.SampleDownloadId = "";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(own), Times.Once);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(ownSample), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ClearedDownloadOfAnotherRecord_IsNotDeleted()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "foreign";
+        product.SampleDownloadId = "foreignSample";
+        StoredDownload("foreign", "otherProduct");
+        StoredDownload("foreignSample", "otherProduct");
+        model.DownloadId = "";
+        model.SampleDownloadId = "";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ReplacedWithOwnUpload_TakesItAndDeletesTheOldOne()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "old";
+        var old = StoredDownload("old", product.Id);
+        StoredDownload("new", product.Id);
+        model.DownloadId = "new";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        Assert.AreEqual("new", product.DownloadId);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(old), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task InsertProductModel_PostedDownloadIds_AreNotTaken()
+    {
+        var model = new ProductModel { Name = "p", DownloadId = "foreign", SampleDownloadId = "foreignSample" };
+
+        var product = await _productViewModelService.InsertProductModel(model);
+
+        Assert.IsTrue(string.IsNullOrEmpty(product.DownloadId));
+        Assert.IsTrue(string.IsNullOrEmpty(product.SampleDownloadId));
+    }
+
+    [TestMethod]
+    public async Task DeleteProduct_DeletesOnlyTheFilesTheProductOwns()
+    {
+        var product = new Product { DownloadId = "own", SampleDownloadId = "foreign" };
+        var own = StoredDownload("own", product.Id);
+        StoredDownload("foreign", "otherProduct");
+
+        await _productViewModelService.DeleteProduct(product);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(own), Times.Once);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Once);
     }
 
     [TestMethod]
