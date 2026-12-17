@@ -124,6 +124,7 @@ public class PlaceOrderCommandHandlerTests
     {
         //Arrange
         var customer = new Customer { BillingAddress = new Address { Email = "buyer@shop.example" } };
+        _customerService.Setup(x => x.GetCustomerById(It.IsAny<string>())).ReturnsAsync(customer);
         var command = new PlaceOrderCommand {
             Context = new CalculationContext(customer, new Store { Id = "store" }, new Currency { CurrencyCode = "EUR", Rate = 0.95 },
                 TaxDisplayType.IncludingTax),
@@ -150,7 +151,9 @@ public class PlaceOrderCommandHandlerTests
             Id = "buyer", BillingAddress = new Address { Email = "buyer@shop.example" },
             ShoppingCartItems = { new ShoppingCartItem { Id = "item", ProductId = "p1", Quantity = 1 } }
         };
-        _customerService.Setup(x => x.GetCustomerById("buyer")).ReturnsAsync(new Customer { Id = "buyer" });
+        _customerService.Setup(x => x.GetCustomerById("buyer")).ReturnsAsync(new Customer {
+            Id = "buyer", BillingAddress = new Address { Email = "buyer@shop.example" }
+        });
         var command = new PlaceOrderCommand {
             Context = new CalculationContext(customer, new Store { Id = "store" }, new Currency { CurrencyCode = "EUR", Rate = 1 },
                 TaxDisplayType.IncludingTax),
@@ -183,10 +186,12 @@ public class PlaceOrderCommandHandlerTests
     }
 
     [TestMethod]
-    public async Task Handle_TwoBuyersOfOneCompany_PlaceOneAtATime()
+    public async Task Handle_TwoBuyersOfOneCompanyWithCredit_PlaceOneAtATime()
     {
         //Arrange: the credit limit is the company's, so what it owes is read by one buyer at a time
-        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        var (handler, _, _, _, _, customers, details, _) = ClaimSetup();
+        customers.Setup(x => x.GetCustomerById("owner"))
+            .ReturnsAsync(new Customer { Id = "owner", CreditLimit = 10000, PaymentTermDays = 30 });
         handler.PaymentDelay = TimeSpan.FromMilliseconds(100);
         PlaceOrderCommand CommandOf(Customer buyer)
         {
@@ -204,6 +209,92 @@ public class PlaceOrderCommandHandlerTests
         //Assert
         Assert.AreEqual(2, handler.PaymentCalls);
         Assert.AreEqual(1, handler.MostPaymentsAtOnce);
+    }
+
+    [TestMethod]
+    public async Task Handle_TwoBuyersOfOneCompanyWithoutCredit_PlaceTogether()
+    {
+        //Arrange: without a credit limit the buyers of a company share nothing at checkout
+        var (handler, _, _, _, _, customers, details, _) = ClaimSetup();
+        customers.Setup(x => x.GetCustomerById("owner")).ReturnsAsync(new Customer { Id = "owner" });
+        handler.PaymentDelay = TimeSpan.FromMilliseconds(100);
+        PlaceOrderCommand CommandOf(Customer buyer)
+        {
+            return new PlaceOrderCommand {
+                Context = new CalculationContext(buyer, details.Store, details.Currency, TaxDisplayType.IncludingTax),
+                Language = details.Language, Host = new DomainHost { Url = "https://shop.example/" }
+            };
+        }
+
+        //Act
+        await Task.WhenAll(
+            handler.Handle(CommandOf(new Customer { Id = "first", OwnerId = "owner" }), CancellationToken.None),
+            handler.Handle(CommandOf(new Customer { Id = "second", OwnerId = "owner" }), CancellationToken.None));
+
+        //Assert
+        Assert.AreEqual(2, handler.MostPaymentsAtOnce);
+    }
+
+    [TestMethod]
+    public async Task Handle_PlacementLockTimesOut_ReturnsIntervalMessageAndSkipsPayment()
+    {
+        //Arrange
+        var resourceLock = new Mock<IResourceLock>();
+        resourceLock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ResourceLockTimeoutException("PlaceOrder:buyer"));
+        var (handler, _, orders, _, _, _, details, _) = ClaimSetup(resourceLock.Object);
+        Assert.IsNotNull(_translation);
+        _translation.Setup(x => x.GetResource("Checkout.MinOrderPlacementInterval", "pl", It.IsAny<string>(),
+            It.IsAny<bool>())).Returns("Please wait");
+
+        //Act
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        //Assert
+        CollectionAssert.AreEqual(new[] { "Please wait" }, result.Errors.ToList());
+        Assert.AreEqual(0, handler.PaymentCalls);
+        orders.Verify(x => x.InsertOrder(It.IsAny<Order>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_InnerLockTimesOut_IsNotTakenForAnotherOrderBeingPlaced()
+    {
+        //Arrange: a lock taken while the order is placed (stock, a voucher) is not the placement lock
+        var (handler, claims, _, _, _, _, details, _) = ClaimSetup();
+        claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyDictionary<string, string>>()))
+            .ThrowsAsync(new ResourceLockTimeoutException("ProductStock:p1"));
+        Assert.IsNotNull(_translation);
+        _translation.Setup(x => x.GetResource("Checkout.MinOrderPlacementInterval", "pl", It.IsAny<string>(),
+            It.IsAny<bool>())).Returns("Please wait");
+
+        //Act
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        //Assert
+        Assert.IsNotEmpty(result.Errors);
+        CollectionAssert.DoesNotContain(result.Errors.ToList(), "Please wait");
+    }
+
+    [TestMethod]
+    public async Task Handle_PlacementLockReleaseFails_KeepsThePlacedOrder()
+    {
+        //Arrange
+        var handle = new Mock<IAsyncDisposable>();
+        handle.Setup(x => x.DisposeAsync()).ThrowsAsync(new InvalidOperationException("database unreachable"));
+        var resourceLock = new Mock<IResourceLock>();
+        resourceLock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(handle.Object);
+        var (handler, _, _, _, _, customers, details, _) = ClaimSetup(resourceLock.Object);
+
+        //Act
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        //Assert
+        Assert.IsEmpty(result.Errors);
+        Assert.IsNotNull(result.PlacedOrder);
+        customers.Verify(x => x.ClearShoppingCartItem("buyer", details.Cart), Times.Once);
+        handle.Verify(x => x.DisposeAsync(), Times.Once);
     }
 
     [TestMethod]
@@ -241,7 +332,8 @@ public class PlaceOrderCommandHandlerTests
 
     private (ClaimTestHandler handler, Mock<ICheckoutClaimService> claims, Mock<IOrderService> orders,
         Mock<IInventoryManageService> inventory, Mock<IGiftVoucherService> giftVouchers,
-        Mock<ICustomerService> customers, PlaceOrderContainer details, List<string> calls) ClaimSetup()
+        Mock<ICustomerService> customers, PlaceOrderContainer details, List<string> calls) ClaimSetup(
+        IResourceLock? resourceLock = null)
     {
         var customer = new Customer { Id = "buyer" };
         var store = new Store { Id = "store" };
@@ -300,7 +392,7 @@ public class PlaceOrderCommandHandlerTests
         var handler = new ClaimTestHandler(details, calls, orders.Object, products.Object, inventory.Object,
             giftVouchers.Object, customers.Object, reservations.Object, placement.Object, claims.Object,
             translation.Object, _paymentTransactions.Object, _history.Object, _recurringPayments.Object,
-            _logger.Object, _mediator.Object);
+            _logger.Object, _mediator.Object, resourceLock);
         return (handler, claims, orders, inventory, giftVouchers, customers, details, calls);
     }
 

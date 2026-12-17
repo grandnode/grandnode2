@@ -13,12 +13,20 @@ internal class InMemoryResourceLock : IResourceLock
     public async Task<IAsyncDisposable> Acquire(IEnumerable<string> keys, CancellationToken cancellationToken = default)
     {
         var taken = new List<SemaphoreSlim>();
-        //the same order for every caller, as the database lock does
-        foreach (var key in keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        try
         {
-            var semaphore = _keys.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-            await semaphore.WaitAsync(cancellationToken);
-            taken.Add(semaphore);
+            //the same order for every caller, as the database lock does
+            foreach (var key in keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+            {
+                var semaphore = _keys.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+                await semaphore.WaitAsync(cancellationToken);
+                taken.Add(semaphore);
+            }
+        }
+        catch
+        {
+            foreach (var semaphore in taken) semaphore.Release();
+            throw;
         }
 
         return new Handle(taken);
