@@ -19,10 +19,12 @@ using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Directory;
 using Grand.Domain.Discounts;
+using Grand.Domain.Media;
 using Grand.Domain.Seo;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
 using Grand.SharedKernel.Extensions;
+using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Catalog;
@@ -739,6 +741,12 @@ public class ProductViewModelService(
     {
         //product
         var product = model.ToEntity(dateTimeService);
+        //the ids come from the request: a file is taken only when this form uploaded it
+        var customerId = contextAccessor.WorkContext.CurrentCustomer.Id;
+        product.DownloadId = await downloadService.ClaimNewRecordDownload(product.DownloadId, DownloadType.Product,
+            product.Id, customerId);
+        product.SampleDownloadId = await downloadService.ClaimNewRecordDownload(product.SampleDownloadId,
+            DownloadType.Product, product.Id, customerId);
 
         // VendorId: forced onto new products when scope.DefaultVendorId is set - mirrors Vendor's original
         // InsertProductModel, which always set product.VendorId = CurrentVendor?.Id explicitly and ignored
@@ -795,6 +803,11 @@ public class ProductViewModelService(
         if (model.ProductCost.Equals(model.OriginalProductCost))
             product.ProductCost = storedProductCost;
         product.AutoAddRequiredProducts = model.AutoAddRequiredProducts;
+        //the ids come from the request: a file is taken only when it is the product's own
+        product.DownloadId = await downloadService.OwnedDownloadId(product.DownloadId, prevDownloadId,
+            DownloadType.Product, product.Id);
+        product.SampleDownloadId = await downloadService.OwnedDownloadId(product.SampleDownloadId,
+            prevSampleDownloadId, DownloadType.Product, product.Id);
 
         // VendorId: re-forced to scope.DefaultVendorId (when set) after mapping, not merely left alone -
         // AdminShared's shared ProductProfile does not ignore ProductModel.VendorId -> Product.VendorId, so
@@ -849,20 +862,12 @@ public class ProductViewModelService(
         await UpdatePictureSeoNames(product);
 
         //delete an old "download" file (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevDownloadId) && prevDownloadId != product.DownloadId)
-        {
-            var prevDownload = await downloadService.GetDownloadById(prevDownloadId);
-            if (prevDownload != null)
-                await downloadService.DeleteDownload(prevDownload);
-        }
+        if (prevDownloadId != product.DownloadId)
+            await downloadService.DeleteIfAttachmentOf(prevDownloadId, DownloadType.Product, product.Id);
 
         //delete an old "sample download" file (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevSampleDownloadId) && prevSampleDownloadId != product.SampleDownloadId)
-        {
-            var prevSampleDownload = await downloadService.GetDownloadById(prevSampleDownloadId);
-            if (prevSampleDownload != null)
-                await downloadService.DeleteDownload(prevSampleDownload);
-        }
+        if (prevSampleDownloadId != product.SampleDownloadId)
+            await downloadService.DeleteIfAttachmentOf(prevSampleDownloadId, DownloadType.Product, product.Id);
 
         return product;
     }
@@ -871,20 +876,9 @@ public class ProductViewModelService(
     {
         await productService.DeleteProduct(product);
 
-        //delete an "download" file
-        if (!string.IsNullOrEmpty(product.DownloadId))
-        {
-            var download = await downloadService.GetDownloadById(product.DownloadId);
-            if (download != null)
-                await downloadService.DeleteDownload(download);
-        }
-
-        if (!string.IsNullOrEmpty(product.SampleDownloadId))
-        {
-            var sampledownload = await downloadService.GetDownloadById(product.SampleDownloadId);
-            if (sampledownload != null)
-                await downloadService.DeleteDownload(sampledownload);
-        }
+        //delete the "download" files the product owns
+        await downloadService.DeleteIfAttachmentOf(product.DownloadId, DownloadType.Product, product.Id);
+        await downloadService.DeleteIfAttachmentOf(product.SampleDownloadId, DownloadType.Product, product.Id);
     }
 
     public virtual async Task DeleteSelected(IEnumerable<string> selectedIds)

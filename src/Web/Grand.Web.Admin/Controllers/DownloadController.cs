@@ -53,6 +53,7 @@ public class DownloadController : BaseAdminController
         //insert
         var download = new Download {
             DownloadGuid = Guid.NewGuid(),
+            CustomerId = _contextAccessor.WorkContext.CurrentCustomer.Id,
             UseDownloadUrl = true,
             DownloadUrl = downloadUrl,
             DownloadType = downloadType,
