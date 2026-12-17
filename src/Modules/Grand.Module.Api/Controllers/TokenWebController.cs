@@ -138,7 +138,9 @@ public class TokenWebController : ControllerBase
             return BadRequest("Invalid access token");
 
         //the access token is checked by its signature only: one issued before the password was changed or the
-        //account signed out carries a replaced password token and is not renewed. Guests have no password token
+        //account signed out carries a replaced password token and is not renewed. Guests have no password token.
+        //A guest token of a customer who has since registered has no Token claim either and is not turned into a
+        //registered session: the client signs in with the password through Login
         if (!string.IsNullOrEmpty(customer.Email))
         {
             var presentedToken = principal.Claims.FirstOrDefault(x => x.Type == "Token")?.Value;

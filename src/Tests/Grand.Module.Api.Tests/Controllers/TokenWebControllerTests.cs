@@ -143,6 +143,25 @@ public class TokenWebControllerTests
         Assert.IsTrue(_capturedCommand.Claims.ContainsKey("Guid"));
     }
 
+    //a guest who registered holds a guest pair without a Token claim: it is not renewed as a registered session
+    [TestMethod]
+    public async Task Refresh_GuestTokenOfRegisteredCustomer_BadRequest()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("Guid", Guid.NewGuid().ToString()) }));
+        _refreshTokenServiceMock.Setup(r => r.GetPrincipalFromToken("access")).Returns(principal);
+        var customer = new Customer { Id = "c1", CustomerGuid = Guid.NewGuid(), Email = "u@x.com", Active = true };
+        customer.UserFields.Add(new UserField { Key = SystemCustomerFieldNames.PasswordToken, Value = "current", StoreId = "" });
+        _customerServiceMock.Setup(c => c.GetCustomerByGuid(It.IsAny<Guid>())).ReturnsAsync(customer);
+        _refreshTokenServiceMock.Setup(r => r.GetCustomerRefreshToken(customer))
+            .ReturnsAsync(new RefreshToken { Token = "rt", ValidTo = DateTime.UtcNow.AddDays(1), RefreshId = "rid" });
+
+        var result = await CreateController()
+            .Refresh(new TokenDto { AccessToken = "access", RefreshToken = "rt" });
+
+        Assert.IsInstanceOfType(result, typeof(BadRequestObjectResult));
+        _mediatorMock.Verify(m => m.Send(It.IsAny<GenerateTokenWebCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private Customer RefreshableCustomerWithTokenClaim(string? claimToken, string? currentToken)
     {
         var claims = new List<Claim> { new("CustomerId", "c1") };
