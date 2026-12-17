@@ -2536,7 +2536,7 @@ public class ProductViewModelService(
                     psaModel.ValueRaw = WebUtility.HtmlEncode(x.CustomValue);
                     break;
                 case SpecificationAttributeType.Hyperlink:
-                    psaModel.ValueRaw = x.CustomValue;
+                    psaModel.ValueRaw = WebUtility.HtmlEncode(x.CustomValue);
                     break;
             }
 
