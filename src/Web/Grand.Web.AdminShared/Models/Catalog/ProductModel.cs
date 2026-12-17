@@ -532,6 +532,7 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
         public string? CustomName { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.SpecificationAttributes.Fields.CustomValue")]
+        [SanitizeHtml]
         public string? CustomValue { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.SpecificationAttributes.Fields.AllowFiltering")]
