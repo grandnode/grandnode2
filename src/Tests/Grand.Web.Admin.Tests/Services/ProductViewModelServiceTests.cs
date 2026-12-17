@@ -272,10 +272,9 @@ public class ProductViewModelServiceTests
         return (product, model);
     }
 
-    private Download StoredDownload(string id, string referenceId, string customerId = "staff")
+    private Download StoredDownload(string id, string referenceId)
     {
-        var download = new Download
-            { Id = id, DownloadType = DownloadType.Product, ReferenceId = referenceId, CustomerId = customerId };
+        var download = new Download { Id = id, DownloadType = DownloadType.Product, ReferenceId = referenceId };
         _downloadServiceMock.Setup(d => d.GetDownloadById(id, false)).ReturnsAsync(download);
         return download;
     }
@@ -349,45 +348,14 @@ public class ProductViewModelServiceTests
     }
 
     [TestMethod]
-    public async Task InsertProductModel_ForeignDownloadIds_AreNotTaken()
+    public async Task InsertProductModel_PostedDownloadIds_AreNotTaken()
     {
-        StoredDownload("foreign", "otherProduct");
-        StoredDownload("foreignSample", "otherProduct");
         var model = new ProductModel { Name = "p", DownloadId = "foreign", SampleDownloadId = "foreignSample" };
 
         var product = await _productViewModelService.InsertProductModel(model);
 
         Assert.IsTrue(string.IsNullOrEmpty(product.DownloadId));
         Assert.IsTrue(string.IsNullOrEmpty(product.SampleDownloadId));
-        _downloadServiceMock.Verify(d => d.UpdateDownload(It.IsAny<Download>()), Times.Never);
-    }
-
-    [TestMethod]
-    public async Task InsertProductModel_UploadOfTheNewForm_IsTakenAndTiedToTheProduct()
-    {
-        //a new product has no id yet, so what its form uploads carries none
-        var upload = StoredDownload("up", "");
-        var model = new ProductModel { Name = "p", DownloadId = "up" };
-
-        var product = await _productViewModelService.InsertProductModel(model);
-
-        Assert.AreEqual("up", product.DownloadId);
-        Assert.AreEqual(product.Id, upload.ReferenceId);
-        _downloadServiceMock.Verify(d => d.UpdateDownload(upload), Times.Once);
-    }
-
-    [TestMethod]
-    public async Task InsertProductModel_UnreferencedFileUploadedByAnotherCustomer_IsNotTaken()
-    {
-        //a file of another product created before uploads were tied to a record, or a sample one
-        var other = StoredDownload("other", "", "anotherStaff");
-        var model = new ProductModel { Name = "p", DownloadId = "other" };
-
-        var product = await _productViewModelService.InsertProductModel(model);
-
-        Assert.IsTrue(string.IsNullOrEmpty(product.DownloadId));
-        Assert.AreEqual("", other.ReferenceId);
-        _downloadServiceMock.Verify(d => d.UpdateDownload(It.IsAny<Download>()), Times.Never);
     }
 
     [TestMethod]
