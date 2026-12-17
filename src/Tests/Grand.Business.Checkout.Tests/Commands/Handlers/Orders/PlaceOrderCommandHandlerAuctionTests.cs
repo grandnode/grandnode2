@@ -118,7 +118,7 @@ public class PlaceOrderCommandHandlerAuctionTests
         new Mock<ICountryService>().Object, new Mock<IShoppingCartValidator>().Object,
         new Mock<IOrderApprovalService>().Object,
         new Mock<IOrderPlacementService>().Object, new Mock<ICheckoutClaimService>().Object,
-        new Mock<IRecurringPaymentService>().Object,
+        new InMemoryResourceLock(), new Mock<IRecurringPaymentService>().Object,
         new Mock<ITranslationService>().Object, new ShippingSettings(),
         new ShoppingCartSettings(), new PaymentSettings(), new OrderSettings(), new OidcLoginConfig(),
         new TaxSettings())

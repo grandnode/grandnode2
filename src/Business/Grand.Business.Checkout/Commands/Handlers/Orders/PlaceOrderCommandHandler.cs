@@ -16,6 +16,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
+using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
@@ -50,6 +51,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     private readonly IOrderApprovalService _orderApprovalService;
     private readonly IOrderPlacementService _orderPlacementService;
     private readonly ICheckoutClaimService _checkoutClaimService;
+    private readonly IResourceLock _resourceLock;
     private readonly ITranslationService _translationService;
     private readonly ICatalogMessageProviderService _catalogMessageProviderService;
     private readonly IOrderService _orderService;
@@ -109,6 +111,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         IOrderApprovalService orderApprovalService,
         IOrderPlacementService orderPlacementService,
         ICheckoutClaimService checkoutClaimService,
+        IResourceLock resourceLock,
         IRecurringPaymentService recurringPaymentService,
         ITranslationService translationService,
         ShippingSettings shippingSettings,
@@ -150,6 +153,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         _orderApprovalService = orderApprovalService;
         _orderPlacementService = orderPlacementService;
         _checkoutClaimService = checkoutClaimService;
+        _resourceLock = resourceLock;
         _recurringPaymentService = recurringPaymentService;
         _translationService = translationService;
         _shippingSettings = shippingSettings;
@@ -168,6 +172,14 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             ArgumentNullException.ThrowIfNull(command.Context);
             ArgumentNullException.ThrowIfNull(command.Language);
             ArgumentNullException.ThrowIfNull(command.Host);
+
+            //two requests for one cart (a double submit, a script) would both find it full and each place an order; the
+            //company's key serializes its buyers too, so what they owe is not read by all of them before any order is
+            //saved. Held until the cart is cleared, and the cart is read again under it
+            var customer = command.Context.Customer;
+            await using var _ = await _resourceLock.Acquire(
+                [$"PlaceOrder:{customer.Id}", $"PlaceOrder:{OrderApprovalRules.CompanyId(customer)}"],
+                cancellationToken);
 
             //prepare order details
             var details = await PreparePlaceOrderDetails(command);
@@ -333,6 +345,13 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                     _logger.LogError(exc, "Could not release what the checkout {OrderCode} claimed", orderCode);
                 }
             }
+        }
+        catch (ResourceLockTimeoutException exc)
+        {
+            //another request of this buyer, or of the buyer's company, is still placing its order
+            _logger.LogWarning(exc, "An order was already being placed");
+            result.AddError(_translationService.GetResource("Checkout.MinOrderPlacementInterval",
+                command.Language.Id));
         }
         catch (Exception exc)
         {
@@ -651,8 +670,10 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             await _checkoutAttributeFormatter.FormatAttributes(details.CheckoutAttributes, details.Context,
                 details.WorkingLanguage, details.Host);
 
-        //load and validate customer shopping cart
-        details.Cart = details.Customer.ShoppingCartItems
+        //load and validate customer shopping cart: read from the database, as the customer of the request may have
+        //been loaded before an earlier request for the same cart placed its order and cleared it
+        var storedCustomer = await _customerService.GetCustomerById(details.Customer.Id);
+        details.Cart = (storedCustomer?.ShoppingCartItems ?? [])
             .Where(sci => sci.ShoppingCartTypeId is ShoppingCartType.ShoppingCart or ShoppingCartType.Auctions)
             .LimitPerStore(_shoppingCartSettings.SharedCartBetweenStores, details.Store.Id)
             .ToList();

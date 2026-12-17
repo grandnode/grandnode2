@@ -14,6 +14,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Business.Core.Utilities.Checkout;
+using Grand.Data;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
@@ -36,6 +37,7 @@ namespace Grand.Business.Checkout.Tests.Commands.Handlers.Orders;
 public class PlaceOrderCommandHandlerTests
 {
     private Mock<ICheckoutAttributeFormatter> _checkoutAttributeFormatterMock;
+    private readonly Mock<ICustomerService> _customerService = new();
     private PlaceOrderCommandHandler _handler;
 
     public PlaceOrderCommandHandlerTests()
@@ -53,14 +55,14 @@ public class PlaceOrderCommandHandlerTests
             new Mock<IShoppingCartTaxService>().Object,
             new Mock<IPricingService>().Object, new Mock<IProductAttributeFormatter>().Object,
             new Mock<IGiftVoucherService>().Object, _checkoutAttributeFormatterMock.Object,
-            new Mock<ITaxService>().Object, new Mock<ICustomerService>().Object,
+            new Mock<ITaxService>().Object, _customerService.Object,
             new Mock<IGroupService>().Object, new Mock<ICatalogMessageProviderService>().Object,
             new Mock<IVendorService>().Object, new Mock<ISalesEmployeeService>().Object, currencyService.Object,
             new Mock<IAffiliateService>().Object, new Mock<IMediator>().Object,
             new Mock<IProductReservationService>().Object, new Mock<IAuctionService>().Object,
             new Mock<ICountryService>().Object, new Mock<IShoppingCartValidator>().Object, new Mock<IOrderApprovalService>().Object,
             new Mock<IOrderPlacementService>().Object, new Mock<ICheckoutClaimService>().Object,
-            new Mock<IRecurringPaymentService>().Object,
+            new InMemoryResourceLock(), new Mock<IRecurringPaymentService>().Object,
             new Mock<ITranslationService>().Object, new ShippingSettings(),
             new ShoppingCartSettings(), new PaymentSettings(), new OrderSettings(), new OidcLoginConfig(),
             new TaxSettings());
@@ -137,6 +139,94 @@ public class PlaceOrderCommandHandlerTests
             command.Language, command.Host, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>()),
             Times.Once);
         Assert.IsTrue(result.Errors.Any(e => e.Contains("Cart is empty")));
+    }
+
+    [TestMethod]
+    public async Task Handle_CartClearedByAnEarlierRequest_ReturnsEmptyCartError()
+    {
+        //Arrange: the customer of this request was loaded while the cart was full; an earlier request has since placed
+        //its order and cleared the cart in the database
+        var customer = new Customer {
+            Id = "buyer", BillingAddress = new Address { Email = "buyer@shop.example" },
+            ShoppingCartItems = { new ShoppingCartItem { Id = "item", ProductId = "p1", Quantity = 1 } }
+        };
+        _customerService.Setup(x => x.GetCustomerById("buyer")).ReturnsAsync(new Customer { Id = "buyer" });
+        var command = new PlaceOrderCommand {
+            Context = new CalculationContext(customer, new Store { Id = "store" }, new Currency { CurrencyCode = "EUR", Rate = 1 },
+                TaxDisplayType.IncludingTax),
+            Language = new Language { Id = "pl" },
+            Host = new DomainHost { Url = "https://shop.example/" }
+        };
+
+        //Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        //Assert
+        Assert.IsTrue(result.Errors.Any(e => e.Contains("Cart is empty")));
+        Assert.IsNull(result.PlacedOrder);
+    }
+
+    [TestMethod]
+    public async Task Handle_TwoRequestsOfOneCustomer_PlaceOneAtATime()
+    {
+        //Arrange
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        handler.PaymentDelay = TimeSpan.FromMilliseconds(100);
+
+        //Act: a double submit
+        await Task.WhenAll(handler.Handle(ClaimCommand(details), CancellationToken.None),
+            handler.Handle(ClaimCommand(details), CancellationToken.None));
+
+        //Assert
+        Assert.AreEqual(2, handler.PaymentCalls);
+        Assert.AreEqual(1, handler.MostPaymentsAtOnce);
+    }
+
+    [TestMethod]
+    public async Task Handle_TwoBuyersOfOneCompany_PlaceOneAtATime()
+    {
+        //Arrange: the credit limit is the company's, so what it owes is read by one buyer at a time
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        handler.PaymentDelay = TimeSpan.FromMilliseconds(100);
+        PlaceOrderCommand CommandOf(Customer buyer)
+        {
+            return new PlaceOrderCommand {
+                Context = new CalculationContext(buyer, details.Store, details.Currency, TaxDisplayType.IncludingTax),
+                Language = details.Language, Host = new DomainHost { Url = "https://shop.example/" }
+            };
+        }
+
+        //Act
+        await Task.WhenAll(
+            handler.Handle(CommandOf(new Customer { Id = "owner" }), CancellationToken.None),
+            handler.Handle(CommandOf(new Customer { Id = "employee", OwnerId = "owner" }), CancellationToken.None));
+
+        //Assert
+        Assert.AreEqual(2, handler.PaymentCalls);
+        Assert.AreEqual(1, handler.MostPaymentsAtOnce);
+    }
+
+    [TestMethod]
+    public async Task Handle_BuyersOfDifferentCompanies_PlaceTogether()
+    {
+        //Arrange
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        handler.PaymentDelay = TimeSpan.FromMilliseconds(100);
+        PlaceOrderCommand CommandOf(Customer buyer)
+        {
+            return new PlaceOrderCommand {
+                Context = new CalculationContext(buyer, details.Store, details.Currency, TaxDisplayType.IncludingTax),
+                Language = details.Language, Host = new DomainHost { Url = "https://shop.example/" }
+            };
+        }
+
+        //Act
+        await Task.WhenAll(
+            handler.Handle(CommandOf(new Customer { Id = "a" }), CancellationToken.None),
+            handler.Handle(CommandOf(new Customer { Id = "b" }), CancellationToken.None));
+
+        //Assert
+        Assert.AreEqual(2, handler.MostPaymentsAtOnce);
     }
 
     private const string ChangedText = "Some items are no longer available";
@@ -801,7 +891,7 @@ public class PlaceOrderCommandHandlerTests
             IPaymentTransactionService paymentTransactionService,
             IPaymentTransactionHistoryService paymentTransactionHistoryService,
             IRecurringPaymentService recurringPaymentService, ILogger<PlaceOrderCommandHandler> logger,
-            IMediator mediator) : base(
+            IMediator mediator, IResourceLock? resourceLock = null) : base(
             orderService, new Mock<ILanguageService>().Object, productService, inventoryManageService,
             new Mock<IPaymentService>().Object, paymentTransactionService, paymentTransactionHistoryService,
             logger, new Mock<IOrderCalculationService>().Object,
@@ -814,8 +904,8 @@ public class PlaceOrderCommandHandlerTests
             new Mock<ICurrencyService>().Object, new Mock<IAffiliateService>().Object, mediator,
             productReservationService, new Mock<IAuctionService>().Object, new Mock<ICountryService>().Object,
             new Mock<IShoppingCartValidator>().Object, new Mock<IOrderApprovalService>().Object,
-            orderPlacementService, checkoutClaimService, recurringPaymentService, translationService,
-            new ShippingSettings(),
+            orderPlacementService, checkoutClaimService, resourceLock ?? new InMemoryResourceLock(),
+            recurringPaymentService, translationService, new ShippingSettings(),
             new ShoppingCartSettings(), new PaymentSettings(), new OrderSettings(), new OidcLoginConfig(),
             new TaxSettings())
         {
@@ -823,7 +913,11 @@ public class PlaceOrderCommandHandlerTests
             _calls = calls;
         }
 
+        private int _paymentsRunning;
+
         public int PaymentCalls { get; private set; }
+        public int MostPaymentsAtOnce { get; private set; }
+        public TimeSpan PaymentDelay { get; set; }
         public bool Declined { get; set; }
         public ProcessPaymentResult? PaymentResult { get; set; }
         public bool UseStoredPaymentTransaction { get; set; }
@@ -850,16 +944,20 @@ public class PlaceOrderCommandHandlerTests
             });
         }
 
-        protected override Task<ProcessPaymentResult> ProcessPayment(PlaceOrderContainer details,
+        protected override async Task<ProcessPaymentResult> ProcessPayment(PlaceOrderContainer details,
             PaymentTransaction paymentTransaction)
         {
             PaymentCalls++;
             _calls.Add("payment");
+            var running = Interlocked.Increment(ref _paymentsRunning);
+            MostPaymentsAtOnce = Math.Max(MostPaymentsAtOnce, running);
+            await Task.Delay(PaymentDelay);
+            Interlocked.Decrement(ref _paymentsRunning);
             var result = PaymentResult ??
                          new ProcessPaymentResult { NewPaymentTransactionStatus = TransactionStatus.Pending };
             if (Declined)
                 result.AddError("declined");
-            return Task.FromResult(result);
+            return result;
         }
     }
 }
