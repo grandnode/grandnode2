@@ -21,8 +21,9 @@ public static class ProductExtensions
 {
     /// <summary>
     ///     Whether the current customer may see the product on the storefront: its page, quick view, reservation calendar
-    ///     and every endpoint that takes the product's id. A catalog manager may preview a product that is unpublished or
-    ///     outside its availability window. Callers answer a product that fails this the way they answer a missing one.
+    ///     and the public endpoints that take the product's id. Each such endpoint calls this itself, so a new one has to
+    ///     as well. A catalog manager may preview a product that is unpublished or outside its availability window.
+    ///     Callers answer a product that fails this the way they answer a missing one.
     /// </summary>
     public static async Task<bool> CanViewOnStorefront(this Product product, IContextAccessor contextAccessor,
         IAclService aclService, IPermissionService permissionService, CatalogSettings catalogSettings)

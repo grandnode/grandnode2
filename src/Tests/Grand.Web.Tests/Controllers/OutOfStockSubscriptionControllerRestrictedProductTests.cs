@@ -2,6 +2,7 @@ using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Orders;
 using Grand.Infrastructure;
@@ -61,6 +62,39 @@ public class OutOfStockSubscriptionControllerRestrictedProductTests
     {
         return _controller.SubscribePopup(new ProductModel { ProductId = "p1" }, _aclServiceMock.Object,
             new Mock<IPermissionService>().Object, new CatalogSettings());
+    }
+
+    private Task<IActionResult> SubscribeButton()
+    {
+        return _controller.SubscribeButton("p1", null, _aclServiceMock.Object, new Mock<IPermissionService>().Object,
+            new CatalogSettings());
+    }
+
+    [TestMethod]
+    public async Task SubscribeButton_VisibleProduct_LooksUpTheSubscription()
+    {
+        Assert.IsInstanceOfType<ContentResult>(await SubscribeButton());
+        _subscriptionServiceMock.Verify(x => x.FindSubscription("c1", "p1", null, "s1", It.IsAny<string>()),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task SubscribeButton_ProductLimitedToOtherCustomerGroups_AnswersNotFound()
+    {
+        _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(false);
+
+        Assert.IsInstanceOfType<NotFoundResult>(await SubscribeButton());
+        _subscriptionServiceMock.Verify(
+            x => x.FindSubscription(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IList<CustomAttribute>?>(),
+                It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task SubscribeButton_ProductLimitedToOtherStores_AnswersNotFound()
+    {
+        _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(false);
+
+        Assert.IsInstanceOfType<NotFoundResult>(await SubscribeButton());
     }
 
     [TestMethod]

@@ -1,10 +1,15 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Security;
+using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Interfaces.Storage;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Localization;
+using Grand.Domain.Media;
 using Grand.Infrastructure;
 using Grand.Mediator;
 using Grand.Web.Commands.Models.Products;
@@ -30,12 +35,21 @@ public class ProductControllerRestrictedProductTests
 {
     private readonly Mock<IAclService> _aclServiceMock = new();
     private readonly ProductController _controller;
+    private readonly Mock<IDownloadService> _downloadServiceMock = new();
     private readonly Mock<IMediator> _mediatorMock = new();
+    private readonly Mock<IProductService> _productServiceMock = new();
+    private readonly Mock<IProductReviewService> _productReviewServiceMock = new();
     private readonly Mock<IStockQuantityService> _stockServiceMock = new();
 
     private readonly Product _product = new() {
-        Id = "p1", Published = true, VisibleIndividually = true, AllowCustomerReviews = true
+        Id = "p1", Published = true, VisibleIndividually = true, AllowCustomerReviews = true,
+        RelatedProducts = { new RelatedProduct { ProductId2 = "p2" } },
+        ProductAttributeMappings = {
+            new ProductAttributeMapping { Id = "a1", AttributeControlTypeId = AttributeControlType.FileUpload }
+        }
     };
+
+    private readonly ProductReview _productReview = new() { Id = "r1", ProductId = "p1", CustomerId = "c2" };
 
     public ProductControllerRestrictedProductTests()
     {
@@ -49,15 +63,15 @@ public class ProductControllerRestrictedProductTests
         contextAccessorMock.Setup(x => x.WorkContext).Returns(workContextMock.Object);
         contextAccessorMock.Setup(x => x.StoreContext).Returns(storeContextMock.Object);
 
-        var productServiceMock = new Mock<IProductService>();
-        productServiceMock.Setup(x => x.GetProductById("p1", false)).ReturnsAsync(_product);
+        _productServiceMock.Setup(x => x.GetProductById("p1", false)).ReturnsAsync(_product);
+        _productReviewServiceMock.Setup(x => x.GetProductReviewById("r1")).ReturnsAsync(_productReview);
         var translationMock = new Mock<IRequestTranslationService>();
         translationMock.Setup(x => x.GetResource(It.IsAny<string>())).Returns("resource");
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<Customer>())).Returns(true);
         _aclServiceMock.Setup(x => x.Authorize(It.IsAny<Product>(), It.IsAny<string>())).Returns(true);
 
         _controller = new ProductController(
-            productServiceMock.Object,
+            _productServiceMock.Object,
             contextAccessorMock.Object,
             translationMock.Object,
             new Mock<IRecentlyViewedProductsService>().Object,
@@ -160,6 +174,86 @@ public class ProductControllerRestrictedProductTests
         Assert.AreEqual("", (result as ContentResult)?.Content);
         _mediatorMock.Verify(x => x.Send(It.IsAny<InsertProductReviewCommand>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow("group")]
+    [DataRow("store")]
+    public async Task UploadFileProductAttribute_RestrictedProduct_AnswersLikeMissingAndStoresNothing(
+        string restriction)
+    {
+        GivenRestriction(restriction);
+        var file = new FormFile(new MemoryStream([1]), 0, 1, "file", "a.pdf");
+
+        var result = await _controller.UploadFileProductAttribute("a1", "p1", file, _downloadServiceMock.Object);
+
+        var value = (result as JsonResult)?.Value;
+        Assert.IsNotNull(value);
+        Assert.AreEqual(false, value.GetType().GetProperty("success")!.GetValue(value));
+        Assert.IsNull(value.GetType().GetProperty("message"));
+        _downloadServiceMock.Verify(x => x.InsertDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow("group")]
+    [DataRow("store")]
+    public async Task RelatedProducts_RestrictedProduct_ListsNone(string restriction)
+    {
+        GivenRestriction(restriction);
+
+        await _controller.RelatedProducts("p1", null);
+
+        _productServiceMock.Verify(
+            x => x.GetProductsByIds(It.Is<string[]>(ids => ids.Length == 0), It.IsAny<CatalogAccess>()), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow("group")]
+    [DataRow("store")]
+    public async Task SetProductReviewHelpfulness_RestrictedProduct_AnswersNotFoundAndRecordsNoVote(
+        string restriction)
+    {
+        GivenRestriction(restriction);
+
+        var result = await SetProductReviewHelpfulness();
+
+        Assert.IsInstanceOfType<NotFoundResult>(result);
+        _productReviewServiceMock.Verify(x => x.UpdateProductReview(It.IsAny<ProductReview>()), Times.Never);
+    }
+
+    private Task<IActionResult> SetProductReviewHelpfulness()
+    {
+        return _controller.SetProductReviewHelpfulness("r1", "p1", true, new Mock<ICustomerService>().Object,
+            new Mock<IGroupService>().Object, _productReviewServiceMock.Object);
+    }
+
+    [TestMethod]
+    public async Task UploadFileProductAttribute_VisibleProduct_ChecksTheFile()
+    {
+        var result = await _controller.UploadFileProductAttribute("a1", "p1", null!, _downloadServiceMock.Object);
+
+        var value = (result as JsonResult)?.Value;
+        Assert.IsNotNull(value);
+        Assert.AreEqual("No file uploaded", value.GetType().GetProperty("message")!.GetValue(value));
+    }
+
+    [TestMethod]
+    public async Task RelatedProducts_VisibleProduct_ListsItsRelatedProducts()
+    {
+        await _controller.RelatedProducts("p1", null);
+
+        _productServiceMock.Verify(
+            x => x.GetProductsByIds(It.Is<string[]>(ids => ids.SequenceEqual(new[] { "p2" })),
+                It.IsAny<CatalogAccess>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task SetProductReviewHelpfulness_VisibleProduct_RecordsTheVote()
+    {
+        var result = await SetProductReviewHelpfulness();
+
+        Assert.IsInstanceOfType<JsonResult>(result);
+        _productReviewServiceMock.Verify(x => x.UpdateProductReview(_productReview), Times.AtLeastOnce);
     }
 
     [TestMethod]

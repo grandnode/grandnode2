@@ -95,8 +95,10 @@ public class ProductController : BasePublicController
     [HttpGet]
     public virtual async Task<IActionResult> RelatedProducts(string productId, int? productThumbPictureSize)
     {
-        //a product deleted meanwhile has none
-        var productIds = ((await _productService.GetProductById(productId))?.RelatedProducts ?? []).OrderBy(x => x.DisplayOrder)
+        //a product deleted meanwhile, or one the customer may not see, has none
+        var product = await _productService.GetProductById(productId);
+        var relatedProducts = product != null && await CanViewOnStorefront(product) ? product.RelatedProducts : [];
+        var productIds = relatedProducts.OrderBy(x => x.DisplayOrder)
             .Select(x => x.ProductId2).OfType<string>().ToArray();
 
         //load products
@@ -426,7 +428,7 @@ public class ProductController : BasePublicController
         [FromServices] IDownloadService downloadService)
     {
         var product = await _productService.GetProductById(productId);
-        if (product == null)
+        if (product == null || !await CanViewOnStorefront(product))
             return Json(new {
                 success = false,
                 downloadGuid = Guid.Empty
@@ -647,9 +649,12 @@ public class ProductController : BasePublicController
         [FromServices] IGroupService groupService,
         [FromServices] IProductReviewService productReviewService)
     {
-        //the review may have been deleted while the page was open
+        //the review may have been deleted while the page was open, or be on a product the customer may not see
         var productReview = await productReviewService.GetProductReviewById(productReviewId);
         if (productReview == null)
+            return NotFound();
+        var product = await _productService.GetProductById(productReview.ProductId);
+        if (product == null || !await CanViewOnStorefront(product))
             return NotFound();
 
         if (await groupService.IsGuest(_contextAccessor.WorkContext.CurrentCustomer) &&

@@ -69,11 +69,16 @@ public class OutOfStockSubscriptionController : BasePublicController
 
     [HttpGet]
     // Product details page > out of stock subscribe button
-    public virtual async Task<IActionResult> SubscribeButton(string productId, string? warehouseId)
+    public virtual async Task<IActionResult> SubscribeButton(string productId, string? warehouseId,
+        [FromServices] IAclService aclService,
+        [FromServices] IPermissionService permissionService,
+        [FromServices] CatalogSettings catalogSettings)
     {
+        //a product the customer may not see answers the same as a missing one
         var product = await _productService.GetProductById(productId);
-        if (product == null)
-            throw new ArgumentException("No product found with the specified id");
+        if (product == null ||
+            !await product.CanViewOnStorefront(_contextAccessor, aclService, permissionService, catalogSettings))
+            return NotFound();
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
         if (!await _groupService.IsRegistered(customer))
