@@ -3,6 +3,7 @@ using Grand.Module.Api.Models.Common;
 using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Customers;
+using Grand.Data;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Configuration;
@@ -20,7 +21,8 @@ public class LoginWebValidator : BaseGrandValidator<LoginWebModel>
         ICustomerService customerService,
         ICustomerManagerService customerManagerService,
         IContextAccessor contextAccessor,
-        IMediator mediator)
+        IMediator mediator,
+        IResourceLock resourceLock)
         : base(validators)
     {
         var storeId = contextAccessor.StoreContext.CurrentStore.Id;
@@ -64,10 +66,19 @@ public class LoginWebValidator : BaseGrandValidator<LoginWebModel>
                             return false;
 
                         //a successful sign-in clears the failed attempts, as the login page's does
-                        customer.FailedLoginAttempts = 0;
-                        customer.CannotLoginUntilDateUtc = null;
-                        customer.LastLoginDateUtc = DateTime.UtcNow;
-                        await customerService.UpdateCustomerLastLoginDate(customer);
+                        await using var _ = await resourceLock.Acquire([$"CustomerLogin:{customer.Id}"],
+                            cancellationToken);
+                        //a parallel wrong password may have locked the account since it was read above
+                        var current = await customerService.GetCustomerById(customer.Id);
+                        if (current == null) return false;
+                        current.LastLoginDateUtc = DateTime.UtcNow;
+                        if (!(current.CannotLoginUntilDateUtc > DateTime.UtcNow))
+                        {
+                            current.FailedLoginAttempts = 0;
+                            current.CannotLoginUntilDateUtc = null;
+                        }
+
+                        await customerService.UpdateCustomerLastLoginDate(current);
                         return true;
                     }
                 }
