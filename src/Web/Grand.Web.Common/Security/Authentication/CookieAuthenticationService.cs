@@ -329,6 +329,7 @@ public class CookieAuthenticationService : IGrandAuthenticationService
         if (customer == null || string.IsNullOrEmpty(passwordToken) || PasswordTokenOf(principal) != passwordToken)
             return;
 
+        await _customerService.UpdateUserField(customer, SystemCustomerFieldNames.RefreshToken, "");
         await _customerService.UpdateUserField(customer, SystemCustomerFieldNames.PasswordToken,
             Guid.NewGuid().ToString());
     }
