@@ -289,7 +289,14 @@ public class StripeCheckoutService : IStripeCheckoutService
 
         //paid by an earlier delivery of this event, or by staff
         if (!await _mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }))
+        {
+            //a session paid after the order was cancelled: the subscription it started keeps charging
+            if (paymentTransaction.TransactionStatus != TransactionStatus.Paid)
+                _logger.LogError("Stripe invoice {InvoiceId}: subscription took the money for order #{OrderCode}, " +
+                                 "whose payment is {TransactionStatus}; nothing was recorded",
+                    invoice.Id, paymentTransaction.OrderCode, paymentTransaction.TransactionStatus);
             return;
+        }
 
         //a refund of the order goes to the payment intent, which a subscription's invoice does not carry
         var paymentIntentId = await GetInvoicePaymentIntentId(invoice.Id, paymentTransaction.StoreId);

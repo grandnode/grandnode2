@@ -123,7 +123,10 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         //cancel payments
         var payment = await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid);
         if (payment != null)
+        {
             await CancelPayment(request.Order, payment);
+            await CancelUnpaidPayment(payment.Id, cancellationToken);
+        }
 
         //event notification
         await _mediator.Publish(new OrderCancelledEvent(request.Order), cancellationToken);
@@ -151,6 +154,26 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
                 DisplayToCustomer = false,
                 OrderId = order.Id
             });
+        }
+    }
+
+    /// <summary>
+    ///     A provider may leave its transaction Pending (a redirect session the customer can still pay, a webhook or IPN
+    ///     arriving late), and a Pending transaction can still be marked as paid: whatever the provider, a payment never
+    ///     made is closed here. A paid one keeps its status, so it can still be refunded.
+    /// </summary>
+    private async Task CancelUnpaidPayment(string paymentTransactionId, CancellationToken cancellationToken)
+    {
+        //the lock MarkAsPaidCommand takes: a payment arriving now is either recorded first or refused afterwards
+        await using (await _resourceLock.Acquire([$"PaymentTransaction:{paymentTransactionId}"], cancellationToken))
+        {
+            //the provider may have changed the transaction, and the caller's copy may be stale
+            var stored = await _paymentTransactionService.GetById(paymentTransactionId);
+            if (stored is not { TransactionStatus: TransactionStatus.Pending })
+                return;
+
+            stored.TransactionStatus = TransactionStatus.Canceled;
+            await _paymentTransactionService.UpdatePaymentTransaction(stored);
         }
     }
 }

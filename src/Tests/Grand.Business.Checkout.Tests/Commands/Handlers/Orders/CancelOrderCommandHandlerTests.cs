@@ -136,4 +136,48 @@ public class CancelOrderCommandHandlerTests
             x.OrderId == "id" && !x.DisplayToCustomer && x.Note != null && x.Note.Contains("Payments.Uninstalled"))), Times.Once);
         _mediatorMock.Verify(c => c.Publish(It.Is<OrderCancelledEvent>(x => x.Order == order), default), Times.Once);
     }
+
+    //a provider that leaves its transaction Pending (a redirect session still open) must not let a late payment
+    //mark the cancelled order paid
+    [TestMethod]
+    public async Task Handle_PaymentStillPending_CancelsTheStoredTransactionUnderThePaymentLock()
+    {
+        var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
+        var stored = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        _paymentTransactionService.Setup(c => c.GetById("t1")).ReturnsAsync(stored);
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _paymentService.Verify(c => c.CancelPayment(payment), Times.Once);
+        Assert.AreEqual(TransactionStatus.Canceled, stored.TransactionStatus);
+        _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(stored), Times.Once);
+        _resourceLockMock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "PaymentTransaction:t1"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    //a paid order cancelled before shipping (a withdrawal) must stay refundable; a payment the provider already
+    //closed, or one recorded meanwhile by a webhook, is left as stored
+    [TestMethod]
+    [DataRow(TransactionStatus.Paid)]
+    [DataRow(TransactionStatus.PartialPaid)]
+    [DataRow(TransactionStatus.Authorized)]
+    [DataRow(TransactionStatus.Canceled)]
+    [DataRow(TransactionStatus.Voided)]
+    public async Task Handle_PaymentNotPending_LeavesTheTransactionAsStored(TransactionStatus status)
+    {
+        var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        //the caller's copy was read while still Pending
+        var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        _paymentTransactionService.Setup(c => c.GetById("t1"))
+            .ReturnsAsync(new PaymentTransaction { Id = "t1", TransactionStatus = status });
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
 }
