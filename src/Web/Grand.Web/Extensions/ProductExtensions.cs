@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Catalog.Tax;
 using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
@@ -9,6 +10,8 @@ using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Directory;
 using Grand.Domain.Media;
+using Grand.Domain.Permissions;
+using Grand.Infrastructure;
 using Grand.SharedKernel;
 using Grand.Web.Models.Catalog;
 
@@ -16,6 +19,30 @@ namespace Grand.Web.Extensions;
 
 public static class ProductExtensions
 {
+    /// <summary>
+    ///     Whether the current customer may see the product on the storefront: its page, quick view, reservation calendar
+    ///     and every endpoint that takes the product's id. A catalog manager may preview a product that is unpublished or
+    ///     outside its availability window. Callers answer a product that fails this the way they answer a missing one.
+    /// </summary>
+    public static async Task<bool> CanViewOnStorefront(this Product product, IContextAccessor contextAccessor,
+        IAclService aclService, IPermissionService permissionService, CatalogSettings catalogSettings)
+    {
+        var customer = contextAccessor.WorkContext.CurrentCustomer;
+
+        //published?
+        if (!product.Published && !catalogSettings.AllowViewUnpublishedProductPage &&
+            !await permissionService.Authorize(StandardPermission.ManageProducts, customer))
+            return false;
+
+        //ACL (access control list) and store access
+        if (!aclService.Authorize(product, customer) ||
+            !aclService.Authorize(product, contextAccessor.StoreContext.CurrentStore.Id))
+            return false;
+
+        //availability dates
+        return product.IsAvailable() || product.ProductTypeId == ProductType.Auction ||
+               await permissionService.Authorize(StandardPermission.ManageProducts, customer);
+    }
     /// <summary>
     ///     The product safety section of a product page: the manufacturer (named after the brand, published
     ///     or not - a brand kept off the storefront still makes the product - unless the brand gives another

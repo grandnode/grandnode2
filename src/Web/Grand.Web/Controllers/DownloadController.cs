@@ -60,10 +60,15 @@ public class DownloadController : BasePublicController
     }
 
     [HttpGet]
-    public virtual async Task<IActionResult> Sample(string productId)
+    public virtual async Task<IActionResult> Sample(string productId,
+        [FromServices] IAclService aclService,
+        [FromServices] IPermissionService permissionService,
+        [FromServices] CatalogSettings catalogSettings)
     {
+        //a product the customer may not see answers the same as a missing one
         var product = await _productService.GetProductById(productId);
-        if (product == null)
+        if (product == null ||
+            !await product.CanViewOnStorefront(_contextAccessor, aclService, permissionService, catalogSettings))
             return NotFound();
 
         if (!product.HasSampleDownload)

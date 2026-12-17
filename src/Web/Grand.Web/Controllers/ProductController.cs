@@ -151,7 +151,8 @@ public class ProductController : BasePublicController
     public virtual async Task<IActionResult> ProductEmailAFriend(ProductEmailAFriendModel model)
     {
         var product = await _productService.GetProductById(model.ProductId);
-        if (product is not { Published: true } || !_catalogSettings.EmailAFriendEnabled)
+        if (product is not { Published: true } || !_catalogSettings.EmailAFriendEnabled ||
+            !await CanViewOnStorefront(product))
             return Content("");
 
         if (ModelState.IsValid)
@@ -196,7 +197,8 @@ public class ProductController : BasePublicController
     public virtual async Task<IActionResult> AskQuestionOnProduct(ProductAskQuestionSimpleModel model)
     {
         var product = await _productService.GetProductById(model.Id);
-        if (product is not { Published: true } || !_catalogSettings.AskQuestionOnProduct)
+        if (product is not { Published: true } || !_catalogSettings.AskQuestionOnProduct ||
+            !await CanViewOnStorefront(product))
             return Json(new {
                 success = false,
                 message = "Product not found"
@@ -297,25 +299,9 @@ public class ProductController : BasePublicController
 
     #region Utilities
 
-    //whether the current customer may see the product on the storefront: the product page, its quick view and its
-    //reservation calendar. A catalog manager may preview a product that is unpublished or outside its availability window.
-    private async Task<bool> CanViewOnStorefront(Product product)
+    private Task<bool> CanViewOnStorefront(Product product)
     {
-        var customer = _contextAccessor.WorkContext.CurrentCustomer;
-
-        //published?
-        if (!product.Published && !_catalogSettings.AllowViewUnpublishedProductPage &&
-            !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-            return false;
-
-        //ACL (access control list) and store access
-        if (!_aclService.Authorize(product, customer) ||
-            !_aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id))
-            return false;
-
-        //availability dates
-        return product.IsAvailable() || product.ProductTypeId == ProductType.Auction ||
-               await _permissionService.Authorize(StandardPermission.ManageProducts, customer);
+        return product.CanViewOnStorefront(_contextAccessor, _aclService, _permissionService, _catalogSettings);
     }
 
     //the view counter is statistics only - a failed write must not fail the page
@@ -390,7 +376,7 @@ public class ProductController : BasePublicController
     public virtual async Task<ActionResult<ProductDetailsModel>> ProductDetails_AttributeChange(ProductModel model)
     {
         var product = await _productService.GetProductById(model.ProductId);
-        if (product == null)
+        if (product == null || !await CanViewOnStorefront(product))
             return new JsonResult("");
 
         var modelProduct = await _mediator.Send(new GetProductDetailsAttributeChange {
@@ -424,7 +410,7 @@ public class ProductController : BasePublicController
         [FromServices] IStockQuantityService stockQuantityService)
     {
         var product = await _productService.GetProductById(model.ProductId);
-        if (product == null)
+        if (product == null || !await CanViewOnStorefront(product))
             return new JsonResult("");
 
         var stock = stockQuantityService.GetStockStatus(product, model.WarehouseId, new List<CustomAttribute>());
@@ -585,7 +571,8 @@ public class ProductController : BasePublicController
         ProductReviewsModel model)
     {
         var product = await _productService.GetProductById(model.ProductId);
-        if (product is not { Published: true } || !product.AllowCustomerReviews)
+        if (product is not { Published: true } || !product.AllowCustomerReviews ||
+            !await CanViewOnStorefront(product))
             return Content("");
 
         if (ModelState.IsValid)
