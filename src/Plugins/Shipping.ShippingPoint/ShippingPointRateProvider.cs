@@ -10,6 +10,7 @@ using Grand.Domain.Shipping;
 using Grand.Infrastructure;
 using Shipping.ShippingPoint.Domain;
 using Shipping.ShippingPoint.Services;
+using System.Net;
 using System.Xml.Serialization;
 using Grand.Web.Common.Localization;
 
@@ -130,7 +131,7 @@ public class ShippingPointRateProvider : IShippingRateCalculationProvider
             _contextAccessor.StoreContext.CurrentStore.Id);
 
         var forCustomer =
-            $"<strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.ShippingPointName")}:</strong> {chosenShippingOption.ShippingPointName}<br><strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.Description")}:</strong> {chosenShippingOption.Description}<br>";
+            $"<strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.ShippingPointName")}:</strong> {WebUtility.HtmlEncode(chosenShippingOption.ShippingPointName)}<br><strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.Description")}:</strong> {WebUtility.HtmlEncode(chosenShippingOption.Description)}<br>";
 
         await _customerService.UpdateUserField(
             _contextAccessor.WorkContext.CurrentCustomer,
