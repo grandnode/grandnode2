@@ -29,6 +29,7 @@ using Grand.SharedKernel;
 using Grand.SharedKernel.Extensions;
 using Grand.Mediator;
 using Microsoft.Extensions.Logging;
+using System.Net;
 
 namespace Grand.Business.Checkout.Commands.Handlers.Orders;
 
@@ -700,9 +701,9 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             else
                 reservationInfo = sc.RentalStartDateUtc + " - " + sc.RentalEndDateUtc;
 
-            if (!string.IsNullOrEmpty(sc.Parameter)) reservationInfo += "<br>" + sc.Parameter;
+            if (!string.IsNullOrEmpty(sc.Parameter)) reservationInfo += "<br>" + WebUtility.HtmlEncode(sc.Parameter);
 
-            if (!string.IsNullOrEmpty(sc.Duration)) reservationInfo += "<br>" + sc.Duration;
+            if (!string.IsNullOrEmpty(sc.Duration)) reservationInfo += "<br>" + WebUtility.HtmlEncode(sc.Duration);
         }
 
         return reservationInfo;

@@ -708,4 +708,18 @@ public class ProductViewModelServiceTests
         _downloadServiceMock.Verify(d => d.DeleteDownload(own), Times.Once);
         _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Once);
     }
+
+    [TestMethod]
+    public async Task PrepareProductSpecificationAttributeModel_HyperlinkValue_IsHtmlEncoded()
+    {
+        var product = new Product { Id = "p1" };
+        product.ProductSpecificationAttributes.Add(new ProductSpecificationAttribute {
+            Id = "a1", AttributeTypeId = SpecificationAttributeType.Hyperlink, CustomName = "Link",
+            CustomValue = "<img src=x onerror=alert(1)>"
+        });
+
+        var models = await _productViewModelService.PrepareProductSpecificationAttributeModel(product);
+
+        Assert.AreEqual("&lt;img src=x onerror=alert(1)&gt;", models.Single().ValueRaw);
+    }
 }

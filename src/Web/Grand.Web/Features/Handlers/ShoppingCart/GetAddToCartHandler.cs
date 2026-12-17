@@ -14,6 +14,7 @@ using Grand.Web.Features.Models.ShoppingCart;
 using Grand.Web.Models.Media;
 using Grand.Web.Models.ShoppingCart;
 using Grand.Mediator;
+using System.Net;
 
 namespace Grand.Web.Features.Handlers.ShoppingCart;
 
@@ -91,12 +92,12 @@ public class GetAddToCartHandler : IRequestHandler<GetAddToCart, AddToCartModel>
                 model.ReservationInfo += "<br>" +
                                          string.Format(
                                              _translationService.GetResource("ShoppingCart.Reservation.Option"),
-                                             request.Parameter);
+                                             WebUtility.HtmlEncode(request.Parameter));
             if (!string.IsNullOrEmpty(request.Duration))
                 model.ReservationInfo += "<br>" +
                                          string.Format(
                                              _translationService.GetResource("ShoppingCart.Reservation.Duration"),
-                                             request.Duration);
+                                             WebUtility.HtmlEncode(request.Duration));
         }
 
         if (request.CartType != ShoppingCartType.Auctions)

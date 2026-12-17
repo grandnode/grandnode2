@@ -26,6 +26,7 @@ using Grand.Web.Models.Media;
 using Grand.Web.Models.ShoppingCart;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using System.Net;
 
 namespace Grand.Web.Features.Handlers.ShoppingCart;
 
@@ -408,7 +409,7 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                     cartItemModel.ReservationInfo += "<br>" +
                                                      string.Format(
                                                          _translationService.GetResource(
-                                                             "ShoppingCart.Reservation.Option"), sci.Parameter);
+                                                             "ShoppingCart.Reservation.Option"), WebUtility.HtmlEncode(sci.Parameter));
                     cartItemModel.Parameter = sci.Parameter;
                 }
 
@@ -416,7 +417,7 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                     cartItemModel.ReservationInfo += "<br>" +
                                                      string.Format(
                                                          _translationService.GetResource(
-                                                             "ShoppingCart.Reservation.Duration"), sci.Duration);
+                                                             "ShoppingCart.Reservation.Duration"), WebUtility.HtmlEncode(sci.Duration));
             }
 
             if (sci.ShoppingCartTypeId == ShoppingCartType.Auctions)
