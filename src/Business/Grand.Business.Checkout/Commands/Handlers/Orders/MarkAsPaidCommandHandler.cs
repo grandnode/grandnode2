@@ -53,6 +53,9 @@ public class MarkAsPaidCommandHandler : IRequestHandler<MarkAsPaidCommand, bool>
 
             //what the payment method reports it took, else what was still to pay
             paid = request.Amount ?? stored.AmountLeftToPay();
+            //an order edit may have changed the amount since the caller read it
+            paymentTransaction.TransactionAmount = stored.TransactionAmount;
+            paymentTransaction.CurrencyRate = stored.CurrencyRate;
             paymentTransaction.TransactionStatus = TransactionStatus.Paid;
             paymentTransaction.PaidAmount = paymentTransaction.TransactionAmount;
 

@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
@@ -14,13 +15,16 @@ public class InsertOrderItemCommandHandler : IRequestHandler<InsertOrderItemComm
     private readonly IInventoryManageService _inventoryManageService;
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
+    private readonly IPaymentTransactionService _paymentTransactionService;
 
     public InsertOrderItemCommandHandler(
         IMediator mediator,
         IOrderService orderService,
         IGiftVoucherService giftVoucherService,
-        IInventoryManageService inventoryManageService)
+        IInventoryManageService inventoryManageService,
+        IPaymentTransactionService paymentTransactionService)
     {
+        _paymentTransactionService = paymentTransactionService;
         _mediator = mediator;
         _orderService = orderService;
         _giftVoucherService = giftVoucherService;
@@ -50,6 +54,7 @@ public class InsertOrderItemCommandHandler : IRequestHandler<InsertOrderItemComm
         //request.Order.OrderTaxes
 
         await _orderService.UpdateOrder(request.Order);
+        await _paymentTransactionService.SyncAmountWithOrder(request.Order);
 
         //adjust inventory
         await _inventoryManageService.AdjustReserved(request.Product, -request.OrderItem.Quantity,

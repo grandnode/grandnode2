@@ -470,12 +470,22 @@ public class StripeCheckoutService : IStripeCheckoutService
         if (recurringPayment != null && recurringPayment.Status.HasEnded())
             recurringPayment = null;
 
+        //the charge is what the payment is checked against when Stripe reports it: what the transaction has left to
+        //pay. Every cycle of a subscription charges the whole order total.
+        var amount = order.OrderTotal;
+        if (recurringPayment == null)
+        {
+            var paymentTransaction = await _paymentTransactionService.GetOrderByGuid(order.OrderGuid);
+            if (paymentTransaction != null)
+                amount = paymentTransaction.AmountLeftToPay();
+        }
+
         var metadata = new Dictionary<string, string> { { OrderGuidKey, order.OrderGuid.ToString() } };
         var options = new SessionCreateOptions {
             LineItems = [
                 new SessionLineItemOptions {
                     PriceData = new SessionLineItemPriceDataOptions {
-                        UnitAmountDecimal = StripeAmount.ToMinorUnits(order.OrderTotal, order.CustomerCurrencyCode),
+                        UnitAmountDecimal = StripeAmount.ToMinorUnits(amount, order.CustomerCurrencyCode),
                         ProductData = new SessionLineItemPriceDataProductDataOptions {
                             Name = string.Format(_stripeCheckoutPaymentSettings.Line
                                                  ?? throw new InvalidOperationException("The Stripe order line is not configured"),

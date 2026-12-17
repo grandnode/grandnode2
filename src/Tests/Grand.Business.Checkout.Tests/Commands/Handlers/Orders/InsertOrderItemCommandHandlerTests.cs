@@ -3,6 +3,7 @@ using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
@@ -20,6 +21,7 @@ public class InsertOrderItemCommandHandlerTests
     private Mock<IInventoryManageService> _inventoryManageServiceMock;
     private Mock<IMediator> _mediatorMock;
     private Mock<IOrderService> _orderServiceMock;
+    private Mock<IPaymentTransactionService> _paymentTransactionServiceMock;
     private Mock<IProductService> _productServiceMock;
     private Mock<IShipmentService> _shipmentServiceMock;
 
@@ -31,9 +33,31 @@ public class InsertOrderItemCommandHandlerTests
         _productServiceMock = new Mock<IProductService>();
         _inventoryManageServiceMock = new Mock<IInventoryManageService>();
         _giftVoucherServiceMock = new Mock<IGiftVoucherService>();
+        _paymentTransactionServiceMock = new Mock<IPaymentTransactionService>();
 
         _handler = new InsertOrderItemCommandHandler(_mediatorMock.Object, _orderServiceMock.Object,
-            _giftVoucherServiceMock.Object, _inventoryManageServiceMock.Object);
+            _giftVoucherServiceMock.Object, _inventoryManageServiceMock.Object,
+            _paymentTransactionServiceMock.Object);
+    }
+
+    [TestMethod]
+    public async Task Handle_AddsTheItem_PaymentTransactionFollowsTheNewOrderTotal()
+    {
+        var order = new Order { OrderStatusId = (int)OrderStatusSystem.Pending, OrderTotal = 100 };
+        var command = new InsertOrderItemCommand {
+            Order = order,
+            OrderItem = new OrderItem { Quantity = 1, OpenQty = 1, Status = OrderItemStatus.Open, PriceInclTax = 25 },
+            Product = new Product()
+        };
+        //the transaction is synced from the order as saved: the total is already 125 when it is
+        var syncedTotal = -1d;
+        _paymentTransactionServiceMock.Setup(c => c.SyncAmountWithOrder(order))
+            .Callback<Order>(o => syncedTotal = o.OrderTotal).Returns(Task.CompletedTask);
+
+        await _handler.Handle(command, CancellationToken.None);
+
+        Assert.AreEqual(125, syncedTotal);
+        _paymentTransactionServiceMock.Verify(c => c.SyncAmountWithOrder(order), Times.Once);
     }
 
     [TestMethod]
