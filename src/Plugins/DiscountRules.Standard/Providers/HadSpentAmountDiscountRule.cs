@@ -3,6 +3,7 @@ using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Orders;
 using Grand.Web.Common.Localization;
+using System.Globalization;
 
 namespace DiscountRules.Standard.Providers;
 
@@ -32,7 +33,8 @@ public class HadSpentAmountDiscountRule : IDiscountRule
         //invalid by default
         var result = new DiscountRuleValidationResult();
 
-        if (!double.TryParse(request.DiscountRule.Metadata, out var spentAmountRequirement)) return result;
+        if (!double.TryParse(request.DiscountRule.Metadata, NumberStyles.Float, CultureInfo.InvariantCulture,
+                out var spentAmountRequirement)) return result;
 
         if (spentAmountRequirement == 0)
         {

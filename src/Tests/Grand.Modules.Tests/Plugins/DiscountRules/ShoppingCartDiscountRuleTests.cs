@@ -8,6 +8,7 @@ using Grand.Domain.Stores;
 using Grand.Mediator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Globalization;
 
 namespace Grand.Modules.Tests.Plugins.DiscountRules;
 
@@ -64,5 +65,30 @@ public class ShoppingCartDiscountRuleTests
         var result = await _rule.CheckRequirement(Request(customer));
 
         Assert.IsFalse(result.IsValid);
+    }
+
+    [TestMethod]
+    [DataRow("en-US")]
+    [DataRow("de-DE")]
+    [DataRow("pl-PL")]
+    public async Task CheckRequirement_FractionalRequirement_ParsedRegardlessOfCulture(string cultureName)
+    {
+        var customer = new Customer();
+        customer.ShoppingCartItems.Add(new ShoppingCartItem { ShoppingCartTypeId = ShoppingCartType.ShoppingCart, StoreId = "store1" });
+        _mediator.Setup(m => m.Send(It.IsAny<GetShoppingCartItemsSubTotalQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(100d);
+
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo(cultureName);
+        try
+        {
+            var result = await _rule.CheckRequirement(Request(customer, "99.99"));
+
+            Assert.IsTrue(result.IsValid);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 }
