@@ -6,6 +6,7 @@ using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using System.Collections.Concurrent;
 
 namespace Grand.Business.Catalog.Services.Inventory;
 
@@ -30,6 +31,8 @@ public sealed record BucketChange(
 ///     What follows a stock change: the low-stock activity, the e-mail to the store owner and the back-in-stock
 ///     notifications to subscribers. Which of them a movement triggers keeps what each source did before the journal:
 ///     a back-office or API edit notifies subscribers only, a shipment or an import triggers nothing.
+///     The back-in-stock notifications are only queued while the product's stock lock is held, and sent by
+///     <see cref="SendNotifications" /> once it is released.
 /// </summary>
 public class StockSideEffects(
     IRepository<Product> productRepository,
@@ -37,6 +40,11 @@ public class StockSideEffects(
     IMediator mediator,
     CatalogSettings catalogSettings)
 {
+    //they load every subscription of the product and mail each subscriber: sent under the lock, a restock of a
+    //popular product would keep lock waiters, a checkout among them, past their wait
+    private readonly ConcurrentQueue<(Product Product, IList<CustomAttribute>? Attributes, string WarehouseId)>
+        _notifications = new();
+
     private static bool NotifiesSubscribers(InventoryMovementType movementType)
     {
         return movementType is InventoryMovementType.ManualEdit or InventoryMovementType.Api
@@ -60,14 +68,14 @@ public class StockSideEffects(
         foreach (var change in changes)
         {
             if (NotifiesSubscribers(change.MovementType) && change.AvailableBefore <= 0 && change.AvailableAfter > 0)
-                await NotifySubscribers(product, change);
+                QueueNotification(product, change);
 
             if (ReactsToLowStock(change.MovementType))
                 await LowStock(product, change);
         }
     }
 
-    private async Task NotifySubscribers(Product product, BucketChange change)
+    private void QueueNotification(Product product, BucketChange change)
     {
         if (product.BackorderModeId != BackorderMode.NoBackorders || !product.AllowOutOfStockSubscriptions ||
             !product.Published)
@@ -76,12 +84,28 @@ public class StockSideEffects(
         if (string.IsNullOrEmpty(change.CombinationId))
         {
             if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock)
-                await outOfStockSubscriptionService.SendNotificationsToSubscribers(product, change.WarehouseId);
+                _notifications.Enqueue((product, null, change.WarehouseId));
         }
         else
         {
-            await outOfStockSubscriptionService.SendNotificationsToSubscribers(product, change.Attributes,
-                change.WarehouseId);
+            _notifications.Enqueue((product, change.Attributes, change.WarehouseId));
+        }
+    }
+
+    /// <summary>
+    ///     Sends the back-in-stock notifications queued by the stock changes run so far, each once; called after the
+    ///     product's stock lock is released
+    /// </summary>
+    public async Task SendNotifications()
+    {
+        while (_notifications.TryDequeue(out var notification))
+        {
+            if (notification.Attributes == null)
+                await outOfStockSubscriptionService.SendNotificationsToSubscribers(notification.Product,
+                    notification.WarehouseId);
+            else
+                await outOfStockSubscriptionService.SendNotificationsToSubscribers(notification.Product,
+                    notification.Attributes, notification.WarehouseId);
         }
     }
 

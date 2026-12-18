@@ -49,6 +49,24 @@ public class StockSideEffectsTests
         var product = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
 
         await _sideEffects.Run(product, [Total(0, 3, InventoryMovementType.ManualEdit)]);
+        await _sideEffects.SendNotifications();
+
+        _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, ""), Times.Once);
+    }
+
+    //the subscribers are told by SendNotifications, which the callers run once the product's lock is released
+    [TestMethod]
+    public async Task Run_BackInStock_NotificationQueuedAndSentOnce()
+    {
+        var product = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
+
+        await _sideEffects.Run(product, [Total(0, 3, InventoryMovementType.Receipt)]);
+
+        _outOfStock.Verify(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), It.IsAny<string>()),
+            Times.Never);
+
+        await _sideEffects.SendNotifications();
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, ""), Times.Once);
     }
@@ -94,6 +112,7 @@ public class StockSideEffectsTests
             new BucketChange("", [], "w1", 0, 4, InventoryMovementType.Receipt),
             Total(2, 6, InventoryMovementType.Receipt)
         ]);
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, "w1"), Times.Once);
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, ""), Times.Never);
@@ -111,6 +130,7 @@ public class StockSideEffectsTests
 
         await _sideEffects.Run(product, [Total(0, 3, type)]);
         await _sideEffects.Run(product, [Total(10, 2, type)]);
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), It.IsAny<string>()),
             Times.Never);
@@ -128,6 +148,7 @@ public class StockSideEffectsTests
         await _sideEffects.Run(product, [
             new BucketChange("c1", attributes, "", 0, 2, InventoryMovementType.ReturnReceipt)
         ]);
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, attributes, ""), Times.Once);
     }

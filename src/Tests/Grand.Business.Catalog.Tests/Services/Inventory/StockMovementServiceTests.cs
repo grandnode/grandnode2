@@ -1,4 +1,5 @@
 using Grand.Business.Catalog.Services.Inventory;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Data.LiteDb;
@@ -7,6 +8,7 @@ using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Catalog;
 using LiteDB;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace Grand.Business.Catalog.Tests.Services.Inventory;
 
@@ -44,6 +46,37 @@ public class StockMovementServiceTests
         using var lockDatabase = new LiteDatabase(new MemoryStream());
         await ParallelChangesEndWithExactSum(new LiteDBRepositoryMock<Product>(),
             new LiteDBRepositoryMock<InventoryJournal>(), new LiteDBResourceLock(() => lockDatabase));
+    }
+
+    [TestMethod]
+    public async Task Apply_BackInStock_SubscribersNotifiedAfterTheLockIsReleased()
+    {
+        var products = new MongoDBRepositoryTest<Product>();
+        var journal = new MongoDBRepositoryTest<InventoryJournal>();
+        var product = new Product {
+            ManageInventoryMethodId = ManageInventoryMethod.ManageStock, BackorderModeId = BackorderMode.NoBackorders,
+            AllowOutOfStockSubscriptions = true, Published = true
+        };
+        await products.InsertAsync(product);
+        //a caller that does not wait: it gets the product's lock only if nobody holds it
+        var otherCaller = new MongoResourceLockTest(wait: TimeSpan.Zero);
+        var lockFree = false;
+        var outOfStock = new Mock<IOutOfStockSubscriptionService>();
+        outOfStock.Setup(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), ""))
+            .Returns(async () =>
+            {
+                await using (await otherCaller.Acquire([ProductStockLock.Key(product.Id)]))
+                    lockFree = true;
+            });
+        var service = new StockMovementService(new MongoResourceLockTest(), products,
+            StockTestFixture.Ledger(products, journal, outOfStock.Object), journal, StockTestFixture.Warehouses());
+
+        var errors = await service.Apply(product.Id,
+            [new StockChange([], "", 3, false, InventoryMovementType.Receipt, new StockSource("Product"))]);
+
+        Assert.IsEmpty(errors);
+        outOfStock.Verify(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), ""), Times.Once);
+        Assert.IsTrue(lockFree);
     }
 
     [TestMethod]

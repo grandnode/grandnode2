@@ -354,6 +354,7 @@ public class ProductAttributeService : IProductAttributeService
             }
         }
 
+        await _stockLedger.SendNotifications();
         await _mediator.Publish(new ProductChangedEvent(productId));
 
         //event notification

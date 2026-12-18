@@ -32,10 +32,18 @@ public class StockMovementService(
     {
         ArgumentNullException.ThrowIfNull(changes);
 
-        await using var _ = await resourceLock.Acquire([ProductStockLock.Key(productId)]);
+        IList<string> errors;
+        await using (await resourceLock.Acquire([ProductStockLock.Key(productId)]))
+        {
+            var product = await productRepository.GetByIdAsync(productId);
+            if (product == null)
+                return [StockErrors.ProductNotFound];
 
-        var product = await productRepository.GetByIdAsync(productId);
-        return product == null ? [StockErrors.ProductNotFound] : await stockLedger.Apply(product, changes);
+            errors = await stockLedger.Apply(product, changes);
+        }
+
+        await stockLedger.SendNotifications();
+        return errors;
     }
 
     public async Task RecomputeSums(string productId)

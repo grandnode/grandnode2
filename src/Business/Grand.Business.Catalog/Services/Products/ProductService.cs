@@ -1277,6 +1277,7 @@ public class ProductService : IProductService
             }
         }
 
+        await _stockLedger.SendNotifications();
         await _mediator.Publish(new ProductChangedEvent(productId));
     }
 
