@@ -395,30 +395,30 @@ public class InventoryDocumentService(
                 if (errors.Count > 0)
                     return errors;
             }
+
+            await using (await resourceLock.Acquire(Keys(DocumentLockKey(id))))
+            {
+                if (await Changed(document))
+                    return [InventoryDocumentErrors.ChangedWhilePosting];
+                //a receipt of scrapped items only books nothing, so the return is checked once more before it is posted
+                if (!await ReturnReceivable(document))
+                    return [InventoryDocumentErrors.ReturnNotReceivable];
+
+                document.StatusId = InventoryDocumentStatus.Posted;
+                document.PostedOnUtc = DateTime.UtcNow;
+                document.PostedBy = customerId;
+                await inventoryDocumentRepository.UpdateOneAsync(x => x.Id == document.Id,
+                    UpdateBuilder<InventoryDocument>.Create()
+                        .Set(x => x.StatusId, document.StatusId)
+                        .Set(x => x.PostedOnUtc, document.PostedOnUtc)
+                        .Set(x => x.PostedBy, document.PostedBy));
+            }
         }
         finally
         {
-            //the subscribers of the products booked are told once their locks are released, a posting that
-            //stopped halfway included
+            //the subscribers of the products booked are told once their locks are released and the document is
+            //posted, a posting that stopped halfway included
             await stockLedger.SendNotifications();
-        }
-
-        await using (await resourceLock.Acquire(Keys(DocumentLockKey(id))))
-        {
-            if (await Changed(document))
-                return [InventoryDocumentErrors.ChangedWhilePosting];
-            //a receipt of scrapped items only books nothing, so the return is checked once more before it is posted
-            if (!await ReturnReceivable(document))
-                return [InventoryDocumentErrors.ReturnNotReceivable];
-
-            document.StatusId = InventoryDocumentStatus.Posted;
-            document.PostedOnUtc = DateTime.UtcNow;
-            document.PostedBy = customerId;
-            await inventoryDocumentRepository.UpdateOneAsync(x => x.Id == document.Id,
-                UpdateBuilder<InventoryDocument>.Create()
-                    .Set(x => x.StatusId, document.StatusId)
-                    .Set(x => x.PostedOnUtc, document.PostedOnUtc)
-                    .Set(x => x.PostedBy, document.PostedBy));
         }
 
         await mediator.EntityUpdated(document);

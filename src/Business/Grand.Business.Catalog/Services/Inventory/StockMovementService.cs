@@ -33,16 +33,23 @@ public class StockMovementService(
         ArgumentNullException.ThrowIfNull(changes);
 
         IList<string> errors;
-        await using (await resourceLock.Acquire([ProductStockLock.Key(productId)]))
+        try
         {
-            var product = await productRepository.GetByIdAsync(productId);
-            if (product == null)
-                return [StockErrors.ProductNotFound];
+            await using (await resourceLock.Acquire([ProductStockLock.Key(productId)]))
+            {
+                var product = await productRepository.GetByIdAsync(productId);
+                if (product == null)
+                    return [StockErrors.ProductNotFound];
 
-            errors = await stockLedger.Apply(product, changes);
+                errors = await stockLedger.Apply(product, changes);
+            }
+        }
+        finally
+        {
+            //the stock is written once the ledger ran, so its subscribers are told even if something failed after
+            await stockLedger.SendNotifications();
         }
 
-        await stockLedger.SendNotifications();
         return errors;
     }
 

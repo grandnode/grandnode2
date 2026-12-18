@@ -1251,33 +1251,40 @@ public class ProductService : IProductService
     {
         ArgumentNullException.ThrowIfNull(pwi);
 
-        await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
+        try
         {
-            var product = await _productRepository.GetByIdAsync(productId);
-            var row = product?.ProductWarehouseInventory.FirstOrDefault(x => x.Id == pwi.Id);
-            if (product == null || row == null)
-                return;
-
-            if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && product.UseMultipleWarehouses)
+            await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
             {
-                //the stock the row holds leaves the journal first, so the history keeps adding up
-                if (row.StockQuantity != 0)
-                    await _stockLedger.Apply(product, [
-                        new StockChange([], row.WarehouseId, -row.StockQuantity, false,
-                            InventoryMovementType.Adjustment,
-                            new StockSource(nameof(Product), productId, Comment: "Warehouse row removed"))
-                    ]);
+                var product = await _productRepository.GetByIdAsync(productId);
+                var row = product?.ProductWarehouseInventory.FirstOrDefault(x => x.Id == pwi.Id);
+                if (product == null || row == null)
+                    return;
 
-                product.ProductWarehouseInventory.Remove(row);
-                await _stockLedger.RecomputeSums(product);
-            }
-            else
-            {
-                await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductWarehouseInventory, x => x.Id == pwi.Id);
+                if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && product.UseMultipleWarehouses)
+                {
+                    //the stock the row holds leaves the journal first, so the history keeps adding up
+                    if (row.StockQuantity != 0)
+                        await _stockLedger.Apply(product, [
+                            new StockChange([], row.WarehouseId, -row.StockQuantity, false,
+                                InventoryMovementType.Adjustment,
+                                new StockSource(nameof(Product), productId, Comment: "Warehouse row removed"))
+                        ]);
+
+                    product.ProductWarehouseInventory.Remove(row);
+                    await _stockLedger.RecomputeSums(product);
+                }
+                else
+                {
+                    await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductWarehouseInventory, x => x.Id == pwi.Id);
+                }
             }
         }
+        finally
+        {
+            //the stock is written once the ledger ran, so its subscribers are told even if something failed after
+            await _stockLedger.SendNotifications();
+        }
 
-        await _stockLedger.SendNotifications();
         await _mediator.Publish(new ProductChangedEvent(productId));
     }
 

@@ -322,39 +322,46 @@ public class ProductAttributeService : IProductAttributeService
     {
         ArgumentNullException.ThrowIfNull(combination);
 
-        await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
+        try
         {
-            var product = await _productRepository.GetByIdAsync(productId);
-            var stored = product?.ProductAttributeCombinations.FirstOrDefault(x => x.Id == combination.Id);
-            if (product?.ManageInventoryMethodId == ManageInventoryMethod.ManageStockByAttributes && stored != null)
+            await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
             {
-                //units assigned to the combination would be left without stock
-                if (InventoryTracking.Tracked(product) &&
-                    await _productUnitService.AssignedQuantity(productId, stored.Id) > 0)
-                    throw new InvalidOperationException(UnitErrors.UnitsAssigned);
+                var product = await _productRepository.GetByIdAsync(productId);
+                var stored = product?.ProductAttributeCombinations.FirstOrDefault(x => x.Id == combination.Id);
+                if (product?.ManageInventoryMethodId == ManageInventoryMethod.ManageStockByAttributes && stored != null)
+                {
+                    //units assigned to the combination would be left without stock
+                    if (InventoryTracking.Tracked(product) &&
+                        await _productUnitService.AssignedQuantity(productId, stored.Id) > 0)
+                        throw new InvalidOperationException(UnitErrors.UnitsAssigned);
 
-                //the stock the combination holds leaves the journal first, so the product's history keeps adding up
-                var held = product.UseMultipleWarehouses
-                    ? stored.WarehouseInventory.Select(x => (x.WarehouseId, x.StockQuantity))
-                    : [("", stored.StockQuantity)];
-                var changes = held.Where(x => x.StockQuantity != 0)
-                    .Select(x => new StockChange(stored.Attributes, x.WarehouseId, -x.StockQuantity, false,
-                        InventoryMovementType.Adjustment,
-                        new StockSource(nameof(Product), productId, Comment: "Attribute combination removed")))
-                    .ToList();
-                if (changes.Count > 0)
-                    await _stockLedger.Apply(product, changes);
+                    //the stock the combination holds leaves the journal first, so the product's history keeps adding up
+                    var held = product.UseMultipleWarehouses
+                        ? stored.WarehouseInventory.Select(x => (x.WarehouseId, x.StockQuantity))
+                        : [("", stored.StockQuantity)];
+                    var changes = held.Where(x => x.StockQuantity != 0)
+                        .Select(x => new StockChange(stored.Attributes, x.WarehouseId, -x.StockQuantity, false,
+                            InventoryMovementType.Adjustment,
+                            new StockSource(nameof(Product), productId, Comment: "Attribute combination removed")))
+                        .ToList();
+                    if (changes.Count > 0)
+                        await _stockLedger.Apply(product, changes);
 
-                product.ProductAttributeCombinations.Remove(stored);
-                await _stockLedger.RecomputeSums(product);
-            }
-            else
-            {
-                await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductAttributeCombinations, z => z.Id == combination.Id);
+                    product.ProductAttributeCombinations.Remove(stored);
+                    await _stockLedger.RecomputeSums(product);
+                }
+                else
+                {
+                    await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductAttributeCombinations, z => z.Id == combination.Id);
+                }
             }
         }
+        finally
+        {
+            //the stock is written once the ledger ran, so its subscribers are told even if something failed after
+            await _stockLedger.SendNotifications();
+        }
 
-        await _stockLedger.SendNotifications();
         await _mediator.Publish(new ProductChangedEvent(productId));
 
         //event notification

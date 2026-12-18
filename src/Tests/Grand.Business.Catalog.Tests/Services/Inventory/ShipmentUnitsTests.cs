@@ -28,7 +28,7 @@ public class ShipmentUnitsTests
         _inventory = new InventoryManageService(_fixture.Products, _fixture.Journal, new StockQuantityService(),
             mediator, settings, new MongoResourceLockTest(),
             new StockSideEffects(_fixture.Products, new Mock<IOutOfStockSubscriptionService>().Object, mediator,
-                settings), _fixture.Ledger, _fixture.Shipments, NullLogger<InventoryManageService>.Instance);
+                settings, new MongoResourceLockTest(), NullLogger<StockSideEffects>.Instance), _fixture.Ledger, _fixture.Shipments, NullLogger<InventoryManageService>.Instance);
     }
 
     private static Product Single(InventoryTrackingMode mode, int warrantyMonths = 0,

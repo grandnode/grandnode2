@@ -35,8 +35,14 @@ public class WarehouseDeletedEventHandler : INotificationHandler<EntityDeleted<W
 
         foreach (var productId in productIds)
         {
-            await RemoveWarehouseRow(productId, warehouseId);
-            await _stockLedger.SendNotifications();
+            try
+            {
+                await RemoveWarehouseRow(productId, warehouseId);
+            }
+            finally
+            {
+                await _stockLedger.SendNotifications();
+            }
         }
 
         //a product kept in the deleted warehouse keeps its stock without one: its history starts again there

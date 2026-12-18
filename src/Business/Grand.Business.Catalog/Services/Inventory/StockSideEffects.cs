@@ -6,6 +6,7 @@ using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
 namespace Grand.Business.Catalog.Services.Inventory;
@@ -38,7 +39,9 @@ public class StockSideEffects(
     IRepository<Product> productRepository,
     IOutOfStockSubscriptionService outOfStockSubscriptionService,
     IMediator mediator,
-    CatalogSettings catalogSettings)
+    CatalogSettings catalogSettings,
+    IResourceLock resourceLock,
+    ILogger<StockSideEffects> logger)
 {
     //they load every subscription of the product and mail each subscriber: sent under the lock, a restock of a
     //popular product would keep lock waiters, a checkout among them, past their wait
@@ -93,19 +96,42 @@ public class StockSideEffects(
     }
 
     /// <summary>
+    ///     The resource lock key of sending a product's back-in-stock notifications
+    /// </summary>
+    public static string NotificationLockKey(string productId)
+    {
+        return $"BackInStock:{productId}";
+    }
+
+    /// <summary>
     ///     Sends the back-in-stock notifications queued by the stock changes run so far, each once; called after the
-    ///     product's stock lock is released
+    ///     product's stock lock is released. A notification that fails is logged, and the others are still sent: the
+    ///     stock they follow is booked already
     /// </summary>
     public async Task SendNotifications()
     {
         while (_notifications.TryDequeue(out var notification))
         {
-            if (notification.Attributes == null)
-                await outOfStockSubscriptionService.SendNotificationsToSubscribers(notification.Product,
-                    notification.WarehouseId);
-            else
-                await outOfStockSubscriptionService.SendNotificationsToSubscribers(notification.Product,
-                    notification.Attributes, notification.WarehouseId);
+            try
+            {
+                //two restocks of one product sending together would both mail the subscriptions neither has
+                //deleted yet: one product sends one at a time, and a send that cannot get the key in time is
+                //logged and dropped, as the one holding it is mailing those subscribers
+                await using (await resourceLock.Acquire([NotificationLockKey(notification.Product.Id)]))
+                {
+                    if (notification.Attributes == null)
+                        await outOfStockSubscriptionService.SendNotificationsToSubscribers(notification.Product,
+                            notification.WarehouseId);
+                    else
+                        await outOfStockSubscriptionService.SendNotificationsToSubscribers(notification.Product,
+                            notification.Attributes, notification.WarehouseId);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "The back-in-stock notifications of product {ProductId} were not sent",
+                    notification.Product.Id);
+            }
         }
     }
 
