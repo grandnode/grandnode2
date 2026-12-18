@@ -54,6 +54,28 @@ public class StockSideEffectsTests
     }
 
     [TestMethod]
+    public async Task Run_ReceiptRepublishesProduct_NotifiesSubscribers()
+    {
+        var product = await Insert(new Product {
+            ManageInventoryMethodId = ManageInventoryMethod.ManageStock, UseMultipleWarehouses = true,
+            MinStockQuantity = 0, LowStockActivityId = LowStockActivity.Unpublish
+        });
+        product.Published = false;
+        await _products.UpdateField(product.Id, x => x.Published, false);
+        var sideEffects = new StockSideEffects(_products, _outOfStock.Object, _mediator.Object,
+            new CatalogSettings { PublishBackProductWhenCancellingOrders = true });
+
+        //the warehouse row comes before the total, which publishes the product again
+        await sideEffects.Run(product, [
+            new BucketChange("", [], "w1", 0, 4, InventoryMovementType.Receipt),
+            Total(0, 4, InventoryMovementType.Receipt)
+        ]);
+
+        Assert.IsTrue(_products.Table.First(x => x.Id == product.Id).Published);
+        _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, "w1"), Times.Once);
+    }
+
+    [TestMethod]
     public async Task Run_ManualEditBelowMinimum_NoLowStockActivity()
     {
         var product = await Insert(new Product {

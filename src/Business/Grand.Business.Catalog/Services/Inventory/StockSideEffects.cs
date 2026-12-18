@@ -57,14 +57,14 @@ public class StockSideEffects(
         ArgumentNullException.ThrowIfNull(product);
         ArgumentNullException.ThrowIfNull(changes);
 
-        foreach (var change in changes)
-        {
-            if (NotifiesSubscribers(change.MovementType) && change.AvailableBefore <= 0 && change.AvailableAfter > 0)
-                await NotifySubscribers(product, change);
+        //the low-stock activity first: a product its minimum stock unpublished is published again by the restock,
+        //and only then are its subscribers told
+        foreach (var change in changes.Where(x => ReactsToLowStock(x.MovementType)))
+            await LowStock(product, change);
 
-            if (ReactsToLowStock(change.MovementType))
-                await LowStock(product, change);
-        }
+        foreach (var change in changes.Where(x =>
+                     NotifiesSubscribers(x.MovementType) && x.AvailableBefore <= 0 && x.AvailableAfter > 0))
+            await NotifySubscribers(product, change);
     }
 
     private async Task NotifySubscribers(Product product, BucketChange change)
