@@ -74,32 +74,25 @@ public class ShippingByWeightService : IShippingByWeightService
             .Where(sbw => sbw.ShippingMethodId == shippingMethodId && weight >= sbw.From && weight <= sbw.To)
             .ToList();
 
-        if (!string.IsNullOrEmpty(warehouseId))
-            existingRates = existingRates.Any(x => x.WarehouseId == warehouseId)
-                ? existingRates.Where(x => x.WarehouseId == warehouseId).ToList()
-                : existingRates.Where(x => string.IsNullOrEmpty(x.WarehouseId)).ToList();
-
-        if (!string.IsNullOrEmpty(storeId))
-            existingRates = existingRates.Any(x => x.StoreId == storeId)
-                ? existingRates.Where(x => x.StoreId == storeId).ToList()
-                : existingRates.Where(x => string.IsNullOrEmpty(x.StoreId)).ToList();
-
-        if (!string.IsNullOrEmpty(countryId))
-            existingRates = existingRates.Any(x => x.CountryId == countryId)
-                ? existingRates.Where(x => x.CountryId == countryId).ToList()
-                : existingRates.Where(x => string.IsNullOrEmpty(x.CountryId)).ToList();
-
-        if (!string.IsNullOrEmpty(stateProvinceId))
-            existingRates = existingRates.Any(x => x.StateProvinceId == stateProvinceId)
-                ? existingRates.Where(x => x.StateProvinceId == stateProvinceId).ToList()
-                : existingRates.Where(x => string.IsNullOrEmpty(x.StateProvinceId)).ToList();
-
-        if (!string.IsNullOrEmpty(zip))
-            existingRates = existingRates.Any(x => x.Zip == zip)
-                ? existingRates.Where(x => x.Zip == zip).ToList()
-                : existingRates.Where(x => string.IsNullOrEmpty(x.Zip)).ToList();
+        existingRates = MatchOrEmpty(existingRates, x => x.WarehouseId, warehouseId);
+        existingRates = MatchOrEmpty(existingRates, x => x.StoreId, storeId);
+        existingRates = MatchOrEmpty(existingRates, x => x.CountryId, countryId);
+        existingRates = MatchOrEmpty(existingRates, x => x.StateProvinceId, stateProvinceId);
+        existingRates = MatchOrEmpty(existingRates, x => x.Zip, zip);
 
         return existingRates.FirstOrDefault();
+    }
+
+    /// <summary>
+    ///     Keeps the records set to the requested value, or the records left empty when none is set to it.
+    ///     An empty requested value keeps only the records left empty.
+    /// </summary>
+    private static List<ShippingByWeightRecord> MatchOrEmpty(List<ShippingByWeightRecord> records,
+        Func<ShippingByWeightRecord, string?> field, string? value)
+    {
+        return !string.IsNullOrEmpty(value) && records.Any(x => field(x) == value)
+            ? records.Where(x => field(x) == value).ToList()
+            : records.Where(x => string.IsNullOrEmpty(field(x))).ToList();
     }
 
     public virtual Task<ShippingByWeightRecord?> GetById(string? shippingByWeightRecordId)
