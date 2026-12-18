@@ -334,6 +334,46 @@ public class PriceServiceTests
     }
 
     [TestMethod]
+    [DataRow(false, true, 6)]
+    [DataRow(true, true, 6)]
+    [DataRow(false, false, 8)]
+    [DataRow(true, false, 8)]
+    public async Task GetUnitPrice_CombinationTierPricesForTheSameQuantity_PicksTheCheapestAvailable(
+        bool groupTierFirst, bool inGroup, double expected)
+    {
+        //Arrange - a tier for all customers and a cheaper one for a customer group, both from 10 units
+        var product = new Product { Id = "comb", Price = 49.99, Published = true };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 49.99 });
+        var mapping = new ProductAttributeMapping { Id = "m1", AttributeControlTypeId = AttributeControlType.DropdownList };
+        mapping.ProductAttributeValues.Add(new ProductAttributeValue { Id = "v1" });
+        product.ProductAttributeMappings.Add(mapping);
+        var attributes = new List<CustomAttribute> { new() { Key = "m1", Value = "v1" } };
+        var combination = new ProductAttributeCombination { Attributes = attributes };
+        var tiers = new[] {
+            new ProductCombinationTierPrices { Quantity = 10, Price = 6, CustomerGroupId = "wholesale" },
+            new ProductCombinationTierPrices { Quantity = 10, Price = 8 }
+        };
+        foreach (var tier in groupTierFirst ? tiers : tiers.Reverse())
+            combination.TierPrices.Add(tier);
+        product.ProductAttributeCombinations.Add(combination);
+        var customer = new Customer();
+        if (inGroup)
+            customer.Groups.Add("wholesale");
+        var currencyService = new Mock<ICurrencyService>();
+        currencyService.Setup(x => x.ConvertFromPrimaryStoreCurrency(It.IsAny<double>(), _currency))
+            .ReturnsAsync((double amount, Currency _) => amount);
+        var pricingService = new PricingService(_productService, _eventPublisher, currencyService.Object,
+            tempDiscountApplicationService.Object, _shoppingCartSettings, _catalogSettings);
+
+        //Act
+        var (unitPrice, _, _) = await pricingService.GetUnitPrice(product, customer, _store, _currency,
+            ShoppingCartType.ShoppingCart, 12, attributes, null, null, null, false);
+
+        //Assert
+        Assert.AreEqual(expected, unitPrice);
+    }
+
+    [TestMethod]
     [DataRow(false, 20)]
     [DataRow(true, 30)]
     public async Task GetUnitPrice_ReservationAcrossClockChange_ChargesWholeDays(bool incBothDate, double expected)

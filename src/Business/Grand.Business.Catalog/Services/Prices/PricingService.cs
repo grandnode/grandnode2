@@ -274,6 +274,8 @@ public class PricingService : IPricingService
                     var storeId = store.Id;
                     var actualTierPrices = combination.TierPrices
                         .OrderBy(x => x.Quantity)
+                        //of the tiers for the same quantity the cheapest is picked, as for product tier prices
+                        .ThenByDescending(x => x.Price)
                         .Where(x => string.IsNullOrEmpty(x.StoreId) || x.StoreId == storeId)
                         .Where(x => string.IsNullOrEmpty(x.CustomerGroupId) ||
                                     customer.Groups.Contains(x.CustomerGroupId)).ToList();
