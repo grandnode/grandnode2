@@ -456,7 +456,7 @@ public class PricingService : IPricingService
                 {
                     //simple attribute
                     adjustment = value.PriceAdjustment;
-                    if (adjustment > 0)
+                    if (adjustment != 0)
                         adjustment =
                             await _currencyService.ConvertFromPrimaryStoreCurrency(adjustment, currency);
                 }

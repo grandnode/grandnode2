@@ -389,6 +389,26 @@ public class PriceServiceTests
     }
 
     [TestMethod]
+    public async Task GetProductAttributeValuePriceAdjustment_NegativeAdjustment_ConvertsToTheGivenCurrency()
+    {
+        //Arrange - a reduction is converted with the same rate as a surcharge
+        var eur = new Currency { Id = "2", CurrencyCode = "EUR", Rate = 2, Published = true,
+            MidpointRoundId = MidpointRounding.ToEven, RoundingTypeId = RoundingType.Rounding001 };
+        var value = new ProductAttributeValue { PriceAdjustment = -5, AttributeValueTypeId = AttributeValueType.Simple };
+        var currencyService = new Mock<ICurrencyService>();
+        currencyService.Setup(x => x.ConvertFromPrimaryStoreCurrency(-5, eur)).ReturnsAsync(-10);
+        var pricingService = new PricingService(_productService, _eventPublisher, currencyService.Object,
+            tempDiscountApplicationService.Object, _shoppingCartSettings, _catalogSettings);
+
+        //Act
+        var adjustment =
+            await pricingService.GetProductAttributeValuePriceAdjustment(value, new Customer(), _store, eur);
+
+        //Assert
+        Assert.AreEqual(-10, adjustment);
+    }
+
+    [TestMethod]
     public async Task Can_get_shopping_cart_item_subTotal()
     {
         var product001 = new Product {
