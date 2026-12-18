@@ -273,6 +273,7 @@ public class PricingService : IPricingService
                 {
                     var storeId = store.Id;
                     var actualTierPrices = combination.TierPrices
+                        .OrderBy(x => x.Quantity)
                         .Where(x => string.IsNullOrEmpty(x.StoreId) || x.StoreId == storeId)
                         .Where(x => string.IsNullOrEmpty(x.CustomerGroupId) ||
                                     customer.Groups.Contains(x.CustomerGroupId)).ToList();
