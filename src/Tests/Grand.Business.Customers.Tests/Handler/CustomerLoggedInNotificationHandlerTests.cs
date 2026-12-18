@@ -11,30 +11,25 @@ namespace Grand.Business.Customers.Tests.Handler;
 [TestClass]
 public class CustomerLoggedInNotificationHandlerTests
 {
-    private Mock<ICustomerService> _cumstomerServiceMock;
+    private Mock<ICustomerLoginAttemptService> _loginAttemptsMock;
     private CustomerLoggedInEventHandler _handler;
 
     public CustomerLoggedInNotificationHandlerTests()
     {
-        _cumstomerServiceMock = new Mock<ICustomerService>();
-        _handler = new CustomerLoggedInEventHandler(_cumstomerServiceMock.Object);
+        _loginAttemptsMock = new Mock<ICustomerLoginAttemptService>();
+        _handler = new CustomerLoggedInEventHandler(_loginAttemptsMock.Object);
     }
 
     [TestMethod]
     public async Task HandleTest()
     {
         //Arrange
-        var customer = new Customer {
-            FailedLoginAttempts = 1,
-            CannotLoginUntilDateUtc = DateTime.Now
-        };
+        var customer = new Customer();
         //Act
         await _handler.Handle(new CustomerLoggedInEvent(customer, new Customer(), "", new Language()),
             CancellationToken.None);
 
         //Assert
-        Assert.AreEqual(0, customer.FailedLoginAttempts);
-        Assert.IsNull(customer.CannotLoginUntilDateUtc);
-        _cumstomerServiceMock.Verify(c => c.UpdateCustomerLastLoginDate(customer), Times.Once);
+        _loginAttemptsMock.Verify(s => s.SignedIn(customer), Times.Once);
     }
 }

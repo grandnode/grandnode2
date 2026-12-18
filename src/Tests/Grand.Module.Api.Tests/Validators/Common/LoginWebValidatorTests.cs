@@ -1,13 +1,10 @@
-using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Customers;
-using Grand.Business.Core.Utilities.Customers;
 using Grand.Domain.Customers;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Validators;
-using Grand.Mediator;
 using Grand.Module.Api.Models.Common;
 using Grand.Module.Api.Validators.Common;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -24,14 +21,16 @@ public class LoginWebValidatorTests
     private Mock<ICustomerService> _customerServiceMock;
     private Mock<ICustomerManagerService> _customerManagerServiceMock;
     private Mock<IContextAccessor> _contextAccessorMock;
-    private Mock<IMediator> _mediatorMock;
+    private Mock<ICustomerLoginAttemptService> _loginAttemptsMock;
     private CustomerSettings _customerSettings;
 
     public LoginWebValidatorTests()
     {
         _customerServiceMock = new Mock<ICustomerService>();
         _customerManagerServiceMock = new Mock<ICustomerManagerService>();
-        _mediatorMock = new Mock<IMediator>();
+        _loginAttemptsMock = new Mock<ICustomerLoginAttemptService>();
+        _loginAttemptsMock.Setup(s => s.CheckPassword(It.IsAny<Customer>(), It.IsAny<string>()))
+            .ReturnsAsync(CustomerLoginResults.Successful);
         _customerSettings = new CustomerSettings();
 
         var storeContextMock = new Mock<IStoreContext>();
@@ -47,7 +46,7 @@ public class LoginWebValidatorTests
             _customerServiceMock.Object,
             _customerManagerServiceMock.Object,
             _contextAccessorMock.Object,
-            _mediatorMock.Object);
+            _loginAttemptsMock.Object);
 
     private static LoginWebModel ValidModel() => new() {
         Email = "user@x.com",
@@ -65,8 +64,10 @@ public class LoginWebValidatorTests
     [TestMethod]
     public async Task ValidCredentials_ScopesLookupAndLoginToCurrentStore()
     {
+        var customer = new Customer { Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>(), StoreId))
-            .ReturnsAsync(new Customer { Active = true });
+            .ReturnsAsync(customer);
+        _customerServiceMock.Setup(c => c.GetCustomerById(customer.Id)).ReturnsAsync(customer);
         _customerManagerServiceMock.Setup(m => m.LoginCustomer(It.IsAny<string>(), It.IsAny<string>(), StoreId, It.IsAny<SignInSurface>()))
             .ReturnsAsync(CustomerLoginResults.Successful);
 
@@ -105,10 +106,12 @@ public class LoginWebValidatorTests
     }
 
     [TestMethod]
-    public async Task LockedOutAccount_Fails_WithoutCheckingThePassword()
+    public async Task LockedOutAccount_Fails_WithoutSigningIn()
     {
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>(), It.IsAny<string>()))
-            .ReturnsAsync(new Customer { Active = true, CannotLoginUntilDateUtc = DateTime.UtcNow.AddMinutes(5) });
+            .ReturnsAsync(new Customer { Active = true });
+        _loginAttemptsMock.Setup(s => s.CheckPassword(It.IsAny<Customer>(), "secret"))
+            .ReturnsAsync(CustomerLoginResults.LockedOut);
 
         var result = await CreateValidator(apiEnabled: true).ValidateAsync(ValidModel());
 
@@ -118,19 +121,19 @@ public class LoginWebValidatorTests
     }
 
     [TestMethod]
-    public async Task WrongPassword_CountsAsAFailedLogin()
+    public async Task WrongPassword_IsCheckedByTheLockout_AndFails()
     {
         var customer = new Customer { Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(customer);
-        _customerManagerServiceMock.Setup(m => m.LoginCustomer(It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<SignInSurface>())).ReturnsAsync(CustomerLoginResults.WrongPassword);
+        _loginAttemptsMock.Setup(s => s.CheckPassword(customer, "secret"))
+            .ReturnsAsync(CustomerLoginResults.WrongPassword);
 
         var result = await CreateValidator(apiEnabled: true).ValidateAsync(ValidModel());
 
         Assert.IsFalse(result.IsValid);
-        _mediatorMock.Verify(m => m.Publish(It.Is<CustomerLoginFailedEvent>(e => e.Customer == customer),
-            It.IsAny<CancellationToken>()), Times.Once);
+        _loginAttemptsMock.Verify(s => s.CheckPassword(customer, "secret"), Times.Once);
+        _loginAttemptsMock.Verify(s => s.SignedIn(It.IsAny<Customer>()), Times.Never);
     }
 
     [TestMethod]
@@ -163,22 +166,24 @@ public class LoginWebValidatorTests
         var customer = new Customer { Active = true, FailedLoginAttempts = 2 };
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(customer);
+        _customerServiceMock.Setup(c => c.GetCustomerById(customer.Id)).ReturnsAsync(customer);
         _customerManagerServiceMock.Setup(m => m.LoginCustomer(It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<SignInSurface>())).ReturnsAsync(CustomerLoginResults.Successful);
 
         var result = await CreateValidator(apiEnabled: true).ValidateAsync(ValidModel());
 
         Assert.IsTrue(result.IsValid);
-        Assert.AreEqual(0, customer.FailedLoginAttempts);
-        _customerServiceMock.Verify(c => c.UpdateCustomerLastLoginDate(customer), Times.Once);
+        _loginAttemptsMock.Verify(s => s.SignedIn(customer), Times.Once);
     }
 
     [TestMethod]
     public async Task UsernamesEnabled_SignsInWithTheUsernameOfTheCustomerFoundByEmail()
     {
         _customerSettings.UsernamesEnabled = true;
+        var customer = new Customer { Active = true, Username = "user1" };
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>(), It.IsAny<string>()))
-            .ReturnsAsync(new Customer { Active = true, Username = "user1" });
+            .ReturnsAsync(customer);
+        _customerServiceMock.Setup(c => c.GetCustomerById(customer.Id)).ReturnsAsync(customer);
         _customerManagerServiceMock.Setup(m => m.LoginCustomer("user1", "secret", StoreId,
             SignInSurface.FrontendApi)).ReturnsAsync(CustomerLoginResults.Successful);
 
