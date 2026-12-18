@@ -466,11 +466,17 @@ public class PricingService : IPricingService
                     //bundled product
                     var associatedProduct = await _productService.GetProductById(value.AssociatedProductId);
                     if (associatedProduct != null)
+                    {
+                        //the additional charge is entered in the primary store currency
+                        var additionalCharge = value.PriceAdjustment != 0
+                            ? await _currencyService.ConvertFromPrimaryStoreCurrency(value.PriceAdjustment, currency)
+                            : 0;
                         adjustment = (await GetFinalPrice(associatedProduct,
                             customer,
                             store,
                             currency,
-                            value.PriceAdjustment)).finalPrice * value.Quantity;
+                            additionalCharge)).finalPrice * value.Quantity;
+                    }
                 }
                 break;
         }
