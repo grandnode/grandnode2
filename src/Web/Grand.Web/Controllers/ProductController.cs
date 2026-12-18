@@ -44,7 +44,6 @@ public class ProductController : BasePublicController
         IContextAccessor contextAccessor,
         IRequestTranslationService translationService,
         IRecentlyViewedProductsService recentlyViewedProductsService,
-        IAclService aclService,
         IPermissionService permissionService,
         IMediator mediator,
         CatalogSettings catalogSettings,
@@ -57,7 +56,6 @@ public class ProductController : BasePublicController
         _contextAccessor = contextAccessor;
         _translationService = translationService;
         _recentlyViewedProductsService = recentlyViewedProductsService;
-        _aclService = aclService;
         _permissionService = permissionService;
         _mediator = mediator;
         _catalogSettings = catalogSettings;
@@ -95,8 +93,9 @@ public class ProductController : BasePublicController
     [HttpGet]
     public virtual async Task<IActionResult> RelatedProducts(string productId, int? productThumbPictureSize)
     {
-        //a product deleted meanwhile has none
-        var productIds = ((await _productService.GetProductById(productId))?.RelatedProducts ?? []).OrderBy(x => x.DisplayOrder)
+        //a product deleted meanwhile, or one the customer may not see, has none
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
+        var productIds = (product?.RelatedProducts ?? []).OrderBy(x => x.DisplayOrder)
             .Select(x => x.ProductId2).OfType<string>().ToArray();
 
         //load products
@@ -150,7 +149,7 @@ public class ProductController : BasePublicController
     [DenySystemAccount]
     public virtual async Task<IActionResult> ProductEmailAFriend(ProductEmailAFriendModel model)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product is not { Published: true } || !_catalogSettings.EmailAFriendEnabled)
             return Content("");
 
@@ -195,7 +194,7 @@ public class ProductController : BasePublicController
     [DenySystemAccount]
     public virtual async Task<IActionResult> AskQuestionOnProduct(ProductAskQuestionSimpleModel model)
     {
-        var product = await _productService.GetProductById(model.Id);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.Id });
         if (product is not { Published: true } || !_catalogSettings.AskQuestionOnProduct)
             return Json(new {
                 success = false,
@@ -248,8 +247,8 @@ public class ProductController : BasePublicController
         string? parameter, string? shoppingCartItemId,
         [FromServices] IProductReservationService productReservationService)
     {
-        var product = await _productService.GetProductById(productId);
-        if (product is not { ProductTypeId: ProductType.Reservation } || !await CanViewOnStorefront(product))
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
+        if (product is not { ProductTypeId: ProductType.Reservation })
             return Json(Array.Empty<object>());
 
         //the slots of a month by minutes or hours are already many to read at once
@@ -285,7 +284,6 @@ public class ProductController : BasePublicController
     private readonly IContextAccessor _contextAccessor;
     private readonly IRequestTranslationService _translationService;
     private readonly IRecentlyViewedProductsService _recentlyViewedProductsService;
-    private readonly IAclService _aclService;
     private readonly IPermissionService _permissionService;
     private readonly IMediator _mediator;
     private readonly CatalogSettings _catalogSettings;
@@ -296,27 +294,6 @@ public class ProductController : BasePublicController
     #endregion
 
     #region Utilities
-
-    //whether the current customer may see the product on the storefront: the product page, its quick view and its
-    //reservation calendar. A catalog manager may preview a product that is unpublished or outside its availability window.
-    private async Task<bool> CanViewOnStorefront(Product product)
-    {
-        var customer = _contextAccessor.WorkContext.CurrentCustomer;
-
-        //published?
-        if (!product.Published && !_catalogSettings.AllowViewUnpublishedProductPage &&
-            !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-            return false;
-
-        //ACL (access control list) and store access
-        if (!_aclService.Authorize(product, customer) ||
-            !_aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id))
-            return false;
-
-        //availability dates
-        return product.IsAvailable() || product.ProductTypeId == ProductType.Auction ||
-               await _permissionService.Authorize(StandardPermission.ManageProducts, customer);
-    }
 
     //the view counter is statistics only - a failed write must not fail the page
     private async Task CountProductView(Product product)
@@ -338,14 +315,11 @@ public class ProductController : BasePublicController
     [HttpGet]
     public virtual async Task<ActionResult<ProductDetailsModel>> ProductDetails(string productId)
     {
-        var product = await _productService.GetProductById(productId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
         if (product == null)
             return NotFound();
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
-
-        if (!await CanViewOnStorefront(product))
-            return NotFound();
 
         //visible individually?
         if (!product.VisibleIndividually)
@@ -389,7 +363,7 @@ public class ProductController : BasePublicController
     [HttpPost]
     public virtual async Task<ActionResult<ProductDetailsModel>> ProductDetails_AttributeChange(ProductModel model)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product == null)
             return new JsonResult("");
 
@@ -423,7 +397,7 @@ public class ProductController : BasePublicController
     public virtual async Task<IActionResult> ProductDetails_WarehouseChange(ProductModel model,
         [FromServices] IStockQuantityService stockQuantityService)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product == null)
             return new JsonResult("");
 
@@ -439,7 +413,7 @@ public class ProductController : BasePublicController
     public virtual async Task<IActionResult> UploadFileProductAttribute(string attributeId, string productId, IFormFile file,
         [FromServices] IDownloadService downloadService)
     {
-        var product = await _productService.GetProductById(productId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
         if (product == null)
             return Json(new {
                 success = false,
@@ -517,7 +491,7 @@ public class ProductController : BasePublicController
     [HttpGet]
     public virtual async Task<IActionResult> QuickView(string productId)
     {
-        var product = await _productService.GetProductById(productId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
         if (product == null)
             return Json(new {
                 success = false,
@@ -525,12 +499,6 @@ public class ProductController : BasePublicController
             });
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
-
-        if (!await CanViewOnStorefront(product))
-            return Json(new {
-                success = false,
-                message = "No product found with the specified ID"
-            });
 
         //visible individually?
         if (!product.VisibleIndividually)
@@ -584,7 +552,7 @@ public class ProductController : BasePublicController
     public virtual async Task<IActionResult> ProductReviews(
         ProductReviewsModel model)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product is not { Published: true } || !product.AllowCustomerReviews)
             return Content("");
 
@@ -660,9 +628,12 @@ public class ProductController : BasePublicController
         [FromServices] IGroupService groupService,
         [FromServices] IProductReviewService productReviewService)
     {
-        //the review may have been deleted while the page was open
+        //the review may have been deleted while the page was open, or be on a product the customer may not see
         var productReview = await productReviewService.GetProductReviewById(productReviewId);
         if (productReview == null)
+            return NotFound();
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productReview.ProductId });
+        if (product == null)
             return NotFound();
 
         if (await groupService.IsGuest(_contextAccessor.WorkContext.CurrentCustomer) &&

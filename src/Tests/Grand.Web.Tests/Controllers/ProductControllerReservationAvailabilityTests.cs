@@ -60,16 +60,19 @@ public class ProductControllerReservationAvailabilityTests
             .Setup(x => x.GetAvailability(It.IsAny<Product>(), It.IsAny<Customer>(), It.IsAny<DateTime>(),
                 It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync([]);
+        var catalogSettings = new CatalogSettings { AllowViewUnpublishedProductPage = false };
+        var mediatorMock = new Mock<IMediator>();
+        mediatorMock.AnswerStorefrontProduct(productServiceMock.Object, contextAccessorMock.Object,
+            _aclServiceMock.Object, _permissionServiceMock.Object, catalogSettings);
 
         _controller = new ProductController(
             productServiceMock.Object,
             contextAccessorMock.Object,
             new Mock<IRequestTranslationService>().Object,
             new Mock<IRecentlyViewedProductsService>().Object,
-            _aclServiceMock.Object,
             _permissionServiceMock.Object,
-            new Mock<IMediator>().Object,
-            new CatalogSettings { AllowViewUnpublishedProductPage = false },
+            mediatorMock.Object,
+            catalogSettings,
             new CaptchaSettings(),
             new Mock<IGuestCustomerPersistence>().Object,
             new Mock<ILogger<ProductController>>().Object) {

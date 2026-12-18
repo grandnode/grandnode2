@@ -8,6 +8,7 @@ using Grand.Infrastructure;
 using Grand.SharedKernel.Attributes;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
+using Grand.Web.Features.Models.Products;
 using Grand.Web.Features.Models.ShoppingCart;
 using Grand.Web.Models.Catalog;
 using Grand.Mediator;
@@ -69,9 +70,10 @@ public class OutOfStockSubscriptionController : BasePublicController
     // Product details page > out of stock subscribe button
     public virtual async Task<IActionResult> SubscribeButton(string productId, string? warehouseId)
     {
-        var product = await _productService.GetProductById(productId);
+        //a product the customer may not see answers the same as a missing one
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
         if (product == null)
-            throw new ArgumentException("No product found with the specified id");
+            return NotFound();
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
         if (!await _groupService.IsRegistered(customer))
@@ -98,8 +100,8 @@ public class OutOfStockSubscriptionController : BasePublicController
     [HttpPost]
     public virtual async Task<IActionResult> SubscribePopup(ProductModel model)
     {
-        //the product may have been deleted while the page was open
-        var product = await _productService.GetProductById(model.ProductId);
+        //the product may have been deleted while the page was open, or be one the customer may not see
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product == null)
             return NotFound();
 
