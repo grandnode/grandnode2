@@ -287,6 +287,7 @@ public class TaxServiceTests
         Assert.AreEqual(scSubTotalExclTax, result02.SubTotalExclTax, "sub total excluding tax");
         Assert.AreEqual(discountAmountInclTax, result02.DiscountAmountInclTax, "discount including tax");
         Assert.AreEqual(discountAmountExclTax, result02.DiscountAmountExclTax, "discount excluding tax");
+        Assert.AreEqual(0, result02.TaxRate, "tax rate");
     }
 
     [TestMethod]
@@ -334,6 +335,7 @@ public class TaxServiceTests
         Assert.AreEqual(scSubTotalExclTax, result02.SubTotalExclTax, "sub total excluding tax");
         Assert.AreEqual(discountAmountInclTax, result02.DiscountAmountInclTax, "discount including tax");
         Assert.AreEqual(discountAmountExclTax, result02.DiscountAmountExclTax, "discount excluding tax");
+        Assert.AreEqual(0, result02.TaxRate, "tax rate");
     }
 
     [TestMethod]

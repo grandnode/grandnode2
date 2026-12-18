@@ -430,7 +430,7 @@ public class TaxService : ITaxService
 
         if (!taxrates.isTaxable)
             //we return 0% tax rate in case a request is not taxable
-            taxrates.taxRate = 0;
+            productPrice.TaxRate = 0;
         return productPrice;
     }
 
