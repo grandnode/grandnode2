@@ -10,6 +10,23 @@ public class SecurityConfig
     public bool UseForwardedHeaders { get; set; }
 
     /// <summary>
+    ///     Gets or sets the addresses of the proxies whose forwarded headers are applied, e.g. [ "10.0.0.5" ].
+    ///     Loopback is always trusted; a proxy on another host must be listed here or in
+    ///     ForwardedHeadersKnownNetworks, or its headers are ignored and every visitor has the proxy's address
+    /// </summary>
+    public string[]? ForwardedHeadersKnownProxies { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the networks (CIDR notation) of the proxies whose forwarded headers are applied, e.g. [ "10.0.0.0/8" ]
+    /// </summary>
+    public string[]? ForwardedHeadersKnownNetworks { get; set; }
+
+    /// <summary>
+    ///     Gets or sets how many proxies in front of the application are read from the forwarded headers. Default 1
+    /// </summary>
+    public int ForwardedHeadersForwardLimit { get; set; } = 1;
+
+    /// <summary>
     ///     Gets or sets a value indicating whether to force use https
     /// </summary>
     public bool ForceUseHTTPS { get; set; }
