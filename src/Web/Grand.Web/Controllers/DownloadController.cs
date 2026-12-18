@@ -21,7 +21,6 @@ using Grand.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
-using OperatingSystem = Grand.Infrastructure.OperatingSystem;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.Controllers;
@@ -172,37 +171,42 @@ public class DownloadController : BasePublicController
         if (download.DownloadBinary == null)
             return Content("Download data is not available any more.");
 
-        //increase download
-        if (order.OrderItems.FirstOrDefault(x => x.Id == orderItem.Id) is { } downloadedItem)
-            downloadedItem.DownloadCount++;
-        await _orderService.UpdateOrder(order);
-
+        IActionResult result;
         if (product.ProductTypeId != ProductType.BundledProduct)
         {
-            //return result
             var fileName = !string.IsNullOrWhiteSpace(download.Filename) ? download.Filename : product.Id;
             var contentType = !string.IsNullOrWhiteSpace(download.ContentType)
                 ? download.ContentType
                 : "application/octet-stream";
-            return new FileContentResult(download.DownloadBinary, contentType)
+            result = new FileContentResult(download.DownloadBinary, contentType)
                 { FileDownloadName = fileName + download.Extension };
         }
-
-        using var memoryStream = new MemoryStream();
-        using (var ziparchive = new ZipArchive(memoryStream, ZipArchiveMode.Create, true))
+        else
         {
-            var fileName = (!string.IsNullOrWhiteSpace(download.Filename) ? download.Filename : product.Id) +
-                           download.Extension;
-            if (OperatingSystem.IsWindows())
-            {
-                await System.IO.File.WriteAllBytesAsync(@"App_Data\Download\" + fileName, download.DownloadBinary);
-                ziparchive.CreateEntryFromFile(@"App_Data\Download\" + fileName, fileName);
-            }
-            else
-            {
-                await System.IO.File.WriteAllBytesAsync("App_Data/Download/" + fileName, download.DownloadBinary);
-                ziparchive.CreateEntryFromFile("App_Data/Download/" + fileName, fileName);
-            }
+            result = File(await GetBundleArchive(product, download, download.DownloadBinary), "application/zip",
+                $"{Regex.Replace(product.Name, "[^A-Za-z0-9 _]", "", RegexOptions.Compiled, TimeSpan.FromSeconds(1))}.zip");
+        }
+
+        //increase download once the file is ready, so a download that fails does not use one up
+        if (order.OrderItems.FirstOrDefault(x => x.Id == orderItem.Id) is { } downloadedItem)
+            downloadedItem.DownloadCount++;
+        await _orderService.UpdateOrder(order);
+
+        return result;
+    }
+
+    /// <summary>
+    ///     Zips the binary downloads of a bundled product and of its downloadable components in memory
+    /// </summary>
+    private async Task<byte[]> GetBundleArchive(Product product, Download download, byte[] binary)
+    {
+        using var memoryStream = new MemoryStream();
+        using (var zipArchive = new ZipArchive(memoryStream, ZipArchiveMode.Create, true))
+        {
+            var entryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await AddArchiveEntry(zipArchive, entryNames,
+                (!string.IsNullOrWhiteSpace(download.Filename) ? download.Filename : product.Id) + download.Extension,
+                binary);
 
             foreach (var bundle in product.BundleProducts)
             {
@@ -211,22 +215,26 @@ public class DownloadController : BasePublicController
 
                 var d1 = await _downloadService.GetDownloadById(p1.DownloadId);
                 if (d1 is not { UseDownloadUrl: false, DownloadBinary: { } d1Binary }) continue;
-                fileName = (!string.IsNullOrWhiteSpace(d1.Filename) ? d1.Filename : p1.Id) + d1.Extension;
-                if (OperatingSystem.IsWindows())
-                {
-                    await System.IO.File.WriteAllBytesAsync(@"App_Data\Download\" + fileName, d1Binary);
-                    ziparchive.CreateEntryFromFile(@"App_Data\Download\" + fileName, fileName);
-                }
-                else
-                {
-                    await System.IO.File.WriteAllBytesAsync("App_Data/Download/" + fileName, d1Binary);
-                    ziparchive.CreateEntryFromFile("App_Data/Download/" + fileName, fileName);
-                }
+                await AddArchiveEntry(zipArchive, entryNames,
+                    (!string.IsNullOrWhiteSpace(d1.Filename) ? d1.Filename : p1.Id) + d1.Extension, d1Binary);
             }
         }
 
-        return File(memoryStream.ToArray(), "application/zip",
-            $"{Regex.Replace(product.Name, "[^A-Za-z0-9 _]", "", RegexOptions.Compiled, TimeSpan.FromSeconds(1))}.zip");
+        return memoryStream.ToArray();
+    }
+
+    /// <summary>
+    ///     Adds a file to the archive, numbering its name when another entry already has it
+    /// </summary>
+    private static async Task AddArchiveEntry(ZipArchive zipArchive, HashSet<string> entryNames, string fileName,
+        byte[] binary)
+    {
+        var entryName = fileName;
+        for (var i = 2; !entryNames.Add(entryName); i++)
+            entryName = $"{Path.GetFileNameWithoutExtension(fileName)} ({i}){Path.GetExtension(fileName)}";
+
+        await using var entryStream = zipArchive.CreateEntry(entryName).Open();
+        await entryStream.WriteAsync(binary);
     }
 
     [HttpGet]
