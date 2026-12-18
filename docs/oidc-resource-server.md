@@ -77,7 +77,8 @@ A token is accepted when its `aud` contains the resource URI or one of `Audience
   when it also carries another store's cookie; without an accepted token the store cookie keeps its usual priority.
 * Behind a TLS-terminating proxy the *Store URL* must be the public `https://` URL, or the audience will not match.
   Also set `Security:UseForwardedHeaders = true` so that `X-Forwarded-Proto` makes the request scheme `https`
-  (ASP.NET Core applies it only from a trusted proxy, loopback by default): the metadata endpoint picks between
+  (ASP.NET Core applies it only from a trusted proxy: loopback, plus the addresses and networks listed in
+  `Security:ForwardedHeadersKnownProxies` and `Security:ForwardedHeadersKnownNetworks`): the metadata endpoint picks between
   resources sharing a path by the scheme and host the request reached, and an `http` scheme there does not match an
   `https` resource URI. `X-Forwarded-Host` is not applied, so the proxy has to pass the original `Host` header, the
   one listed in the store's *Hosts*.
