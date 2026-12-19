@@ -27,6 +27,7 @@ public abstract class BaseCustomerLoyaltyPointsController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> LoyaltyPointsHistoryAdd(string customerId, string storeId,
         int addLoyaltyPointsValue, string addLoyaltyPointsMessage)
     {

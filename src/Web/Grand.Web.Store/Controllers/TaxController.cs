@@ -84,6 +84,7 @@ public class TaxController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> MarkAsPrimaryProvider(string systemName)
     {
         var taxProviderSettings = await settingService.LoadSetting<TaxProviderSettings>(CurrentStoreId);
