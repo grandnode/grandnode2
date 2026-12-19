@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Grand.Plugin.Tests")]
+[assembly: InternalsVisibleTo("Grand.Modules.Tests")]
 
 namespace ExchangeRate.McExchange;
 
