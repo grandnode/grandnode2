@@ -28,11 +28,13 @@ public class OrderService : IOrderService
     /// <param name="orderApprovalRepository">Order approval repository</param>
     /// <param name="mediator">Mediator</param>
     /// <param name="logger">Logger</param>
+    /// <param name="resourceLock">Resource lock</param>
     public OrderService(IRepository<Order> orderRepository,
         IRepository<OrderNote> orderNoteRepository,
         IRepository<OrderApproval> orderApprovalRepository,
         IMediator mediator,
-        ILogger<OrderService> logger
+        ILogger<OrderService> logger,
+        IResourceLock resourceLock
     )
     {
         _orderRepository = orderRepository;
@@ -40,6 +42,7 @@ public class OrderService : IOrderService
         _orderApprovalRepository = orderApprovalRepository;
         _mediator = mediator;
         _logger = logger;
+        _resourceLock = resourceLock;
     }
 
     #endregion
@@ -56,6 +59,7 @@ public class OrderService : IOrderService
     private readonly IRepository<OrderApproval> _orderApprovalRepository;
     private readonly IMediator _mediator;
     private readonly ILogger<OrderService> _logger;
+    private readonly IResourceLock _resourceLock;
 
     #endregion
 
@@ -261,6 +265,24 @@ public class OrderService : IOrderService
 
         //event notification
         await _mediator.EntityUpdated(order);
+    }
+
+    public virtual async Task<bool> CountDownload(string orderItemId, int? maxNumberOfDownloads)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(orderItemId);
+
+        await using var _ = await _resourceLock.Acquire([$"{nameof(OrderItem)}Download:{orderItemId}"]);
+
+        var order = await GetOrderByOrderItemId(orderItemId);
+        var orderItem = order?.OrderItems.FirstOrDefault(x => x.Id == orderItemId);
+        if (order == null || orderItem == null || orderItem.DownloadCount >= maxNumberOfDownloads)
+            return false;
+
+        //only the order item is written, so changes made to the rest of the order meanwhile are kept
+        orderItem.DownloadCount++;
+        await _orderRepository.UpdateCollectionFieldItem(order.Id, x => x.OrderItems, x => x.Id == orderItemId,
+            orderItem);
+        return true;
     }
 
     /// <summary>

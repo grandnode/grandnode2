@@ -68,6 +68,7 @@ public class DownloadControllerOrderGuestTests
         orders.Setup(x => x.GetOrderByOrderItemId("i2")).ReturnsAsync(order2);
         orders.Setup(x => x.GetOrderById("o1")).ReturnsAsync(order1);
         orders.Setup(x => x.GetOrderById("o2")).ReturnsAsync(order2);
+        orders.Setup(x => x.CountDownload(It.IsAny<string>(), It.IsAny<int?>())).ReturnsAsync(true);
         orders.Setup(x => x.GetOrderNote("n1")).ReturnsAsync(() => _note1);
         orders.Setup(x => x.GetOrderNote("n2"))
             .ReturnsAsync(new OrderNote { Id = "n2", OrderId = "o2", DownloadId = "file", DisplayToCustomer = true });

@@ -123,6 +123,15 @@ public interface IOrderService
     Task UpdateOrder(Order order);
 
     /// <summary>
+    ///     Counts a download of an order item against what is stored, so downloads at the same time neither lose a
+    ///     count nor pass the limit
+    /// </summary>
+    /// <param name="orderItemId">The order item identifier</param>
+    /// <param name="maxNumberOfDownloads">The allowed number of downloads; null when unlimited</param>
+    /// <returns>false when the order item is gone or already reached the allowed number of downloads</returns>
+    Task<bool> CountDownload(string orderItemId, int? maxNumberOfDownloads);
+
+    /// <summary>
     ///     Updates the purchase order number and the payment due date of an order. A new due date is a new term: the
     ///     payment reminder and the overdue notice are sent again
     /// </summary>

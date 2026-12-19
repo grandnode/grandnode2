@@ -34,7 +34,70 @@ public class OrderServiceTests
         _orderApprovalRepositoryMock = new Mock<IRepository<OrderApproval>>();
         _orderApprovalRepositoryMock.Setup(c => c.Table).Returns(() => _orderApprovals.AsQueryable());
         _service = new OrderService(_orderRepositoryMock.Object, _orderNoteRepositoryMock.Object,
-            _orderApprovalRepositoryMock.Object, _mediatorMock.Object, new Mock<ILogger<OrderService>>().Object);
+            _orderApprovalRepositoryMock.Object, _mediatorMock.Object, new Mock<ILogger<OrderService>>().Object,
+            _resourceLockMock.Object);
+    }
+
+    private readonly Mock<IResourceLock> _resourceLockMock = NewResourceLock();
+
+    private static Mock<IResourceLock> NewResourceLock()
+    {
+        var resourceLock = new Mock<IResourceLock>();
+        resourceLock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
+        return resourceLock;
+    }
+
+    private void OrderWithDownloads(int downloadCount)
+    {
+        var order = new Order { Id = "o1", OrderItems = { new OrderItem { Id = "i1", DownloadCount = downloadCount } } };
+        _orderRepositoryMock.Setup(c => c.Table).Returns(new List<Order> { order }.AsQueryable());
+        _orderRepositoryMock.Setup(c => c.FirstOrDefaultAsync(It.IsAny<IQueryable<Order>>(), It.IsAny<CancellationToken>()))
+            .Returns<IQueryable<Order>, CancellationToken>((query, _) => Task.FromResult(query.FirstOrDefault()));
+    }
+
+    [TestMethod]
+    public async Task CountDownload_BelowLimit_WritesOrderItemOnlyUnderLock()
+    {
+        OrderWithDownloads(2);
+
+        Assert.IsTrue(await _service.CountDownload("i1", 3));
+
+        _resourceLockMock.Verify(x => x.Acquire(new[] { "OrderItemDownload:i1" }, It.IsAny<CancellationToken>()),
+            Times.Once);
+        _orderRepositoryMock.Verify(c => c.UpdateCollectionFieldItem("o1",
+            It.IsAny<Expression<Func<Order, IEnumerable<OrderItem>>>>(),
+            It.IsAny<Expression<Func<OrderItem, bool>>>(), It.Is<OrderItem>(x => x.Id == "i1" && x.DownloadCount == 3)),
+            Times.Once);
+        _orderRepositoryMock.Verify(c => c.UpdateAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CountDownload_LimitReached_NotCounted()
+    {
+        OrderWithDownloads(3);
+
+        Assert.IsFalse(await _service.CountDownload("i1", 3));
+
+        _orderRepositoryMock.Verify(c => c.UpdateCollectionFieldItem(It.IsAny<string>(),
+            It.IsAny<Expression<Func<Order, IEnumerable<OrderItem>>>>(),
+            It.IsAny<Expression<Func<OrderItem, bool>>>(), It.IsAny<OrderItem>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CountDownload_Unlimited_Counted()
+    {
+        OrderWithDownloads(100);
+
+        Assert.IsTrue(await _service.CountDownload("i1", null));
+    }
+
+    [TestMethod]
+    public async Task CountDownload_UnknownOrderItem_NotCounted()
+    {
+        OrderWithDownloads(0);
+
+        Assert.IsFalse(await _service.CountDownload("missing", null));
     }
 
     [TestMethod]
