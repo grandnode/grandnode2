@@ -3,6 +3,7 @@ using Grand.Business.Catalog.Services.Inventory;
 using Grand.Business.Core.Extensions;
 using Grand.Data;
 using Grand.Business.Core.Interfaces.Catalog.Inventory;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Domain.Orders;
 using Grand.Business.Core.Interfaces.Common.Configuration;
@@ -43,9 +44,9 @@ public class InventoryDocumentServiceTests
     private Mock<IMerchandiseReturnService> _merchandiseReturnService = new();
     private Mock<IOrderService> _orderService = new();
 
-    private InventoryDocumentService Service(IResourceLock resourceLock) =>
+    private InventoryDocumentService Service(IResourceLock resourceLock, StockLedger? ledger = null) =>
         new(_documents, _products, _journal, StockTestFixture.Warehouses(), resourceLock, _settingService,
-            new Mock<IMediator>().Object, StockTestFixture.Ledger(_products, _journal),
+            new Mock<IMediator>().Object, ledger ?? StockTestFixture.Ledger(_products, _journal),
             _merchandiseReturnService.Object, _orderService.Object, StockTestFixture.UnitService(products: _products),
             new Mock<IShipmentService>().Object);
 
@@ -548,6 +549,31 @@ public class InventoryDocumentServiceTests
         //the history of a product that existed before the journal starts with its opening balance
         await StockTestFixture.Ledger(_products, _journal)
             .Reopen(Stored(product), ManageInventoryMethod.DontManageStock, false, null, "");
+    }
+
+    [TestMethod]
+    public async Task Post_ReceiptBackInStock_SubscribersToldAfterTheDocumentIsPosted()
+    {
+        var product = await Product(p =>
+        {
+            p.StockQuantity = 0;
+            p.BackorderModeId = BackorderMode.NoBackorders;
+            p.AllowOutOfStockSubscriptions = true;
+            p.Published = true;
+        });
+        await Opened(product);
+        var document = await Draft(Document(InventoryDocumentType.Receipt, Line(product, 5, 2)));
+        InventoryDocumentStatus? statusWhenSent = null;
+        var outOfStock = new Mock<IOutOfStockSubscriptionService>();
+        outOfStock.Setup(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), It.IsAny<string>()))
+            .Callback(() => statusWhenSent = _documents.Table.Single().StatusId)
+            .Returns(Task.CompletedTask);
+        var service = Service(new MongoResourceLockTest(), StockTestFixture.Ledger(_products, _journal, outOfStock.Object));
+
+        var errors = await service.Post(document.Id, "staff");
+
+        Assert.AreEqual(0, errors.Count);
+        Assert.AreEqual(InventoryDocumentStatus.Posted, statusWhenSent);
     }
 
     [TestMethod]

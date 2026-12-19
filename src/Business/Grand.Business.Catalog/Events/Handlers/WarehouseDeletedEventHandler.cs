@@ -34,7 +34,16 @@ public class WarehouseDeletedEventHandler : INotificationHandler<EntityDeleted<W
             .Select(x => x.Id), cancellationToken);
 
         foreach (var productId in productIds)
-            await RemoveWarehouseRow(productId, warehouseId);
+        {
+            try
+            {
+                await RemoveWarehouseRow(productId, warehouseId);
+            }
+            finally
+            {
+                await _stockLedger.SendNotifications();
+            }
+        }
 
         //a product kept in the deleted warehouse keeps its stock without one: its history starts again there
         var keptProductIds = await _productRepository.ToListAsync(_productRepository.Table

@@ -6,6 +6,7 @@ using Grand.Data.Tests.MongoDb;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Mediator;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -24,8 +25,12 @@ public class StockSideEffectsTests
         _products = new MongoDBRepositoryTest<Product>();
         _outOfStock = new Mock<IOutOfStockSubscriptionService>();
         _mediator = new Mock<IMediator>();
-        _sideEffects = new StockSideEffects(_products, _outOfStock.Object, _mediator.Object, new CatalogSettings());
+        _sideEffects = SideEffects(new MongoResourceLockTest());
     }
+
+    private StockSideEffects SideEffects(IResourceLock resourceLock) =>
+        new(_products, _outOfStock.Object, _mediator.Object, new CatalogSettings(), resourceLock,
+            NullLogger<StockSideEffects>.Instance);
 
     private async Task<Product> Insert(Product product)
     {
@@ -49,8 +54,83 @@ public class StockSideEffectsTests
         var product = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
 
         await _sideEffects.Run(product, [Total(0, 3, InventoryMovementType.ManualEdit)]);
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, ""), Times.Once);
+    }
+
+    //the subscribers are told by SendNotifications, which the callers run once the product's lock is released
+    [TestMethod]
+    public async Task Run_BackInStock_NotificationQueuedAndSentOnce()
+    {
+        var product = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
+
+        await _sideEffects.Run(product, [Total(0, 3, InventoryMovementType.Receipt)]);
+
+        _outOfStock.Verify(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), It.IsAny<string>()),
+            Times.Never);
+
+        await _sideEffects.SendNotifications();
+        await _sideEffects.SendNotifications();
+
+        _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, ""), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task SendNotifications_OneFails_OthersStillSent()
+    {
+        var failing = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
+        var other = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
+        _outOfStock.Setup(x => x.SendNotificationsToSubscribers(failing, ""))
+            .ThrowsAsync(new InvalidOperationException());
+        await _sideEffects.Run(failing, [Total(0, 3, InventoryMovementType.Receipt)]);
+        await _sideEffects.Run(other, [Total(0, 3, InventoryMovementType.Receipt)]);
+
+        await _sideEffects.SendNotifications();
+
+        _outOfStock.Verify(x => x.SendNotificationsToSubscribers(other, ""), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task SendNotifications_HoldsTheProductsSendLockWhileSending()
+    {
+        var product = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
+        //a second send of the product, which does not wait: it gets the key only if nobody holds it
+        var secondSend = new MongoResourceLockTest(wait: TimeSpan.Zero);
+        var keyHeld = false;
+        _outOfStock.Setup(x => x.SendNotificationsToSubscribers(product, ""))
+            .Returns(async () =>
+            {
+                try
+                {
+                    await using (await secondSend.Acquire([StockSideEffects.NotificationLockKey(product.Id)])) { }
+                }
+                catch (ResourceLockTimeoutException)
+                {
+                    keyHeld = true;
+                }
+            });
+        await _sideEffects.Run(product, [Total(0, 3, InventoryMovementType.Receipt)]);
+
+        await _sideEffects.SendNotifications();
+
+        Assert.IsTrue(keyHeld);
+    }
+
+    [TestMethod]
+    public async Task SendNotifications_SendLockBusy_NotSentAndNotThrown()
+    {
+        var product = await Insert(new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock });
+        var resourceLock = new Mock<IResourceLock>();
+        resourceLock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ResourceLockTimeoutException(StockSideEffects.NotificationLockKey(product.Id)));
+        var sideEffects = SideEffects(resourceLock.Object);
+        await sideEffects.Run(product, [Total(0, 3, InventoryMovementType.Receipt)]);
+
+        await sideEffects.SendNotifications();
+
+        _outOfStock.Verify(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), It.IsAny<string>()),
+            Times.Never);
     }
 
     [TestMethod]
@@ -94,6 +174,7 @@ public class StockSideEffectsTests
             new BucketChange("", [], "w1", 0, 4, InventoryMovementType.Receipt),
             Total(2, 6, InventoryMovementType.Receipt)
         ]);
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, "w1"), Times.Once);
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, ""), Times.Never);
@@ -111,6 +192,7 @@ public class StockSideEffectsTests
 
         await _sideEffects.Run(product, [Total(0, 3, type)]);
         await _sideEffects.Run(product, [Total(10, 2, type)]);
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), It.IsAny<string>()),
             Times.Never);
@@ -128,6 +210,7 @@ public class StockSideEffectsTests
         await _sideEffects.Run(product, [
             new BucketChange("c1", attributes, "", 0, 2, InventoryMovementType.ReturnReceipt)
         ]);
+        await _sideEffects.SendNotifications();
 
         _outOfStock.Verify(x => x.SendNotificationsToSubscribers(product, attributes, ""), Times.Once);
     }
