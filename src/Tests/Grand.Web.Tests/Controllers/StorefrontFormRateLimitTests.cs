@@ -8,7 +8,8 @@ using System.Reflection;
 namespace Grand.Web.Tests.Controllers;
 
 /// <summary>
-///     The storefront forms that mail the store or keep what a visitor sent, uploads included
+///     The storefront forms that mail the store or keep what a visitor sent, uploads included, and the
+///     codes a visitor could guess
 /// </summary>
 [TestClass]
 public class StorefrontFormRateLimitTests
@@ -27,7 +28,9 @@ public class StorefrontFormRateLimitTests
         [typeof(NewsController), nameof(NewsController.NewsCommentAdd)],
         [typeof(NewsletterController), nameof(NewsletterController.SubscribeNewsletter)],
         [typeof(AccountController), nameof(AccountController.PasswordRecovery)],
-        [typeof(ShoppingCartController), nameof(ShoppingCartController.UploadFileCheckoutAttribute)]
+        [typeof(ShoppingCartController), nameof(ShoppingCartController.UploadFileCheckoutAttribute)],
+        [typeof(ShoppingCartController), nameof(ShoppingCartController.ApplyDiscountCoupon)],
+        [typeof(ShoppingCartController), nameof(ShoppingCartController.ApplyGiftVoucher)]
     ];
 
     [TestMethod]

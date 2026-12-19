@@ -160,6 +160,15 @@ public class GiftVoucherServiceTests
     }
 
     [TestMethod]
+    public void GenerateGiftVoucherCode_SixteenLowerCaseHexCharacters()
+    {
+        var code = _service.GenerateGiftVoucherCode();
+
+        Assert.AreEqual(16, code.Length);
+        Assert.IsTrue(code.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'), code);
+    }
+
+    [TestMethod]
     public async Task InsertGiftVoucher_InovokeExpectedMethods()
     {
         await _service.InsertGiftVoucher(new GiftVoucher { Code = "code" });

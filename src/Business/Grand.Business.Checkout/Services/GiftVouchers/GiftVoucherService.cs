@@ -5,6 +5,7 @@ using Grand.Domain;
 using Grand.Domain.Orders;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using System.Security.Cryptography;
 
 namespace Grand.Business.Checkout.Services.GiftVouchers;
 
@@ -13,6 +14,11 @@ namespace Grand.Business.Checkout.Services.GiftVouchers;
 /// </summary>
 public class GiftVoucherService : IGiftVoucherService
 {
+    /// <summary>
+    ///     Length of a generated code: 64 random bits
+    /// </summary>
+    private const int GiftVoucherCodeLength = 16;
+
     #region Ctor
 
     /// <summary>
@@ -209,7 +215,8 @@ public class GiftVoucherService : IGiftVoucherService
     /// <returns>Result</returns>
     public virtual string GenerateGiftVoucherCode()
     {
-        return Guid.NewGuid().ToString()[..8];
+        //the code alone spends the voucher, so it must not be guessable; lower case, as codes are stored
+        return RandomNumberGenerator.GetHexString(GiftVoucherCodeLength, true);
     }
 
     private static string LockKey(string giftVoucherId)

@@ -158,7 +158,7 @@ public class SecurityConfig
 
     /// <summary>
     ///     How many times one IP address may send one storefront form (contact, reviews, comments, newsletter,
-    ///     password recovery, attribute uploads) within the window. Default 10; 0 = no limit
+    ///     password recovery, attribute uploads, discount and gift voucher codes) within the window. Default 10; 0 = no limit
     /// </summary>
     public int StorefrontFormRateLimitPermits { get; set; } = 10;
 
