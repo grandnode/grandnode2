@@ -155,6 +155,50 @@ public class EndAuctionsTaskTests
     }
 
     [TestMethod]
+    public async Task Execute_EqualHighestBids_TheStoredHighestBidderWins()
+    {
+        //the bids come back newest first, so the later equal bid is listed first
+        _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product>
+            { new() { Id = "id", HighestBidder = "first" } });
+        _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(() => new PagedList<Bid> {
+                new() { CustomerId = "second", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 1) },
+                new() { CustomerId = "first", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 0) }
+            });
+        _shoppingCartMock.Setup(c => c.AddToCart(It.IsAny<Customer>(), It.IsAny<Language>(), It.IsAny<string>(),
+                It.IsAny<ShoppingCartType>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IList<CustomAttribute>>(), It.IsAny<double?>(), It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<ShoppingCartValidatorOptions>()))
+            .ReturnsAsync((new List<string>(), null));
+
+        await _task.Execute(CancellationToken.None);
+
+        _auctionMock.Verify(c => c.UpdateBid(It.Is<Bid>(b => b.CustomerId == "first" && b.Win)), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Execute_EqualHighestBidsWithoutStoredBidder_TheEarliestBidWins()
+    {
+        _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product> { new() { Id = "id" } });
+        _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(() => new PagedList<Bid> {
+                new() { CustomerId = "second", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 1) },
+                new() { CustomerId = "first", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 0) }
+            });
+        _shoppingCartMock.Setup(c => c.AddToCart(It.IsAny<Customer>(), It.IsAny<Language>(), It.IsAny<string>(),
+                It.IsAny<ShoppingCartType>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IList<CustomAttribute>>(), It.IsAny<double?>(), It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<ShoppingCartValidatorOptions>()))
+            .ReturnsAsync((new List<string>(), null));
+
+        await _task.Execute(CancellationToken.None);
+
+        _auctionMock.Verify(c => c.UpdateBid(It.Is<Bid>(b => b.CustomerId == "first" && b.Win)), Times.Once);
+    }
+
+    [TestMethod]
     public async Task Execute_DeletedAdminLanguage_UsesAPublishedLanguage()
     {
         _languageServiceMock.Setup(c => c.GetLanguageById("admin-lang")).ReturnsAsync((Language?)null);

@@ -56,7 +56,12 @@ public class EndAuctionsTask : IScheduleTask
             //between auctions only - ending one must finish once started
             cancellationToken.ThrowIfCancellationRequested();
 
-            var bid = (await _auctionService.GetBidsByProductId(auctionToEnd.Id)).MaxBy(x => x.Amount);
+            //equal highest bids: the stored highest bidder wins, otherwise the earliest bid
+            var bid = (await _auctionService.GetBidsByProductId(auctionToEnd.Id))
+                .OrderByDescending(x => x.Amount)
+                .ThenByDescending(x => x.CustomerId == auctionToEnd.HighestBidder)
+                .ThenBy(x => x.Date)
+                .FirstOrDefault();
             if (bid == null)
             {
                 await _auctionService.UpdateAuctionEnded(auctionToEnd, true);
