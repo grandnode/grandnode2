@@ -43,7 +43,7 @@ public class DiscountRulesShoppingCartAmountController : BaseDiscountRulePluginC
             if (discountRequirement == null)
                 return Content("Failed to load requirement.");
 
-            spentAmountRequirement = Convert.ToDouble(discountRequirement.Metadata);
+            spentAmountRequirement = Convert.ToDouble(discountRequirement.Metadata, CultureInfo.InvariantCulture);
         }
 
         var model = new RequirementShoppingCartModel {
