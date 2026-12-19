@@ -5,6 +5,7 @@ using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Data.Tests.MongoDb;
+using Microsoft.Extensions.Logging.Abstractions;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Orders;
@@ -566,7 +567,7 @@ public static class StockTestFixture
         return new StockLedger(products, journal, Warehouses(),
             new StockSideEffects(products,
                 outOfStockSubscriptionService ?? new Mock<IOutOfStockSubscriptionService>().Object, mediator,
-                new CatalogSettings()), mediator,
+                new CatalogSettings(), new MongoResourceLockTest(), NullLogger<StockSideEffects>.Instance), mediator,
             new StockUnits(batches ?? new MongoDBRepositoryTest<ProductBatch>(),
                 serials ?? new MongoDBRepositoryTest<ProductSerialNumber>(),
                 shipments ?? new MongoDBRepositoryTest<Shipment>(), Warehouses()));

@@ -48,7 +48,7 @@ public class InventoryManageServiceTests
         _inventoryManageService = new InventoryManageService(_repository, _repositoryInventoryJournal,
             _stockQuantityService, _mediatorMock.Object, _settings, new MongoResourceLockTest(),
             new StockSideEffects(_repository, new Mock<IOutOfStockSubscriptionService>().Object,
-                _mediatorMock.Object, _settings),
+                _mediatorMock.Object, _settings, new MongoResourceLockTest(), NullLogger<StockSideEffects>.Instance),
             StockTestFixture.Ledger(_repository, _repositoryInventoryJournal, mediator: _mediatorMock.Object),
             new MongoDBRepositoryTest<Shipment>(), NullLogger<InventoryManageService>.Instance);
     }

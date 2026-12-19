@@ -26,12 +26,22 @@ public sealed class StockLedger(
     StockUnits stockUnits)
 {
     /// <summary>
-    ///     Applies the changes to the product, which the caller read under the product's lock
+    ///     Applies the changes to the product, which the caller read under the product's lock. A product back in stock
+    ///     queues its subscribers' notifications: the caller sends them with <see cref="SendNotifications" /> once it
+    ///     has released the lock
     /// </summary>
     /// <returns>The keys of the errors; nothing is written when there is one</returns>
     public Task<IList<string>> Apply(Product product, IReadOnlyList<StockChange> changes)
     {
         return Run(product, changes, true);
+    }
+
+    /// <summary>
+    ///     Sends the back-in-stock notifications queued by the changes applied so far; never under the product's lock
+    /// </summary>
+    public Task SendNotifications()
+    {
+        return stockSideEffects.SendNotifications();
     }
 
     /// <summary>

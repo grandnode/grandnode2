@@ -358,58 +358,67 @@ public class InventoryDocumentService(
         //one product at a time, with the document's key: no lease has to outlast a large stock count, and a draft
         //saved meanwhile stops the posting instead of being booked half as it was; a product that fails stops it
         //too, and posting again continues after the products booked
-        foreach (var productLines in document.Lines.GroupBy(x => x.ProductId))
+        try
         {
-            //a document is checked before it is posted: each of its lines names a product
-            if (productLines.Key is not { } productId)
-                return [StockErrors.ProductNotFound];
-            await using var _ = await resourceLock.Acquire(Keys(DocumentLockKey(id),
-                ProductStockLock.Key(productId)));
-            if (await Changed(document))
-                return [InventoryDocumentErrors.ChangedWhilePosting];
-            if (!await ReturnReceivable(document))
-                return [InventoryDocumentErrors.ReturnNotReceivable];
+            foreach (var productLines in document.Lines.GroupBy(x => x.ProductId))
+            {
+                //a document is checked before it is posted: each of its lines names a product
+                if (productLines.Key is not { } productId)
+                    return [StockErrors.ProductNotFound];
+                await using var _ = await resourceLock.Acquire(Keys(DocumentLockKey(id),
+                    ProductStockLock.Key(productId)));
+                if (await Changed(document))
+                    return [InventoryDocumentErrors.ChangedWhilePosting];
+                if (!await ReturnReceivable(document))
+                    return [InventoryDocumentErrors.ReturnNotReceivable];
 
-            var product = await productRepository.GetByIdAsync(productId);
-            if (product == null)
-                return [StockErrors.ProductNotFound];
-            var booked = await inventoryJournalRepository.ToListAsync(inventoryJournalRepository.Table
-                .Where(x => x.ObjectType == nameof(InventoryDocument) && x.ObjectId == document.Id &&
-                            x.ProductId == productLines.Key)
-                .Select(x => new { x.PositionId, x.MovementTypeId }));
+                var product = await productRepository.GetByIdAsync(productId);
+                if (product == null)
+                    return [StockErrors.ProductNotFound];
+                var booked = await inventoryJournalRepository.ToListAsync(inventoryJournalRepository.Table
+                    .Where(x => x.ObjectType == nameof(InventoryDocument) && x.ObjectId == document.Id &&
+                                x.ProductId == productLines.Key)
+                    .Select(x => new { x.PositionId, x.MovementTypeId }));
 
-            //a product's changes are booked together, so a product with entries of the document is done: a counted
-            //serial line, worked out against the units as they are now, would count again what changed since
-            var changes = productLines.SelectMany(line => Changes(document, line, customerId, product))
-                .Where(change => change.CountedSerialNumbers != null
-                    ? booked.Count == 0
-                    : !booked.Any(x =>
-                        x.PositionId == change.Source.PositionId && x.MovementTypeId == change.MovementType))
-                .ToList();
-            if (changes.Count == 0)
-                continue;
+                //a product's changes are booked together, so a product with entries of the document is done: a counted
+                //serial line, worked out against the units as they are now, would count again what changed since
+                var changes = productLines.SelectMany(line => Changes(document, line, customerId, product))
+                    .Where(change => change.CountedSerialNumbers != null
+                        ? booked.Count == 0
+                        : !booked.Any(x =>
+                            x.PositionId == change.Source.PositionId && x.MovementTypeId == change.MovementType))
+                    .ToList();
+                if (changes.Count == 0)
+                    continue;
 
-            var errors = await stockLedger.Apply(product, changes);
-            if (errors.Count > 0)
-                return errors;
+                var errors = await stockLedger.Apply(product, changes);
+                if (errors.Count > 0)
+                    return errors;
+            }
+
+            await using (await resourceLock.Acquire(Keys(DocumentLockKey(id))))
+            {
+                if (await Changed(document))
+                    return [InventoryDocumentErrors.ChangedWhilePosting];
+                //a receipt of scrapped items only books nothing, so the return is checked once more before it is posted
+                if (!await ReturnReceivable(document))
+                    return [InventoryDocumentErrors.ReturnNotReceivable];
+
+                document.StatusId = InventoryDocumentStatus.Posted;
+                document.PostedOnUtc = DateTime.UtcNow;
+                document.PostedBy = customerId;
+                await inventoryDocumentRepository.UpdateOneAsync(x => x.Id == document.Id,
+                    UpdateBuilder<InventoryDocument>.Create()
+                        .Set(x => x.StatusId, document.StatusId)
+                        .Set(x => x.PostedOnUtc, document.PostedOnUtc)
+                        .Set(x => x.PostedBy, document.PostedBy));
+            }
         }
-
-        await using (await resourceLock.Acquire(Keys(DocumentLockKey(id))))
+        finally
         {
-            if (await Changed(document))
-                return [InventoryDocumentErrors.ChangedWhilePosting];
-            //a receipt of scrapped items only books nothing, so the return is checked once more before it is posted
-            if (!await ReturnReceivable(document))
-                return [InventoryDocumentErrors.ReturnNotReceivable];
-
-            document.StatusId = InventoryDocumentStatus.Posted;
-            document.PostedOnUtc = DateTime.UtcNow;
-            document.PostedBy = customerId;
-            await inventoryDocumentRepository.UpdateOneAsync(x => x.Id == document.Id,
-                UpdateBuilder<InventoryDocument>.Create()
-                    .Set(x => x.StatusId, document.StatusId)
-                    .Set(x => x.PostedOnUtc, document.PostedOnUtc)
-                    .Set(x => x.PostedBy, document.PostedBy));
+            //the subscribers of the products booked are told once their locks are released and the document is
+            //posted, a posting that stopped halfway included
+            await stockLedger.SendNotifications();
         }
 
         await mediator.EntityUpdated(document);

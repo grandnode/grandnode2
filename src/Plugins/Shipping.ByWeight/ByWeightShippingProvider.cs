@@ -143,15 +143,17 @@ public class ByWeightShippingCalcPlugin : IShippingRateCalculationProvider
     }
 
     /// <summary>
-    ///     Gets shopping cart weight
+    ///     Gets the weight of package items
     /// </summary>
     /// <param name="request">Request</param>
+    /// <param name="items">Package items to weigh</param>
     /// <param name="includeCheckoutAttributes">
     ///     A value indicating whether we should calculate weights of selected checkout
     ///     attributes
     /// </param>
     /// <returns>Total weight</returns>
-    private async Task<double> GetTotalWeight(GetShippingOptionRequest request, bool includeCheckoutAttributes = true)
+    private async Task<double> GetTotalWeight(GetShippingOptionRequest request,
+        IEnumerable<GetShippingOptionRequest.PackageItem> items, bool includeCheckoutAttributes)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -159,7 +161,7 @@ public class ByWeightShippingCalcPlugin : IShippingRateCalculationProvider
 
         double totalWeight = 0;
         //shopping cart items
-        foreach (var packageItem in request.Items)
+        foreach (var packageItem in items)
             totalWeight += await GetShoppingCartItemWeight(packageItem.ShoppingCartItem) * packageItem.GetQuantity();
 
         //checkout attributes
@@ -180,6 +182,28 @@ public class ByWeightShippingCalcPlugin : IShippingRateCalculationProvider
         return totalWeight;
     }
 
+    /// <summary>
+    ///     Gets the subtotal of package items that do not ship for free
+    /// </summary>
+    /// <param name="items">Package items</param>
+    /// <returns>Subtotal</returns>
+    private async Task<double> GetSubTotal(IEnumerable<GetShippingOptionRequest.PackageItem> items)
+    {
+        double subTotal = 0;
+        foreach (var packageItem in items)
+        {
+            if (packageItem.ShoppingCartItem.IsFreeShipping)
+                continue;
+
+            var product = await _productService.GetProductById(packageItem.ShoppingCartItem.ProductId);
+            if (product != null)
+                subTotal += (await _pricingService.GetSubTotal(packageItem.ShoppingCartItem, product,
+                    _contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore,
+                    _contextAccessor.WorkContext.WorkingCurrency)).subTotal;
+        }
+
+        return subTotal;
+    }
 
     /// <summary>
     ///     Gets available shipping options
@@ -213,31 +237,27 @@ public class ByWeightShippingCalcPlugin : IShippingRateCalculationProvider
         //string warehouseId = getShippingOptionRequest.WarehouseFrom != null ? getShippingOptionRequest.WarehouseFrom.Id : "";
 
         var zip = getShippingOptionRequest.ShippingAddress.ZipPostalCode;
-        double subTotal = 0;
-        foreach (var packageItem in getShippingOptionRequest.Items)
+
+        //each warehouse ships its own package, rated on the weight and subtotal of its own items
+        var packages = new List<(string? WarehouseId, double SubTotal, double Weight)>();
+        var includeCheckoutAttributes = true;
+        foreach (var warehouseItems in getShippingOptionRequest.Items.GroupBy(x => x.ShoppingCartItem.WarehouseId))
         {
-            if (packageItem.ShoppingCartItem.IsFreeShipping)
-                continue;
-
-            var product = await _productService.GetProductById(packageItem.ShoppingCartItem.ProductId);
-            if (product != null)
-                subTotal += (await _pricingService.GetSubTotal(packageItem.ShoppingCartItem, product,
-                    _contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore,
-                    _contextAccessor.WorkContext.WorkingCurrency)).subTotal;
+            packages.Add((warehouseItems.Key, await GetSubTotal(warehouseItems),
+                await GetTotalWeight(getShippingOptionRequest, warehouseItems, includeCheckoutAttributes)));
+            //checkout attributes belong to the order, so their weight is counted once
+            includeCheckoutAttributes = false;
         }
-
-        var weight = await GetTotalWeight(getShippingOptionRequest);
 
         var shippingMethods = await _shippingMethodService.GetAllShippingMethods(countryId,
             _contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore.Id);
         foreach (var shippingMethod in shippingMethods)
         {
             double? rate = null;
-            foreach (var item in getShippingOptionRequest.Items.GroupBy(x => x.ShoppingCartItem.WarehouseId)
-                         .Select(x => x.Key))
+            foreach (var package in packages)
             {
-                var _rate = await GetRate(subTotal, weight, shippingMethod.Id, storeId, item, countryId,
-                    stateProvinceId, zip);
+                var _rate = await GetRate(package.SubTotal, package.Weight, shippingMethod.Id, storeId,
+                    package.WarehouseId, countryId, stateProvinceId, zip);
                 if (_rate.HasValue)
                 {
                     rate ??= 0;

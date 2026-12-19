@@ -3,6 +3,7 @@ using Grand.Business.Core.Queries.Catalog;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Orders;
 using Grand.Mediator;
+using System.Globalization;
 
 namespace DiscountRules.Standard.Providers;
 
@@ -33,7 +34,8 @@ public class ShoppingCartDiscountRule : IDiscountRule
 
         var result = new DiscountRuleValidationResult();
 
-        if (!double.TryParse(request.DiscountRule.Metadata, out var spentAmountRequirement)) return result;
+        if (!double.TryParse(request.DiscountRule.Metadata, NumberStyles.Float, CultureInfo.InvariantCulture,
+                out var spentAmountRequirement)) return result;
 
         if (spentAmountRequirement == 0)
         {
