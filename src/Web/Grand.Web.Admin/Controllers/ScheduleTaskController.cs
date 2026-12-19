@@ -7,6 +7,7 @@ using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Models.Tasks;
 using Grand.Web.Common.DataSource;
 using Grand.Web.Common.Filters;
+using Grand.Web.Common.Infrastructure;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -134,35 +135,60 @@ public class ScheduleTaskController : BaseAdminController
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
-    public async Task<IActionResult> RunNow(string id)
+    [HttpPost]
+    public async Task<IActionResult> RunNow(string id, [FromServices] IServiceScopeFactory scopeFactory)
     {
         try
         {
             var scheduleTask = await _scheduleTaskService.GetTaskById(id);
             if (scheduleTask == null) throw new Exception("Schedule task cannot be loaded");
-           
+
             var task = HttpContext.RequestServices.GetRequiredKeyedService<IScheduleTask>(scheduleTask.ScheduleTaskName);
             if (task != null)
             {
-                scheduleTask.LastStartUtc = DateTime.UtcNow;
+                //claimed like a scheduled run: refused while a run on any instance holds the lease,
+                //and the scheduled runner skips the task until this run ends. The id is new for each
+                //run, so two manual runs on one instance never take over each other's lease
+                var instanceId = Guid.NewGuid().ToString("N");
+                var runStartUtc = DateTime.UtcNow;
+                var leasedUntilUtc = runStartUtc.Add(ScheduleTaskLease.Duration);
+                if (!await _scheduleTaskService.TryClaimTaskRun(scheduleTask.Id, scheduleTask.LastStartUtc,
+                        runStartUtc, leasedUntilUtc, instanceId))
+                {
+                    Error(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.AlreadyRunning"));
+                    return RedirectToAction("List");
+                }
+
+                var succeeded = false;
+                //stopped only when the application stops or the lease is lost - not when the browser
+                //or a proxy gives up on a long request, which would leave the run half done
+                using var leaseCts =
+                    CancellationTokenSource.CreateLinkedTokenSource(_applicationLifetime.ApplicationStopping);
+                var leaseRenewal = ScheduleTaskLease.Renew(scopeFactory, scheduleTask.Id,
+                    scheduleTask.ScheduleTaskName, instanceId, leasedUntilUtc, ScheduleTaskLease.Duration,
+                    ScheduleTaskLease.RenewInterval, _logger, leaseCts);
                 try
                 {
-                    //stopped only when the application stops - not when the browser or a proxy
-                    //gives up on a long request, which would leave the run half done
-                    await task.Execute(_applicationLifetime.ApplicationStopping);
-                    scheduleTask.LastSuccessUtc = DateTime.UtcNow;
-                    scheduleTask.LastNonSuccessEndUtc = null;
+                    await task.Execute(leaseCts.Token);
+                    succeeded = true;
                     Success(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Done"));
                 }
                 catch (Exception exc)
                 {
-                    scheduleTask.LastNonSuccessEndUtc = DateTime.UtcNow;
                     _logger.LogError(exc, "Error while running the {ScheduleTaskName} schedule task",
                         scheduleTask.ScheduleTaskName);
                     Error($"Error while running the {scheduleTask.ScheduleTaskName} schedule task {exc.Message}");
                 }
+                finally
+                {
+                    await leaseCts.CancelAsync();
+                    await leaseRenewal;
+                }
 
-                await _scheduleTaskService.UpdateTask(scheduleTask);
+                //records the result and releases the lease - only the result fields, so changes
+                //saved on the edit screen during the run are kept
+                await _scheduleTaskService.CompleteTaskRun(scheduleTask.Id, instanceId, succeeded,
+                    DateTime.UtcNow, false);
             }
             else
             {

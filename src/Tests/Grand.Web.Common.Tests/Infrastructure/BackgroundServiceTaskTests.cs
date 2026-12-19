@@ -103,7 +103,7 @@ public class BackgroundServiceTaskTests
             i.Method.Name == nameof(IScheduleTaskService.CompleteTaskRun)));
         cts.Cancel();
 
-        Assert.AreEqual(LeaseDuration, claimedLeasedUntilUtc - claimedRunStartUtc);
+        Assert.AreEqual(ScheduleTaskLease.Duration, claimedLeasedUntilUtc - claimedRunStartUtc);
         //released as the instance that claimed the run - a takeover by another instance is left alone
         Assert.IsNotNull(claimingInstanceId);
         _scheduleTaskServiceMock.Verify(s => s.CompleteTaskRun(_task.Id, claimingInstanceId, It.IsAny<bool>(),
