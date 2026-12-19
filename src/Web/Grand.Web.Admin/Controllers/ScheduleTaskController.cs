@@ -173,6 +173,14 @@ public class ScheduleTaskController : BaseAdminController
                     succeeded = true;
                     Success(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Done"));
                 }
+                catch (OperationCanceledException exc) when (leaseCts.IsCancellationRequested)
+                {
+                    //the application is stopping or the lease was lost - another instance may run the task
+                    //now, so this run stopped. Not a task error
+                    _logger.LogWarning(exc, "Task {ScheduleTaskName} stopped before it finished",
+                        scheduleTask.ScheduleTaskName);
+                    Warning(_translationService.GetResource("Admin.System.ScheduleTasks.RunNow.Stopped"));
+                }
                 catch (Exception exc)
                 {
                     _logger.LogError(exc, "Error while running the {ScheduleTaskName} schedule task",

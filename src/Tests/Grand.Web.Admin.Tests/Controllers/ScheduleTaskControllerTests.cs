@@ -25,6 +25,7 @@ public class ScheduleTaskControllerTests
     private readonly Mock<IScheduleTask> _task = new();
     private readonly Mock<IScheduleTaskService> _scheduleTaskService = new();
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly CancellationTokenSource _applicationStopping = new();
     private readonly DateTime _lastStartUtc = new(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
 
     public ScheduleTaskControllerTests()
@@ -36,9 +37,11 @@ public class ScheduleTaskControllerTests
             .ReturnsAsync(true);
         var translationService = new Mock<IRequestTranslationService>();
         translationService.Setup(x => x.GetResource(It.IsAny<string>())).Returns((string key) => key);
+        var applicationLifetime = new Mock<IHostApplicationLifetime>();
+        applicationLifetime.Setup(x => x.ApplicationStopping).Returns(_applicationStopping.Token);
 
         _controller = new ScheduleTaskController(_scheduleTaskService.Object, translationService.Object,
-            Mock.Of<IDateTimeService>(), Mock.Of<IStoreService>(), Mock.Of<IHostApplicationLifetime>(),
+            Mock.Of<IDateTimeService>(), Mock.Of<IStoreService>(), applicationLifetime.Object,
             _logger.Object);
 
         var services = new ServiceCollection();
@@ -68,6 +71,28 @@ public class ScheduleTaskControllerTests
         Assert.IsNull(_controller.TempData["grand.notifications.Success"]);
         Assert.IsNotNull(_controller.TempData["grand.notifications.Error"]);
         //a failed manual run still releases its lease, without disabling the task
+        _scheduleTaskService.Verify(x => x.CompleteTaskRun("t1", It.IsAny<string>(), false, It.IsAny<DateTime>(),
+            false), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task RunNow_RunStoppedByItsToken_ReportsStopped_NotAnError()
+    {
+        //the application stops (or the lease is lost) while the task runs, and the task honours its token
+        _task.Setup(x => x.Execute(It.IsAny<CancellationToken>()))
+            .Returns(async (CancellationToken token) => {
+                await _applicationStopping.CancelAsync();
+                token.ThrowIfCancellationRequested();
+            });
+
+        await _controller.RunNow("t1", _scopeFactory);
+
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+        Assert.IsNull(_controller.TempData["grand.notifications.Error"]);
+        var warnings = Assert.IsInstanceOfType<List<string>>(_controller.TempData["grand.notifications.Warning"]);
+        CollectionAssert.Contains(warnings, "Admin.System.ScheduleTasks.RunNow.Stopped");
+        //the lease is still released, without disabling the task
         _scheduleTaskService.Verify(x => x.CompleteTaskRun("t1", It.IsAny<string>(), false, It.IsAny<DateTime>(),
             false), Times.Once);
     }
