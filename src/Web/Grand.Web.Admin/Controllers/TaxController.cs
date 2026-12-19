@@ -85,6 +85,7 @@ public class TaxController(
         return Json(gridModel);
     }
 
+    [HttpPost]
     public async Task<IActionResult> MarkAsPrimaryProvider(string systemName)
     {
         var storeScope = await GetActiveStore();

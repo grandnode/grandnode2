@@ -356,6 +356,7 @@ public abstract class BaseCustomerController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> SendEmail(CustomerModel.SendEmailModel model)
     {
         if (!(await LoadAuthorizedCustomer(model.Id)).TryGet(out var customer, out var denied)) return denied;

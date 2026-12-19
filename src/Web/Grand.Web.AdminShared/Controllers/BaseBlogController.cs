@@ -348,6 +348,7 @@ public abstract class BaseBlogController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Delete)]
+    [HttpPost]
     public async Task<IActionResult> CategoryPostDelete(string categoryId, string id)
     {
         var blogCategory = await blogService.GetBlogCategoryById(categoryId);
@@ -460,6 +461,7 @@ public abstract class BaseBlogController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Delete)]
+    [HttpPost]
     public async Task<IActionResult> CommentDelete(string id)
     {
         var comment = await blogService.GetBlogCommentById(id);
@@ -536,6 +538,7 @@ public abstract class BaseBlogController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> UpdateProduct(string blogPostId, BlogProductModel model)
     {
         var blogPost = await blogService.GetBlogPostById(blogPostId);
@@ -551,6 +554,7 @@ public abstract class BaseBlogController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Delete)]
+    [HttpPost]
     public async Task<IActionResult> DeleteProduct(string id)
     {
         var bp = await blogService.GetBlogProductById(id) ?? throw new ArgumentException("No blog product found with the specified id");
