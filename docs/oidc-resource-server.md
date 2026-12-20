@@ -15,9 +15,11 @@ identity provider and never issues tokens, registers clients or shows a consent 
 * GrandNode publishes RFC 9728 protected resource metadata, so clients discover which provider to use. A 401 carries
   a `WWW-Authenticate` header with `resource_metadata`.
 * Off by default (`OidcResourceServer:Enabled = false`): no scheme, no metadata endpoints, no behavior change.
-* One identity provider at a time. Not covered here: opaque tokens (see [Introspection](#8-introspection)) and
-  login to the admin panels. Browser sign-in of storefront users is a separate, built-in
-  part ([section 11](#11-browser-sign-in-openid-connect)).
+* One identity provider at a time. Opaque tokens are not supported (see [Introspection](#8-introspection)).
+* Browser sign-in through the same provider, on the storefront and on the Admin, Store and Vendor panel login
+  pages, is a separate, built-in part: [section 11](#11-browser-sign-in-openid-connect), with back-office
+  sessions in [section 12](#12-sessions-sign-out-and-back-office-policy) and provider-only sign-in in
+  [section 13](#13-provider-only-sign-in-enterprise-single-sign-on).
 
 Accepted signing algorithms: RS256/384/512, PS256/384/512, ES256/384/512. Tokens signed with HS\*, or with `alg: none`,
 are refused by the OpenID Connect scheme.

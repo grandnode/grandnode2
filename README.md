@@ -102,7 +102,7 @@ Windows, in Docker or Kubernetes - and extend with plugins and themes, without p
 
 | Tool | Version | Needed for |
 | --- | --- | --- |
-| [.NET SDK](https://dotnet.microsoft.com/download) | **10.0.100** or newer | building and running everything. The version is pinned in `global.json` with `rollForward: latestFeature`, so any 10.0.x SDK works |
+| [.NET SDK](https://dotnet.microsoft.com/download) | **10.0.301** or a later 10.0.3xx | building and running everything. The version is pinned in `global.json` with `rollForward: latestPatch`, so the SDK has to be from the 10.0.3xx feature band; 10.0.1xx and 10.0.2xx SDKs are refused |
 | [MongoDB](https://www.mongodb.com/try/download/community) | **4.0+** | the database. A local server, a Docker container or a MongoDB Atlas cluster all work |
 | [Node.js](https://nodejs.org/) + npm | **22 LTS** (22.22+) or **24 LTS** (24.15+); the admin panel tests need it, the builds alone run on 20.19+ | only when you change the storefront or admin panel frontend sources. The build output is committed, so you can run the shop without Node |
 | IDE | any with .NET 10 support - Visual Studio, JetBrains Rider, VS Code | optional |
@@ -152,6 +152,8 @@ The demo is restored to its original state once per day.
 * [Installation](docs/installation.md) - Docker, multiple instances, Linux hosting
 * [Development](docs/development.md) - building the backend and frontend, running locally
 * [Accessibility](docs/accessibility.md) - what the storefront provides for WCAG 2.1 AA and the European Accessibility Act, and what the store owner still has to do
+* [OpenID Connect](docs/oidc-resource-server.md) - access tokens of an external identity provider for the APIs, and sign-in through that provider on the storefront and the admin panels
+* [SCIM provisioning](docs/scim.md) - staff accounts and their roles created and locked out from Microsoft Entra ID or Okta
 * [User and developer guides](https://grandnode.com/knowledgebase?utm_source=github&utm_medium=link&utm_campaign=readme) in the GrandNode knowledgebase
 * [Contributing guide](CONTRIBUTING.md)
 

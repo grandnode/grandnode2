@@ -19,6 +19,9 @@ docker run -d -p 127.0.0.1:27017:27017 --name mongodb mongo
 docker run -d -p 80:8080 --name grandnode2 --link mongodb:mongo -v grandnode_images:/app/wwwroot/assets/images -v grandnode_appdata:/app/App_Data grandnode/grandnode2
 ```
 
+The installer (see [First run](#first-run)) runs inside the container, where MongoDB is reached through the link
+name, not `localhost`: enter `mongodb://mongo:27017/grandnode` as the connection string.
+
 To run a specific stable version, pull its tag, where `x.xx` is a GrandNode release number:
 
 ```bash
@@ -26,6 +29,37 @@ docker pull grandnode/grandnode2:x.xx
 ```
 
 ## Running more than one instance
+
+Install the database once, from a single instance. Then give every instance the connection string with the
+`ConnectionStrings:Mongodb` setting (`ConnectionStrings__Mongodb` as an environment variable) rather than through a
+copy of `App_Data/Settings.cfg`. An instance with this setting treats the database as installed and never shows the
+installer. Set it only after the installation is done.
+
+### Cache
+
+Every instance keeps its own memory cache. Without a message bus, a change saved on one instance (a product, a
+setting, a translation) stays stale on the others until their cache entries expire. Turn on the Redis
+publish/subscribe bus on every instance, so each one clears the same cache keys:
+
+```bash
+-e Redis__RedisPubSubEnabled=true \
+-e Redis__RedisPubSubConnectionString=redis:6379 \
+-e Redis__RedisPubSubChannel=grandnode
+```
+
+### Data protection keys
+
+Sign-in cookies, antiforgery tokens and other protected values are encrypted with ASP.NET Core data protection
+keys. By default the keys are kept in `App_Data/DataProtectionKeys`. Unless every instance mounts the same
+`App_Data`, each instance has its own keys, and a cookie issued by one instance is rejected by another. Share the
+keys in one of these ways:
+
+* `Redis:PersistKeysToRedis = true` with `Redis:PersistKeysToRedisUrl`,
+* `Azure:PersistKeysToAzureBlobStorage` or `Azure:PersistKeysToAzureKeyVault` (keys in the `Azure` section of
+  `appsettings.json`),
+* `Security:KeyPersistenceLocation` pointing at a folder every instance can reach.
+
+### Files
 
 Files GrandNode writes at runtime (sitemap XML files, custom CSS/JS, uploaded images, thumbnails, the push
 service worker) live in `wwwroot` by default, so with several instances each one only sees its own. Point
@@ -47,6 +81,22 @@ instance serves its own copy of the sitemap until the sitemap task runs again, a
 the push notification settings are saved again. A file left behind in `wwwroot` keeps being served after it is
 deleted in the admin, because the shop only deletes on the media path. Thumbnails are regenerated on the media path.
 
+### Behind a load balancer
+
+Turn on `Security:UseForwardedHeaders`, so the application sees the visitor's address and the `https` scheme
+from `X-Forwarded-For` and `X-Forwarded-Proto`. ASP.NET Core applies these headers only from a trusted proxy:
+loopback, plus the addresses in `Security:ForwardedHeadersKnownProxies` and the CIDR networks in
+`Security:ForwardedHeadersKnownNetworks`. A load balancer or ingress on another host has to be listed there. If it
+isn't, every visitor gets the proxy's address, and the per-IP rate limits and the admin IP allow-list see only
+the proxy. `X-Forwarded-Host` is not applied, so the proxy has to pass the original `Host` header.
+
+```bash
+-e Security__UseForwardedHeaders=true \
+-e Security__ForwardedHeadersKnownNetworks__0=10.0.0.0/8
+```
+
+### Scheduled tasks
+
 Scheduled tasks need no setup: every instance runs the scheduler, and each due run is claimed in the database by
 exactly one of them. The claiming instance holds a lease on the task while it runs (renewed every minute, five
 minutes long), so a run that takes longer than the task's interval is not started again elsewhere, and a run whose
@@ -59,8 +109,12 @@ task:
 
 ```bash
 docker run -d --name grandnode2-worker --link mongodb:mongo \
+  -e ConnectionStrings__Mongodb=mongodb://mongo:27017/grandnode \
+  -e Application__MediaPath=/app/media -v grandnode_media:/app/media \
   -e Application__InstanceName=worker grandnode/grandnode2
 ```
+
+A worker needs the same connection string, media path, cache and data protection settings as the other instances.
 
 ## Open locally in an IDE
 
@@ -71,7 +125,9 @@ command line equivalent and for the frontend build.
 
 ## Host on a Linux server
 
-Before you start, install and configure the nginx server, the .NET 10 SDK and MongoDB 4.0+.
+Before you start, install and configure the nginx server, MongoDB 4.0+ and the .NET SDK that `global.json` of
+the branch you check out names. `global.json` uses `rollForward: latestPatch`, so the SDK has to be from the same
+feature band: for `10.0.301` that is 10.0.301 or a later 10.0.3xx.
 
 ```bash
 mkdir ~/source
@@ -113,10 +169,17 @@ RestartSec=10
 SyslogIdentifier=dotnet-grandnode
 User=www-data
 Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5000
+Environment=Security__UseForwardedHeaders=true
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+`ASPNETCORE_URLS` is the address nginx forwards to. Without it, Kestrel listens on its default,
+`http://localhost:5000`. `Security__UseForwardedHeaders` makes the application read the visitor's address and the
+`https` scheme from nginx. Forwarded headers from loopback are trusted without further setup. With nginx on another
+host, see [Behind a load balancer](#behind-a-load-balancer).
 
 Enable the service and start GrandNode:
 
@@ -124,6 +187,25 @@ Enable the service and start GrandNode:
 sudo systemctl enable grandnode.service
 sudo systemctl start grandnode.service
 ```
+
+A minimal nginx site that forwards to the application:
+
+```nginx
+server {
+    listen 80;
+    server_name example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Pass the original `Host` header: the application matches it against the store's *Hosts* and does not apply
+`X-Forwarded-Host`. Add TLS (for example with certbot) so the store is served over `https`.
 
 ## First run
 
