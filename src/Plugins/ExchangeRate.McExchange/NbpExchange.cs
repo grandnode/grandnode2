@@ -22,8 +22,7 @@ internal class NbpExchange : IRateProvider
         //read the whole body here: the client timeout does not cover a stream read after the headers
         var response = await httpClient.GetStringAsync(
             $"{Constant.NbpUrl}{currentDate.AddDays(-7):yyyy-MM-dd}/{currentDate:yyyy-MM-dd}", cancellationToken);
-        var document = new XmlDocument();
-        document.LoadXml(response);
+        var document = RateXml.Load(response);
 
         var node = document.SelectNodes("//EffectiveDate")?
                        .Cast<XmlElement>()
