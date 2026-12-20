@@ -694,24 +694,24 @@ public class CustomerService : ICustomerService
         if (guestGroup == null)
             throw new GrandException("Guests group could not be loaded");
 
-        var query = from p in _customerRepository.Table
-            select p;
+        var guestGroupId = guestGroup.Id;
+        var createdFrom = createdFromUtc ?? DateTime.MinValue;
+        var createdTo = createdToUtc ?? DateTime.MaxValue;
 
-        query = query.Where(x => x.Groups.Contains(guestGroup.Id));
+        Expression<Func<Customer, bool>> guests = x =>
+            x.Groups.Contains(guestGroupId)
+            && (!createdFromUtc.HasValue || x.LastActivityDateUtc > createdFrom)
+            && (!createdToUtc.HasValue || x.LastActivityDateUtc < createdTo)
+            && (!onlyWithoutShoppingCart || !x.ShoppingCartItems.Any())
+            && !x.HasContributions
+            && !x.IsSystemAccount;
 
-        if (createdFromUtc.HasValue)
-            query = query.Where(x => x.LastActivityDateUtc > createdFromUtc.Value);
-        if (createdToUtc.HasValue)
-            query = query.Where(x => x.LastActivityDateUtc < createdToUtc.Value);
-        if (onlyWithoutShoppingCart)
-            query = query.Where(x => !x.ShoppingCartItems.Any());
-
-        query = query.Where(x => !x.HasContributions);
-
-        query = query.Where(x => !x.IsSystemAccount);
-
+        var query = _customerRepository.Table.Where(guests);
         var count = query.Count();
-        await _customerRepository.DeleteAsync(query);
+
+        //one filtered delete: the guest conditions are checked on each customer as it is deleted, so a guest
+        //who registers or adds to the cart meanwhile is kept
+        await _customerRepository.DeleteManyAsync(guests);
         return count;
     }
 
