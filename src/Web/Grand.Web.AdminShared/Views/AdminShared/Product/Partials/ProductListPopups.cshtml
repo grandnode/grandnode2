@@ -17,7 +17,10 @@
             closeOnBgClick: false,
             callbacks: {
                 close: function () {
-                    GrandAdmin.grids.get('#products-grid').dataSource.read();
+                    //the rows may have changed under a ticked selection, as after a search or a delete
+                    var grid = GrandAdmin.grids.get('#products-grid');
+                    grid.clearSelection();
+                    grid.dataSource.read();
                 }
             }
         });

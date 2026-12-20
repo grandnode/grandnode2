@@ -2,9 +2,9 @@
 @{
     //set by EditPopup: the quick-edit tabs, with the Additional cards split into tabs of their own
     var quickTabs = ViewData["QuickTabs"] is true;
-    //a quick tab that needs the product to exist (pictures, mappings, attributes): in the create
-    //popup it joins the strip with the first save, not before
-    var needsId = quickTabs && string.IsNullOrEmpty(Model.Id) ? "" : "grand-tab-quick";
+    //the class of a quick tab that needs the product to exist (pictures, mappings, attributes): in
+    //the create popup it joins the strip with the first save, so it is empty until the product has an Id
+    var idTabClass = quickTabs && string.IsNullOrEmpty(Model.Id) ? "" : "grand-tab-quick";
 }
 <div asp-validation-summary="All"></div>
 <input asp-for="Id" type="hidden"/>
@@ -86,14 +86,14 @@
                 </div>
             </content>
         </tabstrip-item>
-        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Pictures"]" tab-index="4" class="@needsId">
+        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Pictures"]" tab-index="4" class="@idTabClass">
             <content>
                 <div>
                     <partial name="Partials/CreateOrUpdate.Pictures" model="Model"/>
                 </div>
             </content>
         </tabstrip-item>
-        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Mappings"]" tab-index="5" class="@needsId">
+        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.Mappings"]" tab-index="5" class="@idTabClass">
             <content>
                 <div>
                     <partial name="Partials/CreateOrUpdate.Categories" model="Model"/>
@@ -108,14 +108,14 @@
                 </div>
             </content>
         </tabstrip-item>
-        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.SpecificationAttributes"]" tab-index="7" class="@needsId">
+        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.SpecificationAttributes"]" tab-index="7" class="@idTabClass">
             <content>
                 <div>
                     <partial name="Partials/CreateOrUpdate.SpecificationAttributes" model="Model"/>
                 </div>
             </content>
         </tabstrip-item>
-        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.ProductAttributes"]" tab-index="8" class="@needsId" id="tab-attributes-product">
+        <tabstrip-item text="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.ProductAttributes"]" tab-index="8" class="@idTabClass" id="tab-attributes-product">
             <content>
                 <div>
                     <partial name="Partials/CreateOrUpdate.ProductAttributes" model="Model"/>
