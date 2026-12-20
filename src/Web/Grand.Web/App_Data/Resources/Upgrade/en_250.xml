@@ -3336,4 +3336,10 @@
 	<Resource Name="Admin.Picture.NotOwned" Area="Admin">
 		<Value>This picture was not uploaded for this record. Upload it again on this page.</Value>
 	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.AlreadyRunning" Area="Admin">
+		<Value>The task is already running. Try again when it has finished.</Value>
+	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.Stopped" Area="Admin">
+		<Value>The task stopped before it finished, because the application is shutting down or another instance took the task over.</Value>
+	</Resource>
 </Language>
