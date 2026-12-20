@@ -150,6 +150,7 @@ The demo is restored to its original state once per day.
 ## Documentation
 
 * [Installation](docs/installation.md) - Docker, multiple instances, Linux hosting
+* [Staff audit trail](docs/audit-trail.md) - what is recorded about the work of staff, how long it is kept and who can read it
 * [Development](docs/development.md) - building the backend and frontend, running locally
 * [Accessibility](docs/accessibility.md) - what the storefront provides for WCAG 2.1 AA and the European Accessibility Act, and what the store owner still has to do
 * [User and developer guides](https://grandnode.com/knowledgebase?utm_source=github&utm_medium=link&utm_campaign=readme) in the GrandNode knowledgebase
