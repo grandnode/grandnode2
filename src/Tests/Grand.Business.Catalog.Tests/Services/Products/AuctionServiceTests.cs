@@ -182,6 +182,30 @@ public class AuctionServiceTests
     }
 
     [TestMethod]
+    public async Task DeleteBid_EqualHighestBidsRemain_TheStoredHighestBidderStays()
+    {
+        //Arrange
+        var product = new Product { ProductTypeId = ProductType.Auction, HighestBid = 120, HighestBidder = "later" };
+        _productrepository.Insert(product);
+        var deleted = new Bid { Amount = 120, ProductId = product.Id, CustomerId = "top", Date = DateTime.UtcNow };
+        await _auctionService.InsertBid(deleted);
+        await _auctionService.InsertBid(new Bid {
+            Amount = 100, ProductId = product.Id, CustomerId = "earlier", Date = DateTime.UtcNow.AddMinutes(-2)
+        });
+        await _auctionService.InsertBid(new Bid {
+            Amount = 100, ProductId = product.Id, CustomerId = "later", Date = DateTime.UtcNow.AddMinutes(-1)
+        });
+
+        //Act
+        await _auctionService.DeleteBid(deleted);
+
+        //Assert
+        var result = _productrepository.Table.First(x => x.Id == product.Id);
+        Assert.AreEqual(100, result.HighestBid);
+        Assert.AreEqual("later", result.HighestBidder);
+    }
+
+    [TestMethod]
     public async Task UpdateHighestBidTest()
     {
         //Arrange
