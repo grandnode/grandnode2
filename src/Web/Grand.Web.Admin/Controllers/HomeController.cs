@@ -129,6 +129,7 @@ public class HomeController : BaseHomeControllerWithSetLanguage
         return PartialView(model);
     }
 
+    [HttpPost]
     public async Task<IActionResult> ChangeStore(string storeid, string returnUrl = "")
     {
         if (storeid != null)

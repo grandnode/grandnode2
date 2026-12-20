@@ -139,7 +139,7 @@
                                     </a>
                                     <ul id="menu1" class="dropdown-menu dropdown-menu-end list-unstyled msg_list overflow-h" role="menu">
                                         <li>
-                                            <a href="@Url.Action("ClearCache", "System", new { memory = true, returnurl = Context.Request.GetEncodedPathAndQuery(), area = Constants.AreaAdmin })">
+                                            <a href="#" data-url="@Url.Action("ClearCache", "System", new { memory = true, returnurl = Context.Request.GetEncodedPathAndQuery(), area = Constants.AreaAdmin })" id="clear-cache">
                                                 <i class="bi bi-arrow-repeat"></i>
                                                 @Loc["Admin.Header.ClearCacheMemory"]
                                             </a>
@@ -273,6 +273,11 @@
 <resources asp-type="ScriptFooter"/>
 <script>
         $(document).ready(function () {
+            $("#clear-cache").click(function (e) {
+                e.preventDefault();
+                //POST with the antiforgery token: the action does not answer a GET
+                postLocation($(this).data("url"));
+            });
             $("#restart-application").click(function (e) {
                 e.preventDefault();
                 var url = $(this).data("url");

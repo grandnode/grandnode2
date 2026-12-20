@@ -3,7 +3,7 @@
     Layout = Constants.LayoutStore;
 }
 
-@* the store scope first, then the providers; marking a primary provider is a link per row *@
+@* the store scope first, then the providers; marking a primary provider is a button per row that posts *@
 <admin-page title="@Loc["Admin.Configuration.Tax.Providers"]" icon="bi-cash">
     <admin-card flush>
         <admin-grid id="tax-providers-grid"
@@ -22,12 +22,18 @@
             </grid-column>
             <grid-column field="SystemName" title="@Loc["Admin.Configuration.Tax.Providers.Fields.IsPrimaryTaxProvider"]" width="200">
                 <cell-template>
-                    <a href="@Url.Action("MarkAsPrimaryProvider", "Tax", new { area = Constants.AreaStore })/?systemName={{ SystemName }}" class="btn btn-outline-secondary btn-sm">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-grid-click="markAsPrimaryTaxProvider">
                     <i data-if="IsPrimaryTaxProvider" class="bi bi-check-lg text-success" aria-hidden="true"></i>
                     <i data-else class="bi bi-x-lg text-danger" aria-hidden="true"></i>
-                    {{ $texts.markAsPrimaryProvider }}</a>
+                    {{ $texts.markAsPrimaryProvider }}</button>
                 </cell-template>
             </grid-column>
         </admin-grid>
     </admin-card>
 </admin-page>
+<script>
+    //a POST with the antiforgery token: the action does not answer a GET
+    function markAsPrimaryTaxProvider(provider) {
+        postLocation("@Url.Action("MarkAsPrimaryProvider", "Tax", new { area = Constants.AreaStore })?systemName=" + encodeURIComponent(provider.SystemName));
+    }
+</script>

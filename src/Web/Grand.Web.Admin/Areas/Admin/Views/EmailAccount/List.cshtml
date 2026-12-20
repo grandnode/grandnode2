@@ -25,12 +25,18 @@
             <grid-column field="Host" title="@Loc["Admin.Configuration.EmailAccounts.Fields.Host"]"/>
             <grid-column field="Id" title="@Loc["Admin.Configuration.EmailAccounts.Fields.IsDefaultEmailAccount"]">
                 <cell-template>
-                    <a href="@Url.Action("MarkAsDefaultEmail", "EmailAccount", new { area = Constants.AreaAdmin })/{{ Id }}" class="btn btn-outline-secondary btn-sm">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-grid-click="markAsDefaultEmailAccount">
                     <i data-if="IsDefaultEmailAccount" class="bi bi-check-lg text-success" aria-hidden="true"></i>
                     <i data-else class="bi bi-x-lg text-danger" aria-hidden="true"></i>
-                    {{ $texts.markAsDefaultEmail }}</a>
+                    {{ $texts.markAsDefaultEmail }}</button>
                 </cell-template>
             </grid-column>
         </admin-grid>
     </admin-card>
 </admin-page>
+<script>
+    //a POST with the antiforgery token: the action does not answer a GET
+    function markAsDefaultEmailAccount(emailAccount) {
+        postLocation("@Url.Action("MarkAsDefaultEmail", "EmailAccount", new { area = Constants.AreaAdmin })/" + encodeURIComponent(emailAccount.Id));
+    }
+</script>
