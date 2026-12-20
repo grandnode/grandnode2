@@ -150,6 +150,7 @@ The demo is restored to its original state once per day.
 ## Documentation
 
 * [Installation](docs/installation.md) - Docker, multiple instances, Linux hosting
+* [Staff audit trail](docs/audit-trail.md) - what is recorded about the work of staff, how long it is kept and who can read it
 * [Development](docs/development.md) - building the backend and frontend, running locally
 * [Privacy and consumer rules](docs/privacy.md) - personal data retention and erasure, consent, the withdrawal from the contract, the prior price of a reduction and product safety information, and what the store owner still has to do
 * [Accessibility](docs/accessibility.md) - what the storefront provides for WCAG 2.1 AA and the European Accessibility Act, and what the store owner still has to do
