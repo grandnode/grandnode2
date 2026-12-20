@@ -292,6 +292,7 @@ public abstract class BaseCategoryController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ProductUpdate(CategoryModel.CategoryProductModel model)
     {
         var product = await productService.GetProductById(model.ProductId);
@@ -308,6 +309,7 @@ public abstract class BaseCategoryController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ProductDelete(CategoryModel.CategoryProductModel model)
     {
         var product = await productService.GetProductById(model.ProductId);

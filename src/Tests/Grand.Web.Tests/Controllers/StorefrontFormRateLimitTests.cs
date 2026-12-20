@@ -30,7 +30,9 @@ public class StorefrontFormRateLimitTests
         [typeof(AccountController), nameof(AccountController.PasswordRecovery)],
         [typeof(ShoppingCartController), nameof(ShoppingCartController.UploadFileCheckoutAttribute)],
         [typeof(ShoppingCartController), nameof(ShoppingCartController.ApplyDiscountCoupon)],
-        [typeof(ShoppingCartController), nameof(ShoppingCartController.ApplyGiftVoucher)]
+        [typeof(ShoppingCartController), nameof(ShoppingCartController.ApplyGiftVoucher)],
+        [typeof(WishlistController), nameof(WishlistController.EmailWishlist)],
+        [typeof(KnowledgebaseController), nameof(KnowledgebaseController.ArticleCommentAdd)]
     ];
 
     [TestMethod]

@@ -263,6 +263,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CouponCodeDelete(string discountId, string id)
     {
         var discount = await discountService.GetDiscountById(discountId);
@@ -286,6 +287,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CouponCodeInsert(string discountId, string couponCode)
     {
         if (string.IsNullOrEmpty(couponCode))
@@ -332,6 +334,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ProductDelete(string discountId, string productId,
         [FromServices] IProductService productService)
     {
@@ -422,6 +425,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CategoryDelete(string discountId, string categoryId,
         [FromServices] ICategoryService categoryService)
     {
@@ -516,6 +520,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> BrandDelete(string discountId, string brandId,
         [FromServices] IBrandService brandService)
     {
@@ -602,6 +607,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CollectionDelete(string discountId, string collectionId,
         [FromServices] ICollectionService collectionService)
     {

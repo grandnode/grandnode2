@@ -18,8 +18,7 @@ internal class EcbExchange : IRateProvider
         var httpClient = _httpClientFactory.CreateClient(Constant.DefaultHttpClientName);
         //read the whole body here: the client timeout does not cover a stream read after the headers
         var response = await httpClient.GetStringAsync(Constant.EcbUrl, cancellationToken);
-        var document = new XmlDocument();
-        document.LoadXml(response);
+        var document = RateXml.Load(response);
         var nameTable = new XmlNamespaceManager(document.NameTable);
         nameTable.AddNamespace("ns", "http://www.ecb.int/vocabulary/2002-08-01/eurofxref");
         nameTable.AddNamespace("gesmes", "http://www.gesmes.org/xml/2002-08-01");

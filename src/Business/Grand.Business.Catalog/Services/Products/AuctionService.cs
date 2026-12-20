@@ -83,7 +83,7 @@ public class AuctionService : IAuctionService
 
         var productToUpdate = await _productRepository.GetByIdAsync(bid.ProductId);
         var bids = await GetBidsByProductId(bid.ProductId);
-        var highestBid = bids.MaxBy(x => x.Amount);
+        var highestBid = bids.GetWinningBid(productToUpdate?.HighestBidder);
         if (productToUpdate != null)
             await UpdateHighestBid(productToUpdate, highestBid?.Amount ?? 0,
                 highestBid?.CustomerId ?? "");
@@ -191,7 +191,7 @@ public class AuctionService : IAuctionService
             //and the earlier bids of the customer who cancelled do not count
             var highestBid = (await GetBidsByProductId(bid.ProductId))
                 .Where(x => x.CustomerId != bid.CustomerId)
-                .MaxBy(x => x.Amount);
+                .GetWinningBid(null);
             await UpdateHighestBid(product, highestBid?.Amount ?? 0, "");
         }
     }

@@ -55,6 +55,7 @@ public class DiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> VendorDelete(string discountId, string vendorId,
         [FromServices] IVendorService vendorService)
     {
