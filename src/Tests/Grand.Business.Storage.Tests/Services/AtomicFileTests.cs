@@ -49,7 +49,7 @@ public class AtomicFileTests
     public async Task WriteAllTextAsync_WritesUtf8WithoutBom()
     {
         //Arrange
-        var path = Path.Combine(_dir, "firebase-messaging-sw.js");
+        var path = Path.Combine(_dir, "sitemap.xml");
         //Act
         await AtomicFile.WriteAllTextAsync(path, "żółw");
         //Assert

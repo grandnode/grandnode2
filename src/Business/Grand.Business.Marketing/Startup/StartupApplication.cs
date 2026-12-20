@@ -4,14 +4,12 @@ using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Marketing.Customers;
 using Grand.Business.Core.Interfaces.Marketing.Documents;
 using Grand.Business.Core.Interfaces.Marketing.Newsletters;
-using Grand.Business.Core.Interfaces.Marketing.PushNotifications;
 using Grand.Business.Marketing.Services.Campaigns;
 using Grand.Business.Marketing.Services.Contacts;
 using Grand.Business.Marketing.Services.Courses;
 using Grand.Business.Marketing.Services.Customers;
 using Grand.Business.Marketing.Services.Documents;
 using Grand.Business.Marketing.Services.Newsletters;
-using Grand.Business.Marketing.Services.PushNotifications;
 using Grand.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,8 +44,6 @@ public class StartupApplication : IStartupApplication
         serviceCollection.AddScoped<INewsLetterSubscriptionService, NewsLetterSubscriptionService>();
         serviceCollection.AddScoped<INewsletterCategoryService, NewsletterCategoryService>();
         serviceCollection.AddScoped<ICampaignService, CampaignService>();
-
-        serviceCollection.AddHttpClient<IPushNotificationsService, PushNotificationsService>();
     }
 
     private static void RegisterCoursesService(IServiceCollection serviceCollection)

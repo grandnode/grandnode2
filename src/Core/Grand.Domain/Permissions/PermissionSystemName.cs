@@ -35,6 +35,7 @@ public static class PermissionSystemName
     public const string MerchandiseReturns = "ManageMerchandiseReturns";
     public const string PaymentTransactions = "PaymentTransactions";
     public const string Affiliates = "ManageAffiliates";
+    //the push notifications feature was removed; kept only because the shipped 2.1 migration refers to it
     public const string PushNotifications = "ManagePushNotifications";
     public const string Campaigns = "ManageCampaigns";
     public const string Discounts = "ManageDiscounts";

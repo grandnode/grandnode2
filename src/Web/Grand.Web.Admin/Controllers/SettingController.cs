@@ -18,7 +18,6 @@ using Grand.Domain.Media;
 using Grand.Domain.News;
 using Grand.Domain.Orders;
 using Grand.Domain.Permissions;
-using Grand.Domain.PushNotifications;
 using Grand.Domain.Security;
 using Grand.Domain.Seo;
 using Grand.Domain.Stores;
@@ -38,7 +37,6 @@ using Grand.Web.Common.Themes;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using System.Text.Json;
 using OperatingSystem = Grand.Infrastructure.OperatingSystem;
 
 namespace Grand.Web.Admin.Controllers;
@@ -759,69 +757,6 @@ public class SettingController(
 
         return RedirectToAction("GeneralCommon");
     }
-
-    public async Task<IActionResult> PushNotifications()
-    {
-        var storeScope = await GetActiveStore();
-        var settings = await settingService.LoadSetting<PushNotificationsSettings>(storeScope);
-        var model = settings.ToModel();
-
-        return View(model);
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> PushNotifications(PushNotificationsSettingsModel model,
-        [FromServices] IMediaFileStore mediaFileStore)
-    {
-        var storeScope = await GetActiveStore();
-        var settings = await settingService.LoadSetting<PushNotificationsSettings>(storeScope);
-        settings = model.ToEntity(settings);
-
-        await settingService.SaveSetting(settings);
-
-        //now clear cache
-        await ClearCache();
-
-        //save to file
-        await SavePushNotificationsToFile(model);
-
-        Success(translationService.GetResource("Admin.Configuration.Updated"));
-        return await PushNotifications();
-
-        async Task SavePushNotificationsToFile(PushNotificationsSettingsModel model)
-        {
-            const string fileName = "firebase-messaging-sw.js";
-
-            //read from the media path, or the template shipped in wwwroot the first time
-            if (await mediaFileStore.GetFileInfo(fileName) == null)
-                throw new ArgumentNullException($"{fileName} not exist");
-
-            var lines = (await mediaFileStore.ReadAllText(fileName)).Split(["\r\n", "\n"], StringSplitOptions.None);
-            lines = UpdateFileLines(lines, model);
-            await mediaFileStore.WriteAllText(fileName, string.Join(Environment.NewLine, lines));
-        }
-    }
-
-    private static string[] UpdateFileLines(string[] lines, PushNotificationsSettingsModel model)
-    {
-        for (var i = 0; i < lines.Length; i++)
-        {
-            if (IsKeyLine(lines[i], "apiKey")) lines[i] = $"apiKey: {JsString(model.PushApiKey)},";
-            if (IsKeyLine(lines[i], "authDomain")) lines[i] = $"authDomain: {JsString(model.AuthDomain)},";
-            if (IsKeyLine(lines[i], "databaseURL")) lines[i] = $"databaseURL: {JsString(model.DatabaseUrl)},";
-            if (IsKeyLine(lines[i], "projectId")) lines[i] = $"projectId: {JsString(model.ProjectId)},";
-            if (IsKeyLine(lines[i], "storageBucket")) lines[i] = $"storageBucket: {JsString(model.StorageBucket)},";
-            if (IsKeyLine(lines[i], "messagingSenderId")) lines[i] = $"messagingSenderId: {JsString(model.SenderId)},";
-            if (IsKeyLine(lines[i], "appId")) lines[i] = $"appId: {JsString(model.AppId)},";
-        }
-        return lines;
-    }
-
-    //the line of the template that sets the key, not any line whose value mentions it
-    private static bool IsKeyLine(string line, string key) => line.TrimStart().StartsWith(key + ":", StringComparison.Ordinal);
-
-    //a JavaScript string literal: a quote, a backslash or a line break typed in a setting must not end it
-    private static string JsString(string? value) => JsonSerializer.Serialize(value ?? "");
 
     public async Task<IActionResult> AdminSearch()
     {
