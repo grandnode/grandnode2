@@ -81,18 +81,18 @@ public abstract class BaseProductController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Create)]
-    public async Task<IActionResult> Create()
+    public async Task<IActionResult> Create(bool popup = false)
     {
         var model = new ProductModel { StoreId = scope.DefaultStoreId };
         await productViewModelService.PrepareProductModel(model, null, true, true);
         await AddLocales(languageService, model.Locales);
-        return View(model);
+        return popup ? View("CreatePopup", model) : View(model);
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Create)]
     [HttpPost]
     [ArgumentNameFilter(KeyName = "save-continue", Argument = "continueEditing")]
-    public async Task<IActionResult> Create(ProductModel model, bool continueEditing)
+    public async Task<IActionResult> Create(ProductModel model, bool continueEditing, bool popup = false)
     {
         if (await productViewModelService.StockChangeRefused(model) is { } stockRefused)
             ModelState.AddModelError("", stockRefused);
@@ -109,12 +109,14 @@ public abstract class BaseProductController(
 
             var product = await productViewModelService.InsertProductModel(model);
             Success(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Added"));
+            //a popup has no list to go back to: it goes on as the quick-edit popup of the new product
+            if (popup) return RedirectToAction("Edit", new { id = product.Id, popup = true });
             return continueEditing ? RedirectToAction("Edit", new { id = product.Id }) : RedirectToAction("List");
         }
 
         if (scope.DefaultStoreId is not null) model.StoreId = scope.DefaultStoreId;
         await productViewModelService.PrepareProductModel(model, null, false, true);
-        return View(model);
+        return popup ? View("CreatePopup", model) : View(model);
     }
 
     /// <param name="popup">
