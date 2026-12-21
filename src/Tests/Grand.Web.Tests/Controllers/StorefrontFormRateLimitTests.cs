@@ -19,6 +19,7 @@ public class StorefrontFormRateLimitTests
         [typeof(ContactController), nameof(ContactController.Index)],
         [typeof(ContactController), nameof(ContactController.UploadFileContactAttribute)],
         [typeof(VendorController), nameof(VendorController.ContactVendor)],
+        [typeof(VendorController), nameof(VendorController.ApplyVendorSubmit)],
         [typeof(ProductController), nameof(ProductController.ProductEmailAFriend)],
         [typeof(ProductController), nameof(ProductController.AskQuestionOnProduct)],
         [typeof(ProductController), nameof(ProductController.ProductReviews)],
