@@ -28,7 +28,7 @@ public static class Extensions
         {
             // Turn on resilience by default
             //a POST or PATCH is not retried: when the response is lost the server may have done the work already - a
-            //rotated OIDC refresh token is spent, a push notification is sent - so a retry fails or repeats it;
+            //rotated OIDC refresh token is spent, an email is sent - so a retry fails or repeats it;
             //PUT and DELETE are idempotent and keep their retries
             http.AddStandardResilienceHandler(options => options.Retry.DisableFor(HttpMethod.Post, HttpMethod.Patch));
 

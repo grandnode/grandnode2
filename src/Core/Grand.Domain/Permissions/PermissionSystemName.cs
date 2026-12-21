@@ -35,7 +35,6 @@ public static class PermissionSystemName
     public const string MerchandiseReturns = "ManageMerchandiseReturns";
     public const string PaymentTransactions = "PaymentTransactions";
     public const string Affiliates = "ManageAffiliates";
-    public const string PushNotifications = "ManagePushNotifications";
     public const string Campaigns = "ManageCampaigns";
     public const string Discounts = "ManageDiscounts";
     public const string NewsletterSubscribers = "ManageNewsletterSubscribers";

@@ -12,7 +12,6 @@ using Grand.Domain.Messages;
 using Grand.Domain.News;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
-using Grand.Domain.PushNotifications;
 using Grand.Domain.Security;
 using Grand.Domain.Seo;
 using Grand.Domain.Shipping;
@@ -500,11 +499,6 @@ public partial class InstallationService
             Enabled = installSampleData,
             AllowNotRegisteredUsersToLeaveComments = false,
             NotifyAboutNewArticleComments = false
-        });
-
-        await _settingRepository.SaveSetting(new PushNotificationsSettings {
-            Enabled = false,
-            AllowGuestNotifications = true
         });
 
         await _settingRepository.SaveSetting(new AdminSearchSettings {
