@@ -23,7 +23,7 @@
                         }
                         @foreach (var mpage in Model.Pages.Where(x => x.IncludeInFooterRow1).ToList())
                         {
-                            <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("Page", new { mpage.SeName })">@mpage.Name</a>
+                            <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("Page", new { mpage.SeName })" v-pre>@mpage.Name</a>
                         }
                         <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("ContactUs")">@Loc["ContactUs"]</a>
                         <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("ProductSearch")">@Loc["Search"]</a>
@@ -75,7 +75,7 @@
                         }
                         @foreach (var mpage in Model.Pages.Where(x => x.IncludeInFooterRow2).ToList())
                         {
-                            <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("Page", new { mpage.SeName })" target="_blank">@mpage.Name</a>
+                            <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("Page", new { mpage.SeName })" target="_blank" v-pre>@mpage.Name</a>
                         }
                     </div>
                 </div>
@@ -83,7 +83,7 @@
                     <div class="ps-0 list-group list-pad">
                         @foreach (var mpage in Model.Pages.Where(x => x.IncludeInFooterRow3).ToList())
                         {
-                            <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("Page", new { mpage.SeName })">@mpage.Name</a>
+                            <a class="list-group-item list-group-item-action" href="@Url.RouteUrl("Page", new { mpage.SeName })" v-pre>@mpage.Name</a>
                         }
                     </div>
                 </div>
@@ -100,35 +100,35 @@
                         {
                             <div class="list-group-item">
                                 <span>@Loc["Footer.CompanyName.Title"]</span>
-                                <span>@Model.CompanyName</span>
+                                <span v-pre>@Model.CompanyName</span>
                             </div>
                         }
                         @if (!string.IsNullOrEmpty(Model.CompanyAddress))
                         {
                             <div class="list-group-item">
                                 <span>@Loc["Footer.Address.Title"]</span>
-                                <span>@Model.CompanyAddress</span>
+                                <span v-pre>@Model.CompanyAddress</span>
                             </div>
                         }
                         @if (!string.IsNullOrEmpty(Model.CompanyEmail))
                         {
                             <div class="list-group-item">
                                 <span>@Loc["footer.Email.Title"]</span>
-                                <span>@Model.CompanyEmail</span>
+                                <span v-pre>@Model.CompanyEmail</span>
                             </div>
                         }
                         @if (!string.IsNullOrEmpty(Model.CompanyPhone))
                         {
                             <div class="list-group-item">
                                 <span>@Loc["Footer.Phone.Title"]</span>
-                                <span>@Model.CompanyPhone</span>
+                                <span v-pre>@Model.CompanyPhone</span>
                             </div>
                         }
                         @if (!string.IsNullOrEmpty(Model.CompanyHours))
                         {
                             <div class="list-group-item">
                                 <span>@Loc["Footer.Hour.Title"]</span>
-                                <span>@Model.CompanyHours</span>
+                                <span v-pre>@Model.CompanyHours</span>
                             </div>
                         }
                     </div>
@@ -195,7 +195,7 @@
         <div class="footer-lower small py-3 border-top">
             <div class="row">
                 <div class="col-md-6 col-12 pb-1 pt-1 flex-column text-lg-start text-center copyright">
-                    <span class="footer-disclaimer">@Html.Raw(Loc["Content.CopyrightNotice", DateTime.Now.Year, Model.StoreName])</span>
+                    <span class="footer-disclaimer" v-pre>@Html.Raw(Loc["Content.CopyrightNotice", DateTime.Now.Year, Model.StoreName])</span>
                 </div>
                 <div class="col-md-6 col-12 pb-1 pt-1 text-center text-lg-end">
                     <span>Shopping cart software by </span><a class="pe-1 text-success" href="https://grandnode.com/">GrandNode</a>™

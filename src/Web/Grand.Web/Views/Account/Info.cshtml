@@ -167,7 +167,7 @@
                     <legend class="visually-hidden">@Loc["account.fields.username"]</legend>
                     <div class="form-group">
                         <label asp-for="Username" class="col-form-label px-3">@Loc["Account.Fields.Username"]:</label>
-                        <span class="readonly-username px-3">@Model.Username</span>
+                        <span class="readonly-username px-3" v-pre>@Model.Username</span>
                     </div>
                 </fieldset>
             }
@@ -206,7 +206,7 @@
                     <div class="form-group">
                         <label asp-for="VatNumber" class="col-form-label">@Loc["Account.Fields.VatNumber"]:</label>
                         <input asp-for="VatNumber" class="form-control"/>
-                        <span class="vat-status">@Model.VatNumberStatusNote</span>
+                        <span class="vat-status" v-pre>@Model.VatNumberStatusNote</span>
                         <span class="vat-note">
                             <em>@Loc["Account.Fields.VatNumber.Note"]</em>
                         </span>
@@ -336,7 +336,7 @@
                             {
                                 <label asp-for="CountryId" class="col-form-label">@Loc["Account.Fields.Country"]:</label>
                                 <select asp-for="CountryId" class="form-select form-control"
-                                        asp-items="Model.AvailableCountries">
+                                        asp-items="Model.AvailableCountries" v-pre>
                                 </select>
                             }
                         </fieldset>
@@ -496,13 +496,13 @@
                         @foreach (var item in Model.AssociatedExternalAuthRecords)
                         {
                             <tr>
-                                <td class="auth-method-name">
+                                <td class="auth-method-name" v-pre>
                                     @item.AuthMethodName
                                 </td>
-                                <td class="email">
+                                <td class="email" v-pre>
                                     @item.Email
                                 </td>
-                                <td class="external-id">
+                                <td class="external-id" v-pre>
                                     @CommonHelper.EnsureMaximumLength(item.ExternalIdentifier, 40, "...")
                                 </td>
                                 <td class="remove">

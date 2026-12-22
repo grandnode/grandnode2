@@ -67,18 +67,18 @@
                             @if (!string.IsNullOrEmpty(Model.Flag))
                             {
                                 <div class="product-label">
-                                    <div class="badge text-bg-info">@Model.Flag</div>
+                                    <div class="badge text-bg-info" v-pre>@Model.Flag</div>
                                 </div>
                             }
                             <partial name="Partials/Unavailable" model="Model"/>
                             @if (!string.IsNullOrEmpty(Model.BrandModel?.Name))
                             {
                                 <div class="nordic-pd__brand">
-                                    <a href="@Url.RouteUrl("Brand", new { Model.BrandModel.SeName })">@Model.BrandModel.Name</a>
+                                    <a href="@Url.RouteUrl("Brand", new { Model.BrandModel.SeName })" v-pre>@Model.BrandModel.Name</a>
                                 </div>
                             }
                             <div class="product-name">
-                                <h1 class="generalTitle nordic-pd__title mb-3" itemprop="name">
+                                <h1 class="generalTitle nordic-pd__title mb-3" itemprop="name" v-pre>
                                     @Model.Name
                                 </h1>
                             </div>

@@ -51,7 +51,7 @@
             @for (var i = 0; i < Model.Tags.Count; i++)
             {
                 var tag = Model.Tags[i];
-                <a class="btn btn-sm btn-light me-2 mb-2" href="@Url.RouteUrl("BlogByTag", new { tag })">@tag</a>
+                <a class="btn btn-sm btn-light me-2 mb-2" href="@Url.RouteUrl("BlogByTag", new { tag })" v-pre>@tag</a>
             }
         </div>
     }

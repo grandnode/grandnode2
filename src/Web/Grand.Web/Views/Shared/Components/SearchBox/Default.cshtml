@@ -26,7 +26,7 @@
                     <span class="field-validation-error">{{ errors[0] }}</span>
                     @if (Model.AvailableCategories.Any())
                     {
-                        <select asp-for="SearchCategoryId" asp-items="Model.AvailableCategories" class="search-box-select form-select input-group-addon"></select>
+                        <select asp-for="SearchCategoryId" asp-items="Model.AvailableCategories" class="search-box-select form-select input-group-addon" v-pre></select>
                     }
                     @await Component.InvokeAsync("Widget", new { widgetZone = "searchbox_before_search_button" })
 

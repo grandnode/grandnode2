@@ -37,7 +37,7 @@
             @if (!string.IsNullOrEmpty(Model.Flag))
             {
                 <div class="product-label">
-                    <div class="badge text-bg-info">@Model.Flag</div>
+                    <div class="badge text-bg-info" v-pre>@Model.Flag</div>
                 </div>
             }
         </div>
@@ -49,14 +49,14 @@
     <div class="card-body nordic-card__body">
         @if (!string.IsNullOrEmpty(Model.BrandName))
         {
-            <div class="nordic-card__brand">@Model.BrandName</div>
+            <div class="nordic-card__brand" v-pre>@Model.BrandName</div>
         }
         <h3 class="card-title nordic-card__name mb-0">
-            <a href="@Url.RouteUrl("Product", new { Model.SeName })">@Model.Name</a>
+            <a href="@Url.RouteUrl("Product", new { Model.SeName })" v-pre>@Model.Name</a>
         </h3>
         @if (Model.ShowSku && !string.IsNullOrEmpty(Model.Sku))
         {
-            <span class="sku">@Model.Sku</span>
+            <span class="sku" v-pre>@Model.Sku</span>
         }
         <div class="prices-rating">
             <div class="prices nordic-card__price @(onSale ? "is-sale" : "") @if (Model.ProductType == ProductType.Reservation) { <text>reservation-price</text> }">
@@ -135,7 +135,7 @@
                     {
                         <tr class="attr">
                             <td>
-                                <div class="spec-name">
+                                <div class="spec-name" v-pre>
                                     @{
                                         var groupList = item.ToList();
                                     }
@@ -146,7 +146,7 @@
                                 <div class="spec-value">
                                     @foreach (var spec in groupList)
                                     {
-                                        <span>
+                                        <span v-pre>
                                             @Html.Raw(spec.ValueRaw)
                                         </span>
                                     }
@@ -167,7 +167,7 @@
                     {
                         <tr class="attr @(item.AttributeControlType == AttributeControlType.ColorSquares ? "attr--color" : "")">
                             <td>
-                                <div class="attr-name">
+                                <div class="attr-name" v-pre>
                                     @item.Name
                                 </div>
                             </td>
@@ -184,7 +184,7 @@
                                             case AttributeControlType.RadioList:
                                             case AttributeControlType.Checkboxes:
                                             case AttributeControlType.ReadonlyCheckboxes:
-                                                <a class="btn btn-sm btn-light name" href="@valueUrl">@spec.Name</a>
+                                                <a class="btn btn-sm btn-light name" href="@valueUrl" v-pre>@spec.Name</a>
                                                 break;
                                             case AttributeControlType.ColorSquares:
                                                 if (spec.PictureModel.FullSizeImageUrl != null)
