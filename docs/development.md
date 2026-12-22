@@ -12,8 +12,8 @@ dotnet build GrandNode.slnx
 
 `GrandNode.slnx` contains the whole application: the core libraries, the web
 project, the modules under `src/Modules` (installer, migrations, REST API,
-scheduled tasks) and the plugins under `src/Plugins`. Building the solution
-builds them all and copies each module and plugin into
+scheduled tasks, SCIM provisioning) and the plugins under `src/Plugins`.
+Building the solution builds them all and copies each module and plugin into
 `src/Web/Grand.Web/Modules` / `Plugins`, so a plain `dotnet build` is enough.
 
 Two things worth knowing:
@@ -22,8 +22,8 @@ Two things worth knowing:
   editing a `.cshtml` file in, for example, `src/Plugins/Theme.Modern`, rebuild
   that plugin (`dotnet build src/Plugins/Theme.Modern`) - the running site will
   not pick the change up otherwise. Razor runtime compilation covers only
-  `Grand.Web`'s own views. Stop the site before rebuilding a plugin, or the
-  build fails on a locked DLL.
+  `Grand.Web`'s own views, and only with `ASPNETCORE_ENVIRONMENT=Development`.
+  Stop the site before rebuilding a plugin, or the build fails on a locked DLL.
 * Building a plugin on its own is fine and is what the Docker image does; you
   only need the full solution build after changing shared code.
 
@@ -104,4 +104,17 @@ administrator account, and choose whether to load the sample data. The installer
 writes the connection string to `src/Web/Grand.Web/App_Data/Settings.cfg`, which
 is not tracked by git - delete that file to run the installer again against a
 fresh database.
+
+## Running several instances with Aspire
+
+`src/Aspire/Aspire.AppHost` starts MongoDB and Redis in containers (Docker has to
+be running) and two replicas of `Grand.Web` that share the database and keep
+their memory caches in sync through Redis publish/subscribe. Use it to check a
+change against a multi-instance setup:
+
+```bash
+dotnet run --project src/Aspire/Aspire.AppHost
+```
+
+The Aspire dashboard shows both replicas, their ports and logs.
 
