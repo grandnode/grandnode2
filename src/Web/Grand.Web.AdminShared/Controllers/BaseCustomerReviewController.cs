@@ -22,10 +22,7 @@ public abstract class BaseCustomerReviewController(
     [HttpPost]
     public async Task<IActionResult> ReviewList(string customerId, DataSourceRequest command)
     {
-        if (Scope.DefaultStoreId is not null)
-        {
-            if ((await LoadAuthorizedCustomer(customerId)).IsDenied) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        if ((await LoadAuthorizedCustomer(customerId)).IsDenied) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var productReviews = await productReviewService.GetAllProductReviews(customerId, null,
             null, null, "", Scope.DefaultStoreId, "", command.Page - 1, command.PageSize);
@@ -48,6 +45,8 @@ public abstract class BaseCustomerReviewController(
         var productReview = await productReviewService.GetProductReviewById(id);
         if (productReview == null) throw new ArgumentException("No review found with the specified id", nameof(id));
         if (Scope.DefaultStoreId is not null && productReview.StoreId != Scope.DefaultStoreId)
+            throw new ArgumentException("No review found with the specified id", nameof(id));
+        if (!await HasAccessToCustomer(productReview.CustomerId))
             throw new ArgumentException("No review found with the specified id", nameof(id));
 
         await productReviewViewModelService.DeleteProductReview(productReview);

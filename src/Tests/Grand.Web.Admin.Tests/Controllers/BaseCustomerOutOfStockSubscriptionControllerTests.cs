@@ -27,8 +27,9 @@ public class BaseCustomerOutOfStockSubscriptionControllerTests
         ScopeMock.Object);
 
     [TestMethod]
-    public async Task OutOfStockSubscriptionList_GlobalScope_NoOwnershipCheck()
+    public async Task OutOfStockSubscriptionList_GlobalScope_CustomerInScope_CallsService()
     {
+        SetupAuthorizedCustomer("c1");
         CustomerOutOfStockSubscriptionViewModelServiceMock
             .Setup(v => v.PrepareOutOfStockSubscriptionModel("c1", 1, 10))
             .ReturnsAsync((Enumerable.Empty<CustomerModel.OutOfStockSubscriptionModel>(), 0));
@@ -36,7 +37,8 @@ public class BaseCustomerOutOfStockSubscriptionControllerTests
         var result = await Controller.OutOfStockSubscriptionList(new DataSourceRequest { Page = 1, PageSize = 10 }, "c1");
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
+        CustomerOutOfStockSubscriptionViewModelServiceMock.Verify(
+            v => v.PrepareOutOfStockSubscriptionModel("c1", 1, 10), Times.Once);
     }
 
     [TestMethod]
@@ -51,5 +53,15 @@ public class BaseCustomerOutOfStockSubscriptionControllerTests
         Assert.AreEqual(0, data.Total);
         CustomerOutOfStockSubscriptionViewModelServiceMock.Verify(
             v => v.PrepareOutOfStockSubscriptionModel(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task OutOfStockSubscriptionList_GlobalScope_CustomerOutsideTheScope_ReturnsEmpty()
+    {
+        CustomerServiceMock.Setup(s => s.GetCustomerById("c1")).ReturnsAsync(new Customer { Id = "c1" });
+
+        await Controller.OutOfStockSubscriptionList(new DataSourceRequest { Page = 1, PageSize = 10 }, "c1");
+
+        CustomerOutOfStockSubscriptionViewModelServiceMock.VerifyNoOtherCalls();
     }
 }

@@ -1,6 +1,7 @@
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Customers;
+using Grand.Domain.Orders;
 using Grand.Web.AdminShared.Controllers;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.Common.Filters;
@@ -20,5 +21,7 @@ public class CustomerOrderController(
     IOrderService orderService,
     IOrderViewModelService orderViewModelService,
     IRequestPermissionService permissionService,
-    IAdminDataScope<Customer> scope)
-    : BaseCustomerOrderController(customerService, orderService, orderViewModelService, permissionService, scope);
+    IAdminDataScope<Customer> scope,
+    IAdminDataScope<Order> orderScope)
+    : BaseCustomerOrderController(customerService, orderService, orderViewModelService, permissionService, scope,
+        orderScope);
