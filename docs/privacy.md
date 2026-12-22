@@ -87,12 +87,18 @@ details page show a **Withdraw from contract here** link to `/withdrawal`. Guest
   receives a link by e-mail, valid for 24 hours. The page never tells whether an order exists.
 * **Confirm withdrawal from contract** records the withdrawal, and the customer gets an acknowledgement e-mail with
   the items, the declaration and its date and time.
-* An order with something shipped gets a merchandise return of everything still returnable, marked as a withdrawal
-  from the contract in the return list of the admin panels. An order nothing of which has been shipped is cancelled
-  instead, and the "order cancelled" e-mail is the acknowledgement.
+* The order is **cancelled** when it still waits for shipping: it needs shipping, its shipping status is pending, no
+  shipment has been created for it (not even one not sent yet), it is not awaiting approval, complete or cancelled,
+  no file of it has been downloaded and none of its products is marked not returnable. The "order cancelled" e-mail
+  is then the acknowledgement.
+* Any other order gets a **merchandise return** of everything still returnable, marked as a withdrawal from the
+  contract in the return list of the admin panels. When nothing is returnable (for example nothing has been
+  delivered yet, but the order cannot be cancelled), the customer is told that the withdrawal is not available
+  online for that order.
 
 Nothing is refunded automatically. Refund the payment within the legal deadline through the payment provider or
-offline. The order note added by the withdrawal reminds the staff of that.
+offline. For a cancelled order that was paid or authorized, the order note added by the withdrawal reminds the staff
+of that; the note of a merchandise return does not, so track the refund deadline of those returns yourself.
 
 A theme that overrides the footer or the order details page shows the link only once it adds the link itself.
 

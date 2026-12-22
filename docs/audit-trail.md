@@ -10,7 +10,7 @@ storefront while a staff member impersonates a customer. Changes a customer make
 
 | Kind | Recorded when |
 |---|---|
-| Insert, Update, Delete | a staff request writes a record. An insert lists the fields that were set, an update the fields that changed with their old and new values, a delete the record that was deleted. |
+| Insert, Update, Delete | a staff request writes a record. An insert lists the fields that were set, an update the fields that changed with their old and new values. A delete records only the type, id and name of the record: its field values are not kept. |
 | Bulk | a request updates or deletes many records with one filter. The entry holds the operation and the filter, not every record. |
 | SignIn, SignInFailed, SignOut | an administrator, store manager, vendor or sales manager signs in, fails to sign in or signs out, through any login page or the OpenID Connect sign-in. Controlled by `LogStaffSignIns`. |
 | AccessDenied | a staff member is refused an admin page or action for lack of a permission. |
@@ -26,11 +26,12 @@ entry of one request or import, so the entries of one save can be read together.
 
 What is left out on purpose:
 
-* **Secrets.** A field whose name contains `password`, `salt`, `hash`, `secret`, `apikey`, `token` or `privatekey` is
-  listed as changed, with its values masked. Binary fields are not compared: a written binary field is listed as
+* **Secrets.** A field whose name contains `password`, `salt`, `hash`, `secret`, `apikey` or `api_key`, `token` or
+  `privatekey` (case ignored) is listed as changed, with its values masked. Binary fields are not compared: a written binary field is listed as
   changed, without its content.
-* **Bookkeeping.** `CreatedOnUtc`, `UpdatedOnUtc`, `CreatedBy`, `UpdatedBy`, the product's `Ticks`, and a customer's
-  `LastActivityDateUtc`, `LastIpAddress` and `LastVisitedPage` are not compared.
+* **Bookkeeping.** Fields named `CreatedOnUtc`, `UpdatedOnUtc`, `CreatedBy`, `UpdatedBy`, `Ticks`,
+  `LastActivityDateUtc`, `LastIpAddress` and `LastVisitedPage` are not compared, on every entity type (a plugin's
+  own entities included).
 * **Long values** are cut to 1024 characters, and the change is marked as truncated.
 * Queued e-mails and the audit entries themselves are not audited.
 

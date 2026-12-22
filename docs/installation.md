@@ -30,18 +30,24 @@ docker pull grandnode/grandnode2:x.xx
 
 ## Running more than one instance
 
-Install the database once, from a single instance. Then give every instance the connection string with the
-`ConnectionStrings:Mongodb` setting (`ConnectionStrings__Mongodb` as an environment variable) rather than through a
-copy of `App_Data/Settings.cfg`. An instance with this setting treats the database as installed and never shows the
-installer. Set it only after the installation is done.
+Give every instance the connection string with the `ConnectionStrings:Mongodb` setting
+(`ConnectionStrings__Mongodb` as an environment variable) rather than through a copy of `App_Data/Settings.cfg`.
+With this setting the installer does not ask for a connection string: on an empty database it installs into the
+configured one and writes no `Settings.cfg`. Run the installation from one instance only.
 
 ### Cache
 
 Every instance keeps its own memory cache. Without a message bus, a change saved on one instance (a product, a
 setting, a translation) stays stale on the others until their cache entries expire. Turn on the Redis
-publish/subscribe bus on every instance, so each one clears the same cache keys:
+publish/subscribe bus on every instance, so each one clears the same cache keys. With Docker, start Redis next to
+MongoDB and link it to every instance:
 
 ```bash
+docker run -d --name redis redis
+```
+
+```bash
+--link redis:redis \
 -e Redis__RedisPubSubEnabled=true \
 -e Redis__RedisPubSubConnectionString=redis:6379 \
 -e Redis__RedisPubSubChannel=grandnode
@@ -54,10 +60,16 @@ keys. By default the keys are kept in `App_Data/DataProtectionKeys`. Unless ever
 `App_Data`, each instance has its own keys, and a cookie issued by one instance is rejected by another. Share the
 keys in one of these ways:
 
-* `Redis:PersistKeysToRedis = true` with `Redis:PersistKeysToRedisUrl`,
-* `Azure:PersistKeysToAzureBlobStorage` or `Azure:PersistKeysToAzureKeyVault` (keys in the `Azure` section of
-  `appsettings.json`),
+* `Redis:PersistKeysToRedis = true` with `Redis:PersistKeysToRedisUrl`;
+* `Azure:PersistKeysToAzureBlobStorage = true` with `Azure:PersistKeysAzureBlobStorageConnectionString`,
+  `Azure:DataProtectionContainerName` and `Azure:DataProtectionBlobName`. `Azure:PersistKeysToAzureKeyVault = true`
+  keeps the keys in the same blob and also encrypts them with the Key Vault key in `Azure:KeyIdentifier`, so it needs
+  all of these settings plus `KeyIdentifier`;
 * `Security:KeyPersistenceLocation` pointing at a folder every instance can reach.
+
+Only the Redis option names the application. With the Azure or folder options, the keys of an instance are also
+bound to its installation folder, so every instance has to run from the same path (in containers it is always
+`/app`). Two servers that publish GrandNode to different folders reject each other's cookies even with shared keys.
 
 ### Files
 
@@ -114,7 +126,9 @@ docker run -d --name grandnode2-worker --link mongodb:mongo \
   -e Application__InstanceName=worker grandnode/grandnode2
 ```
 
-A worker needs the same connection string, media path, cache and data protection settings as the other instances.
+The command shows only what makes the worker a worker. Give it the same connection string, media path, Redis cache
+bus and data protection keys as the other instances, as described above: without the cache bus, what its tasks
+change stays stale in the caches of the other instances.
 
 ## Open locally in an IDE
 
@@ -171,6 +185,7 @@ User=www-data
 Environment=ASPNETCORE_ENVIRONMENT=Production
 Environment=ASPNETCORE_URLS=http://127.0.0.1:5000
 Environment=Security__UseForwardedHeaders=true
+Environment=Security__ForwardedHeadersKnownProxies__0=127.0.0.1
 
 [Install]
 WantedBy=multi-user.target
@@ -178,8 +193,9 @@ WantedBy=multi-user.target
 
 `ASPNETCORE_URLS` is the address nginx forwards to. Without it, Kestrel listens on its default,
 `http://localhost:5000`. `Security__UseForwardedHeaders` makes the application read the visitor's address and the
-`https` scheme from nginx. Forwarded headers from loopback are trusted without further setup. With nginx on another
-host, see [Behind a load balancer](#behind-a-load-balancer).
+`https` scheme from nginx. Loopback is trusted anyway; listing `127.0.0.1` in `ForwardedHeadersKnownProxies` only
+keeps the startup from warning that no proxy is listed. With nginx on another host, list its address instead, see
+[Behind a load balancer](#behind-a-load-balancer).
 
 Enable the service and start GrandNode:
 
