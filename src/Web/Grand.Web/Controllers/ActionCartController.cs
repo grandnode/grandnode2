@@ -66,6 +66,24 @@ public class ActionCartController : BasePublicController
 
     #region Private methods
 
+    /// <summary>
+    ///     The cart type comes from the client: only the carts a customer fills are accepted. An auction item is added
+    ///     by the task which ends the auction
+    /// </summary>
+    private bool CanAddTo(ShoppingCartType cartType)
+    {
+        return cartType is ShoppingCartType.ShoppingCart or ShoppingCartType.Wishlist ||
+               (cartType == ShoppingCartType.OnHoldCart && _shoppingCartSettings.AllowOnHoldCart);
+    }
+
+    private JsonResult WrongCartType()
+    {
+        return Json(new {
+            success = false,
+            message = "Products couldn't be added to this type of cart"
+        });
+    }
+
     private JsonResult RedirectToProduct(Product product, ShoppingCartType cartType, int quantity)
     {
         //we can't add grouped products 
@@ -166,6 +184,9 @@ public class ActionCartController : BasePublicController
     [HttpPost]
     public virtual async Task<ActionResult<ProductCatalogCart>> AddProductCatalog(ProductCatalogCart model)
     {
+        if (!CanAddTo(model.ShoppingCartTypeId))
+            return WrongCartType();
+
         var product = await _productService.GetProductById(model.ProductId);
         if (product == null)
             //no product found
@@ -319,6 +340,9 @@ public class ActionCartController : BasePublicController
     [HttpPost]
     public virtual async Task<ActionResult<ProductDetailsCart>> AddProductDetails(ProductDetailsCart model)
     {
+        if (!CanAddTo(model.ShoppingCartTypeId))
+            return WrongCartType();
+
         var product = await _productService.GetProductById(model.ProductId);
         if (product == null)
             return Json(new {
