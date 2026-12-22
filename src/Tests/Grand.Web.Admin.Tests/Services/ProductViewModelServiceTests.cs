@@ -15,6 +15,7 @@ using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Directory;
 using Grand.Domain.Media;
@@ -964,6 +965,7 @@ public class ProductViewModelServiceTests
 
         product.AppliedDiscounts.Add("stored");
         product.ProductTags.Add("stored");
+        product.UserFields.Add(new UserField { Key = "stored", Value = "stored", StoreId = "" });
 
         _discountServiceMock.Setup(d => d.GetDiscountsQuery(It.IsAny<DiscountType?>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
@@ -1017,6 +1019,26 @@ public class ProductViewModelServiceTests
         Assert.AreEqual("stored", product.SampleDownloadId);
         Assert.AreEqual(7, product.MaxNumberOfDownloads);
         Assert.AreEqual("stored", product.UserAgreementText);
+        Assert.AreEqual("stored", product.UserFields.Single().Key);
+    }
+
+    [TestMethod]
+    [DataRow("Admin", null)]
+    [DataRow("Vendor", null)]
+    [DataRow("Store", "stored")]
+    public async Task SaveProductWarehouseInventory_ProductOfOneStore_ReadsTheWarehousesTheFormLists(string panel,
+        string? storeId)
+    {
+        PanelScope(panel);
+        var product = new Product {
+            Id = "p1", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, UseMultipleWarehouses = true,
+            LimitedToStores = true, Stores = ["stored"]
+        };
+
+        await _productViewModelService.SaveProductWarehouseInventory(product, []);
+
+        _warehouseServiceMock.Verify(w => w.GetAllWarehouses(storeId, It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+        _warehouseServiceMock.VerifyNoOtherCalls();
     }
 
     [TestMethod]
@@ -1149,6 +1171,9 @@ public class ProductViewModelServiceTests
                 views.Enqueue(match.Groups[1].Value);
         }
 
+        //the user fields tab renders a partial of every entity, outside the product folders
+        if (read.Any(x => x.EndsWith("Tab.UserFields.cshtml") && new FileInfo(x).Length > 0))
+            fields.Add(nameof(ProductModel.UserFields));
         return fields;
     }
 }
