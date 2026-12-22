@@ -111,6 +111,11 @@ the proxy. `X-Forwarded-Host` is not applied, so the proxy has to pass the origi
 -e Security__ForwardedHeadersKnownNetworks__0=10.0.0.0/8
 ```
 
+With several instances, turn on session affinity (sticky sessions) in the load balancer. The HTTP session is kept in
+the memory of the instance that created it, and the two-factor sign-in, connecting an account to an OpenID Connect
+sign-in and the Braintree card payment read it in a later request. When that request reaches another instance, the
+step fails: a two-factor sign-in, for example, returns to the login page.
+
 ### Scheduled tasks
 
 Scheduled tasks need no setup: every instance runs the scheduler, and each due run is claimed in the database by
@@ -232,6 +237,11 @@ the application. The application has its own limits: `Application:MaxRequestBody
 
 Pass the original `Host` header: the application matches it against the store's *Hosts* and does not apply
 `X-Forwarded-Host`. Add TLS (for example with certbot) so the store is served over `https`.
+
+The forwarded headers are not applied until the database is configured, so an installation through nginx saves the
+address of the store as `http://`, also when you open `/install` over `https`. After the installation, restart the
+application, edit the store in the admin panel and change its **Url** to `https://`. Its primary domain follows.
+Links in e-mails and the sitemap use that address.
 
 ## First run
 

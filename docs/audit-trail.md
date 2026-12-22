@@ -13,7 +13,7 @@ storefront while a staff member impersonates a customer. Changes a customer make
 | Insert, Update, Delete | a staff request writes a record. An insert lists the fields that were set, an update the fields that changed with their old and new values. A delete records only the type, id and name of the record: its field values are not kept. Deleting a customer is recorded as an update, see below. |
 | Bulk | a request updates or deletes many records with one filter. The entry holds the operation and the filter, not every record. |
 | SignIn, SignInFailed, SignOut | an administrator, store manager, vendor or sales manager signs in, fails to sign in or signs out, through any login page or the OpenID Connect sign-in. Controlled by `LogStaffSignIns`. |
-| AccessDenied | a staff member is refused an admin page or action for lack of a permission. |
+| AccessDenied | a staff member with access to the Admin panel is refused a page or action for lack of a permission. A refusal of anyone else, such as a store manager or a vendor in their own panel, is not recorded: they are sent to the login page. |
 | Export | a staff member exports data as a file (orders, customers, products and the other lists with an export). The CSV file with the recipients of a product batch is not recorded, although it holds customer e-mails. |
 | ImpersonationStart, ImpersonationEnd | a staff member starts or ends impersonating a customer. |
 | Plugin | a plugin is installed, uninstalled, removed or uploaded. |
