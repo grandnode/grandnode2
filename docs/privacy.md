@@ -36,13 +36,24 @@ sub-account, erases the personal data of the account:
 
 * the e-mail and username are replaced, and the password, admin comment, last IP address, last visited page,
   coordinates, custom attributes, addresses, user fields, cart, customer groups and tags are cleared;
-* the customer's notes, password history, contact form messages, push notification registrations and external
-  sign-in links are deleted;
+* the customer's notes, password history, contact form messages and external sign-in links are deleted;
 * the newsletter subscriptions of the account and of its former e-mail are removed in every store;
 * the queued e-mails sent to the former e-mail, and the invoice e-mails of the customer's orders, are deleted.
 
 A subscription or queued e-mail stays while another account still has the same e-mail address. The customer record
 itself stays, so its orders, merchandise returns, payment transactions and reviews keep their reference.
+
+Personal data stays outside the account after the deletion:
+
+* **Orders** keep the customer's e-mail, name and addresses, because tax and accounting rules usually require them.
+* **The staff audit trail.** When staff delete the customer, in the panel or through the API, the audit entry keeps
+  the old values of the cleared fields: e-mail, name, addresses. Entries of earlier staff edits keep theirs too. They
+  are deleted after `Audit:RetentionDays` (365 by default, `0` keeps them forever), see
+  [Staff audit trail](audit-trail.md).
+* **The campaign history.** Every newsletter campaign sent to the customer keeps a record with the e-mail address. It
+  has no retention period, and the admin panel only displays it.
+
+Take them into account when you answer an erasure request and when you write your privacy policy.
 
 ## Settings to check
 
@@ -55,9 +66,12 @@ itself stays, so its orders, merchandise returns, payment transactions and revie
 | Display cookie information | Settings → General | off | Shows the cookie banner. |
 | Display Privacy Preference | Settings → General | off | Lets visitors turn each optional cookie on or off. |
 | Offer the withdrawal from the contract | Settings → Sales, merchandise return tab | on | The withdrawal function described below. |
+| Number of days that the merchandise return is available | Settings → Sales, merchandise return tab | 365 | Also limits the withdrawal of a delivered order. `0` means no limit. Never set it below the legal withdrawal period. |
+| Days to return counted from | Settings → Sales, merchandise return tab | delivery | The day the period above starts. Keep it on the delivery: the legal period starts then, not when the order is placed. |
 
 An existing installation keeps the values it had before an upgrade. In particular, the withdrawal function is **off**
-on a store upgraded from a version without it, and *Newsletter ticked by default* keeps its old value.
+on a store upgraded from a version without it, *Newsletter ticked by default* keeps its old value, and *Days to return
+counted from* is the **order date** on a store upgraded from a version without that setting.
 
 ## Newsletter
 
@@ -85,16 +99,19 @@ details page show a **Withdraw from contract here** link to `/withdrawal`. Guest
 * The customer enters the order number, the e-mail of the order and their name. No reason is asked for.
 * A signed-in customer, or a guest who already has access to the order, sees the summary at once. Anyone else
   receives a link by e-mail, valid for 24 hours. The page never tells whether an order exists.
-* **Confirm withdrawal from contract** records the withdrawal, and the customer gets an acknowledgement e-mail with
-  the items, the declaration and its date and time.
+* **Confirm withdrawal from contract** records the withdrawal, and the customer gets an e-mail. For a
+  merchandise return it is an acknowledgement with the items, the declaration and its date and time.
 * The order is **cancelled** when it still waits for shipping: it needs shipping, its shipping status is pending, no
   shipment has been created for it (not even one not sent yet), it is not awaiting approval, complete or cancelled,
-  no file of it has been downloaded and none of its products is marked not returnable. The "order cancelled" e-mail
-  is then the acknowledgement.
+  no file of it has been downloaded and none of its products is marked not returnable. The customer then gets only the
+  "order cancelled" e-mail. Its default template has neither the declaration nor the date and time
+  of the withdrawal, so add a text to the `OrderCancelled.CustomerNotification` template that covers this case, or
+  send the customer the acknowledgement yourself. The order note of the withdrawal has its date and the name and
+  e-mail of the person who declared it.
 * Any other order gets a **merchandise return** of everything still returnable, marked as a withdrawal from the
   contract in the return list of the admin panels. When nothing is returnable (for example nothing has been
-  delivered yet, but the order cannot be cancelled), the customer is told that the withdrawal is not available
-  online for that order.
+  delivered yet, but the order cannot be cancelled, or the return period has ended), the customer is told that the
+  withdrawal is not available online for that order.
 
 Nothing is refunded automatically. Refund the payment within the legal deadline through the payment provider or
 offline. For a cancelled order that was paid or authorized, the order note added by the withdrawal reminds the staff
@@ -127,9 +144,10 @@ of them is filled in. Fill them in for every consumer product you sell in the EU
 * Turn on the cookie banner and privacy preferences, and check every script you add for consent.
 * Publish a privacy policy and conditions of use, and make *'Accept privacy policy' enabled* fit your registration
   flow.
-* On an upgraded installation, turn on the withdrawal from the contract, and add the link to any theme that
-  overrides the footer or the order details page.
+* On an upgraded installation, turn on the withdrawal from the contract, count the return days from the delivery, and
+  add the link to any theme that overrides the footer or the order details page.
 * Answer access and erasure requests: *Allow users to export account* and *Allow users to delete account* let
-  customers do it themselves, and staff can delete a customer in the admin panel.
+  customers do it themselves, and staff can delete a customer in the admin panel. See
+  [what stays](#deleting-a-customer) after a deletion.
 * Refund withdrawn orders within the deadline.
 * Fill in the manufacturer, the responsible person in the EU and the safety information of your products.

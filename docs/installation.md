@@ -33,7 +33,11 @@ docker pull grandnode/grandnode2:x.xx
 Give every instance the connection string with the `ConnectionStrings:Mongodb` setting
 (`ConnectionStrings__Mongodb` as an environment variable) rather than through a copy of `App_Data/Settings.cfg`.
 With this setting the installer does not ask for a connection string: on an empty database it installs into the
-configured one and writes no `Settings.cfg`. Run the installation from one instance only.
+configured one and writes no `Settings.cfg`.
+
+Run the installation with only one instance started, restart that instance when it is done, and then start the
+others. An instance that served a request before the installation remembers that there was no database and keeps
+redirecting to `/install` until it is restarted.
 
 ### Cache
 
@@ -210,6 +214,7 @@ A minimal nginx site that forwards to the application:
 server {
     listen 80;
     server_name example.com;
+    client_max_body_size 32m;
 
     location / {
         proxy_pass http://127.0.0.1:5000;
@@ -219,6 +224,11 @@ server {
     }
 }
 ```
+
+`client_max_body_size` raises the nginx limit of 1 MB, above which an upload fails with a 413 error before it reaches
+the application. The application has its own limits: `Application:MaxRequestBodySize` (10 MB in the shipped
+`appsettings.json`), and 32 MB for one upload in the admin file manager. If you raise `MaxRequestBodySize` above
+32 MB, raise the nginx value too.
 
 Pass the original `Host` header: the application matches it against the store's *Hosts* and does not apply
 `X-Forwarded-Host`. Add TLS (for example with certbot) so the store is served over `https`.

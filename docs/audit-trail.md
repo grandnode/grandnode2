@@ -10,11 +10,11 @@ storefront while a staff member impersonates a customer. Changes a customer make
 
 | Kind | Recorded when |
 |---|---|
-| Insert, Update, Delete | a staff request writes a record. An insert lists the fields that were set, an update the fields that changed with their old and new values. A delete records only the type, id and name of the record: its field values are not kept. |
+| Insert, Update, Delete | a staff request writes a record. An insert lists the fields that were set, an update the fields that changed with their old and new values. A delete records only the type, id and name of the record: its field values are not kept. Deleting a customer is recorded as an update, see below. |
 | Bulk | a request updates or deletes many records with one filter. The entry holds the operation and the filter, not every record. |
 | SignIn, SignInFailed, SignOut | an administrator, store manager, vendor or sales manager signs in, fails to sign in or signs out, through any login page or the OpenID Connect sign-in. Controlled by `LogStaffSignIns`. |
 | AccessDenied | a staff member is refused an admin page or action for lack of a permission. |
-| Export | a staff member exports data as a file (orders, customers, products and the other lists with an export). |
+| Export | a staff member exports data as a file (orders, customers, products and the other lists with an export). The CSV file with the recipients of a product batch is not recorded, although it holds customer e-mails. |
 | ImpersonationStart, ImpersonationEnd | a staff member starts or ends impersonating a customer. |
 | Plugin | a plugin is installed, uninstalled, removed or uploaded. |
 | AuditLogViewed, AuditLogExported | someone opens or exports the audit log itself. |
@@ -23,6 +23,11 @@ Each entry holds the staff member (id and e-mail at that time), the impersonated
 vendor, the IP address and user agent, the source (Admin, Store, Vendor, Api, Scim, Storefront), the action as
 *Area / Controller / Action*, and the record with its type, id, name and store. One operation id is shared by every
 entry of one request or import, so the entries of one save can be read together.
+
+**Deleted customers.** A deleted customer keeps its record with the personal data cleared, so the deletion by staff is
+an Update entry, and its old values are the erased data: e-mail, name, addresses and the other cleared fields.
+Entries of earlier edits keep their values too. They stay until the retention period ends, see
+[Deleting a customer](privacy.md#deleting-a-customer).
 
 What is left out on purpose:
 
