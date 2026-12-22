@@ -29,8 +29,11 @@ public class BaseCustomerProductControllerTests
         ScopeMock.Object);
 
     [TestMethod]
-    public async Task DeleteProductPrice_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task DeleteProductPrice_GlobalScope_CustomerInScope_Deletes()
     {
+        SetupAuthorizedCustomer("c1");
+        CustomerProductServiceMock.Setup(s => s.GetCustomerProductPriceById("pp1"))
+            .ReturnsAsync(new CustomerProductPrice { Id = "pp1", CustomerId = "c1" });
         CustomerProductViewModelServiceMock.Setup(v => v.DeleteProductPrice("pp1")).Returns(Task.CompletedTask);
 
         var result = await Controller.DeleteProductPrice("pp1");
@@ -101,15 +104,15 @@ public class BaseCustomerProductControllerTests
     }
 
     [TestMethod]
-    public async Task ProductsPrice_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task ProductsPrice_GlobalScope_CustomerInScope_CallsService()
     {
+        SetupAuthorizedCustomer("c1");
         CustomerProductViewModelServiceMock.Setup(v => v.PrepareProductPriceModel("c1", 1, 10))
             .ReturnsAsync((Enumerable.Empty<CustomerModel.ProductPriceModel>(), 0));
 
         var result = await Controller.ProductsPrice(new DataSourceRequest { Page = 1, PageSize = 10 }, "c1");
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
         CustomerProductViewModelServiceMock.Verify(v => v.PrepareProductPriceModel("c1", 1, 10), Times.Once);
     }
 
@@ -128,15 +131,68 @@ public class BaseCustomerProductControllerTests
     }
 
     [TestMethod]
-    public async Task PersonalizedProducts_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task PersonalizedProducts_GlobalScope_CustomerInScope_CallsService()
     {
+        SetupAuthorizedCustomer("c1");
         CustomerProductViewModelServiceMock.Setup(v => v.PreparePersonalizedProducts("c1", 1, 10))
             .ReturnsAsync((Enumerable.Empty<CustomerModel.ProductModel>(), 0));
 
         var result = await Controller.PersonalizedProducts(new DataSourceRequest { Page = 1, PageSize = 10 }, "c1");
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
         CustomerProductViewModelServiceMock.Verify(v => v.PreparePersonalizedProducts("c1", 1, 10), Times.Once);
+    }
+
+    /// <summary>Admin has no store of its own, but a sales manager still sees only their own customers</summary>
+    private void SetupCustomerOutsideTheScope()
+    {
+        var customer = new Customer { Id = "c1" };
+        CustomerServiceMock.Setup(s => s.GetCustomerById("c1")).ReturnsAsync(customer);
+        ScopeMock.Setup(s => s.HasAccess(customer)).ReturnsAsync(false);
+        CustomerProductServiceMock.Setup(s => s.GetCustomerProductPriceById("pp1"))
+            .ReturnsAsync(new CustomerProductPrice { Id = "pp1", CustomerId = "c1" });
+        CustomerProductServiceMock.Setup(s => s.GetCustomerProduct("cp1"))
+            .ReturnsAsync(new CustomerProduct { Id = "cp1", CustomerId = "c1" });
+    }
+
+    [TestMethod]
+    public async Task Lists_GlobalScope_CustomerOutsideTheScope_ReturnNothing()
+    {
+        SetupCustomerOutsideTheScope();
+        var command = new DataSourceRequest { Page = 1, PageSize = 10 };
+
+        await Controller.ProductsPrice(command, "c1");
+        await Controller.PersonalizedProducts(command, "c1");
+
+        CustomerProductViewModelServiceMock.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task ProductAddPopup_GlobalScope_CustomerOutsideTheScope_AddsNothing()
+    {
+        SetupCustomerOutsideTheScope();
+
+        var popup = await Controller.ProductAddPopup("c1");
+        await Controller.ProductAddPopup("c1", false,
+            new CustomerModel.AddProductModel { SelectedProductIds = ["p1"] });
+
+        Assert.IsInstanceOfType(popup, typeof(RedirectToActionResult));
+        CustomerProductViewModelServiceMock.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task Changes_GlobalScope_CustomerOutsideTheScope_ChangeNothing()
+    {
+        SetupCustomerOutsideTheScope();
+
+        await Controller.UpdateProductPrice(new CustomerModel.ProductPriceModel { Id = "pp1", Price = 1 });
+        await Controller.DeleteProductPrice("pp1");
+        await Controller.UpdatePersonalizedProduct(new CustomerModel.ProductModel { Id = "cp1" });
+        await Controller.DeletePersonalizedProduct("cp1");
+
+        CustomerProductViewModelServiceMock.VerifyNoOtherCalls();
+        CustomerProductServiceMock.Verify(
+            s => s.DeleteCustomerProductPrice(It.IsAny<CustomerProductPrice>()), Times.Never);
+        CustomerProductServiceMock.Verify(s => s.DeleteCustomerProduct(It.IsAny<CustomerProduct>()), Times.Never);
     }
 }

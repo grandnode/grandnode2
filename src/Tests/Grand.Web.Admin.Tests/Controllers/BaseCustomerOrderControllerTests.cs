@@ -23,15 +23,20 @@ public class BaseCustomerOrderControllerTests
         IOrderService orderService,
         IOrderViewModelService orderViewModelService,
         IRequestPermissionService permissionService,
-        IAdminDataScope<Customer> scope)
-        : BaseCustomerOrderController(customerService, orderService, orderViewModelService, permissionService, scope);
+        IAdminDataScope<Customer> scope,
+        IAdminDataScope<Order> orderScope)
+        : BaseCustomerOrderController(customerService, orderService, orderViewModelService, permissionService, scope,
+            orderScope);
+
+    private readonly Mock<IAdminDataScope<Order>> _orderScopeMock = new();
 
     protected override TestCustomerOrderController CreateController() => new(
         CustomerServiceMock.Object,
         OrderServiceMock.Object,
         OrderViewModelServiceMock.Object,
         PermissionServiceMock.Object,
-        ScopeMock.Object);
+        ScopeMock.Object,
+        _orderScopeMock.Object);
 
     [TestMethod]
     public async Task OrderDetails_StoreScope_MismatchedStore_ReturnsEmptyNotException()
@@ -65,5 +70,43 @@ public class BaseCustomerOrderControllerTests
         Assert.AreEqual(0, data.Total);
         OrderViewModelServiceMock.Verify(
             v => v.PrepareOrderModel(It.IsAny<OrderListModel>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task OrderList_GlobalScope_CustomerOutsideTheScope_ReturnsEmpty()
+    {
+        PermissionServiceMock.Setup(p => p.Authorize(StandardPermission.ManageOrders)).ReturnsAsync(true);
+        CustomerServiceMock.Setup(s => s.GetCustomerById("c1")).ReturnsAsync(new Customer { Id = "c1" });
+        OrderViewModelServiceMock.SetReturnsDefault(
+            Task.FromResult<(IEnumerable<OrderModel> orderModels, int totalCount)>(([], 0)));
+
+        await Controller.OrderList("c1", new DataSourceRequest { Page = 1, PageSize = 10 });
+
+        OrderViewModelServiceMock.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task OrderDetails_GlobalScope_OrderInScope_PreparesItsItems()
+    {
+        PermissionServiceMock.Setup(p => p.Authorize(StandardPermission.ManageOrders)).ReturnsAsync(true);
+        var order = new Order { Id = "o1" };
+        OrderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _orderScopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        await Controller.OrderDetails("o1");
+
+        OrderViewModelServiceMock.Verify(v => v.PrepareOrderDetailsModel(It.IsAny<OrderModel>(), order), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task OrderDetails_GlobalScope_OrderOutsideTheScope_ReturnsEmpty()
+    {
+        PermissionServiceMock.Setup(p => p.Authorize(StandardPermission.ManageOrders)).ReturnsAsync(true);
+        OrderServiceMock.Setup(s => s.GetOrderById("o1"))
+            .ReturnsAsync(new Order { Id = "o1", CustomerId = "c1", SeId = "someone-else" });
+
+        await Controller.OrderDetails("o1");
+
+        OrderViewModelServiceMock.VerifyNoOtherCalls();
     }
 }
