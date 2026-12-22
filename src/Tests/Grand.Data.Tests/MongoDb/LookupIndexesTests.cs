@@ -53,6 +53,23 @@ public class LookupIndexesTests
         AssertIndex(_orders, "OrderGuid_1", new BsonDocument("OrderGuid", 1));
     }
 
+    [TestMethod]
+    [DataRow("by_hand", false)]
+    [DataRow("OrderGuid_1", true)]
+    public async Task Create_IndexCreatedByHandWithOtherOptions_IsKeptAndTheRestCreated(string name, bool unique)
+    {
+        await _orders.Collection.Indexes.CreateOneAsync(new CreateIndexModel<Order>(
+            Builders<Order>.IndexKeys.Ascending(x => x.OrderGuid), new CreateIndexOptions { Name = name, Unique = unique }));
+
+        await Create();
+
+        var orderIndexes = _orders.Collection.Indexes.List().ToList();
+        Assert.HasCount(2, orderIndexes);
+        Assert.AreEqual(unique, orderIndexes.Single(x => x["name"] == name).GetValue("unique", false).ToBoolean());
+        AssertIndex(_paymentTransactions, "OrderGuid_1", new BsonDocument("OrderGuid", 1));
+        AssertIndex(_downloads, "DownloadGuid_1", new BsonDocument("DownloadGuid", 1));
+    }
+
     private Task Create()
     {
         return LookupIndexes.Create(_context, _queuedEmails, _orders, _paymentTransactions, _searchTerms, _giftVouchers,
