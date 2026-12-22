@@ -448,7 +448,8 @@ public class ProductViewModelService(
         if (!product.UseMultipleWarehouses)
             return;
 
-        var warehouses = await warehouseService.GetAllWarehouses(product.Stores.Count == 1 ? product.Stores.First() : null);
+        //the same warehouses the form lists: a row left out here would not be saved
+        var warehouses = await warehouseService.GetAllWarehouses(scope.DefaultStoreId);
 
         foreach (var warehouse in warehouses)
         {
@@ -808,6 +809,7 @@ public class ProductViewModelService(
         model.SampleDownloadId = product.SampleDownloadId;
         model.HasUserAgreement = product.HasUserAgreement;
         model.UserAgreementText = product.UserAgreementText;
+        model.UserFields = product.UserFields.ToList();
     }
 
     public virtual async Task<Product> UpdateProductModel(Product product, ProductModel model)
