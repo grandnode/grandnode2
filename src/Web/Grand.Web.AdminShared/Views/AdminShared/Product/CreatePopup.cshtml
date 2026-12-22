@@ -1,0 +1,29 @@
+@model ProductModel
+@{
+    ViewBag.Title = Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.AddNew"];
+    //CreateOrUpdate shows the quick-edit tabs and splits Additional into a tab per card
+    ViewData["QuickTabs"] = true;
+    var area = ViewContext.RouteData.Values["area"]?.ToString();
+}
+@* The create screen inside the product list's popup (an iframe): the same form, posted to the same
+   Create action, without the panel's menu and top bar (the empty sections below). Only the tabs a
+   product that does not exist yet can use are in the strip; the first save goes on in EditPopup. *@
+@section headermenu { }
+@section header { }
+@section popupwindow { }
+<form asp-area="@area" asp-controller="Product" asp-action="Create" method="post" id="product-form">
+    <input type="hidden" name="popup" value="true"/>
+    <admin-page sticky
+                title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.AddNew"]"
+                icon="bi-box">
+        <page-actions>
+            <button class="btn btn-primary" type="submit" name="save">
+                <i class="bi bi-check-lg"></i> @Loc[$"{Scope.ResourceKeyPrefix}.Common.Save"]
+            </button>
+        </page-actions>
+
+        <div class="grand-tabs-quick">
+            <partial name="Partials/CreateOrUpdate" model="Model"/>
+        </div>
+    </admin-page>
+</form>

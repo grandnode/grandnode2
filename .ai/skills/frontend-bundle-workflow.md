@@ -128,7 +128,7 @@ vueapp/src/
   main.js          entry point — registers views and behaviours
   views/           per-page Vue apps (19 files), mounted by Razor views
   behaviours/      DOM enhancement modules (22 files), no Vue dependency
-  theme/           axios-cart.js, common.js, push-notifications.js
+  theme/           axios-cart.js, common.js
   compat/          Vue 2 → 3 migration compatibility layer
 ```
 

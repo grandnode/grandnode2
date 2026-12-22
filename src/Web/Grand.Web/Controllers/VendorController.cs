@@ -128,6 +128,7 @@ public class VendorController : BasePublicController
         return View(model);
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [ActionName("ApplyVendor")]
     [DenySystemAccount]
@@ -136,6 +137,13 @@ public class VendorController : BasePublicController
     {
         if (!_vendorSettings.AllowCustomersToApplyForVendorAccount)
             return RedirectToRoute("HomePage");
+
+        if (!string.IsNullOrEmpty(_contextAccessor.WorkContext.CurrentCustomer.VendorId))
+            //already applied for vendor account
+            return View(new ApplyVendorModel {
+                DisableFormInput = true,
+                Result = _translationService.GetResource("Vendors.ApplyAccount.AlreadyApplied")
+            });
 
         if (ModelState.IsValid)
         {

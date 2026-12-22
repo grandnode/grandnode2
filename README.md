@@ -76,7 +76,7 @@ Windows, in Docker or Kubernetes - and extend with plugins and themes, without p
 - 🔍 **SEO-friendly** - clean URLs, meta tags, canonical URLs, XML sitemaps and schema.org JSON-LD with price, availability, rating, shipping and return policy
 - 🏷️ **Discounts and promotions** - coupon codes, discount rules, loyalty points, gift vouchers
 - 🎯 **Customer segmentation** - target customer groups and tags with content, prices and discounts
-- 📧 **Newsletters and messaging** - message templates, campaigns, push notifications
+- 📧 **Newsletters and messaging** - message templates, campaigns
 - 📊 **Analytics** - Google Analytics and Facebook Pixel integrations
 
 ### Look and feel

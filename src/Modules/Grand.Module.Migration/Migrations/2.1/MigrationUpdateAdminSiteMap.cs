@@ -34,7 +34,7 @@ public class MigrationUpdateAdminSiteMap : IMigration
                     PermissionSystemName.Affiliates, PermissionSystemName.NewsletterCategories,
                     PermissionSystemName.NewsletterSubscribers,
                     PermissionSystemName.Campaigns, PermissionSystemName.Discounts,
-                    PermissionSystemName.PushNotifications,
+                    "ManagePushNotifications",
                     PermissionSystemName.Affiliates, PermissionSystemName.Documents, PermissionSystemName.GiftVouchers,
                     PermissionSystemName.ContactAttributes
                 };

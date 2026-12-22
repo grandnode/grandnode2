@@ -291,6 +291,54 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         _productViewModelServiceMock.Verify(s => s.InsertProductModel(It.IsAny<ProductModel>()), Times.Never);
     }
 
+    [TestMethod]
+    public async Task CreateGet_Popup_ShowsThePopupView()
+    {
+        var result = await _controller.Create(popup: true);
+
+        var view = (ViewResult)result;
+        Assert.AreEqual("CreatePopup", view.ViewName);
+        Assert.IsInstanceOfType<ProductModel>(view.Model);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_Popup_Success_ContinuesInTheEditPopup()
+    {
+        _productViewModelServiceMock.Setup(s => s.InsertProductModel(It.IsAny<ProductModel>()))
+            .ReturnsAsync(new Product { Id = "p9" });
+
+        var result = await _controller.Create(new ProductModel(), continueEditing: false, popup: true);
+
+        var redirect = (RedirectToActionResult)result;
+        Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
+        Assert.AreEqual("p9", redirect.RouteValues["id"]);
+        Assert.AreEqual(true, redirect.RouteValues["popup"]);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_Popup_Invalid_StaysInThePopup()
+    {
+        _productViewModelServiceMock.Setup(s => s.StockChangeRefused(It.IsAny<ProductModel>()))
+            .ReturnsAsync("only through documents");
+
+        var result = await _controller.Create(new ProductModel(), continueEditing: false, popup: true);
+
+        Assert.AreEqual("CreatePopup", ((ViewResult)result).ViewName);
+        _productViewModelServiceMock.Verify(s => s.InsertProductModel(It.IsAny<ProductModel>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_NoPopup_Success_StillRedirectsToList()
+    {
+        _productViewModelServiceMock.Setup(s => s.InsertProductModel(It.IsAny<ProductModel>()))
+            .ReturnsAsync(new Product { Id = "p9" });
+
+        var result = await _controller.Create(new ProductModel(), continueEditing: false);
+
+        Assert.AreEqual("List", ((RedirectToActionResult)result).ActionName);
+    }
+
     // --- Delete --------------------------------------------------------------------------------------
 
     [TestMethod]
