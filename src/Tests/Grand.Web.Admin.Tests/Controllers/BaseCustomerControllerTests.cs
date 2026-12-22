@@ -488,7 +488,8 @@ public class BaseCustomerControllerTests
 
         var result = await Controller.OrderDetails("o1", orderServiceMock.Object,
             new Mock<Grand.Web.AdminShared.Interfaces.IOrderViewModelService>().Object,
-            new Mock<Grand.Business.Core.Interfaces.Common.Security.IPermissionService>().Object);
+            new Mock<Grand.Business.Core.Interfaces.Common.Security.IPermissionService>().Object,
+            new Mock<IAdminDataScope<Grand.Domain.Orders.Order>>().Object);
 
         var json = result as JsonResult;
         var data = json.Value as DataSourceResult;
@@ -506,20 +507,21 @@ public class BaseCustomerControllerTests
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             Controller.OrderDetails("missing", orderServiceMock.Object,
-                new Mock<Grand.Web.AdminShared.Interfaces.IOrderViewModelService>().Object, permissionServiceMock.Object));
+                new Mock<Grand.Web.AdminShared.Interfaces.IOrderViewModelService>().Object, permissionServiceMock.Object,
+                new Mock<IAdminDataScope<Grand.Domain.Orders.Order>>().Object));
     }
 
     [TestMethod]
-    public async Task GetCartList_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task GetCartList_GlobalScope_CustomerInScope_CallsService()
     {
         ScopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        SetupCustomer("any-customer-id", hasAccess: true);
         CustomerViewModelServiceMock.Setup(v => v.PrepareShoppingCartItemModel("any-customer-id", 1))
             .ReturnsAsync(new List<Grand.Web.AdminShared.Models.ShoppingCart.ShoppingCartItemModel>());
 
         var result = await Controller.GetCartList("any-customer-id", 1);
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]
@@ -547,9 +549,12 @@ public class BaseCustomerControllerTests
     }
 
     [TestMethod]
-    public async Task DeleteProductPrice_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task DeleteProductPrice_GlobalScope_CustomerInScope_CallsService()
     {
         ScopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        SetupCustomer("c1", hasAccess: true);
+        CustomerProductServiceMock.Setup(s => s.GetCustomerProductPriceById("pp1"))
+            .ReturnsAsync(new CustomerProductPrice { Id = "pp1", CustomerId = "c1" });
         CustomerViewModelServiceMock.Setup(v => v.DeleteProductPrice("pp1")).Returns(Task.CompletedTask);
 
         var result = await Controller.DeleteProductPrice("pp1");
@@ -620,16 +625,16 @@ public class BaseCustomerControllerTests
     }
 
     [TestMethod]
-    public async Task ProductsPrice_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task ProductsPrice_GlobalScope_CustomerInScope_CallsService()
     {
         ScopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        SetupCustomer("c1", hasAccess: true);
         CustomerViewModelServiceMock.Setup(v => v.PrepareProductPriceModel("c1", 1, 10))
             .ReturnsAsync((Enumerable.Empty<CustomerModel.ProductPriceModel>(), 0));
 
         var result = await Controller.ProductsPrice(new DataSourceRequest { Page = 1, PageSize = 10 }, "c1");
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
         CustomerViewModelServiceMock.Verify(v => v.PrepareProductPriceModel("c1", 1, 10), Times.Once);
     }
 
@@ -649,16 +654,16 @@ public class BaseCustomerControllerTests
     }
 
     [TestMethod]
-    public async Task PersonalizedProducts_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task PersonalizedProducts_GlobalScope_CustomerInScope_CallsService()
     {
         ScopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        SetupCustomer("c1", hasAccess: true);
         CustomerViewModelServiceMock.Setup(v => v.PreparePersonalizedProducts("c1", 1, 10))
             .ReturnsAsync((Enumerable.Empty<CustomerModel.ProductModel>(), 0));
 
         var result = await Controller.PersonalizedProducts(new DataSourceRequest { Page = 1, PageSize = 10 }, "c1");
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
         CustomerViewModelServiceMock.Verify(v => v.PreparePersonalizedProducts("c1", 1, 10), Times.Once);
     }
 
@@ -679,9 +684,10 @@ public class BaseCustomerControllerTests
     }
 
     [TestMethod]
-    public async Task ReviewList_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task ReviewList_GlobalScope_CustomerInScope_CallsService()
     {
         ScopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        SetupCustomer("c1", hasAccess: true);
         ProductReviewServiceMock.Setup(s => s.GetAllProductReviews(
                 "c1", null, null, null, "", null, "", 0, 10))
             .ReturnsAsync(new Grand.Domain.PagedList<Grand.Domain.Catalog.ProductReview>(
@@ -690,13 +696,13 @@ public class BaseCustomerControllerTests
         var result = await Controller.ReviewList("c1", new DataSourceRequest { Page = 1, PageSize = 10 });
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]
-    public async Task OutOfStockSubscriptionList_GlobalScope_NoOwnershipCheck()
+    public async Task OutOfStockSubscriptionList_GlobalScope_CustomerInScope_CallsService()
     {
         ScopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        SetupCustomer("c1", hasAccess: true);
         CustomerViewModelServiceMock
             .Setup(v => v.PrepareOutOfStockSubscriptionModel("c1", 1, 10))
             .ReturnsAsync((Enumerable.Empty<CustomerModel.OutOfStockSubscriptionModel>(), 0));
@@ -705,6 +711,126 @@ public class BaseCustomerControllerTests
             new DataSourceRequest { Page = 1, PageSize = 10 }, "c1");
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
+    }
+
+    private void SetupCustomer(string id, bool hasAccess)
+    {
+        var customer = new Customer { Id = id };
+        CustomerServiceMock.Setup(s => s.GetCustomerById(id)).ReturnsAsync(customer);
+        ScopeMock.Setup(s => s.HasAccess(customer)).ReturnsAsync(hasAccess);
+    }
+
+    private static void AssertEmpty(IActionResult result)
+    {
+        var data = (result as JsonResult)?.Value as DataSourceResult;
+        Assert.IsNotNull(data);
+        Assert.AreEqual(0, data.Total);
+        Assert.IsNull(data.Data);
+    }
+
+    // The Admin panel has no store scope, but a sales manager still reaches only the assigned customers.
+
+    [TestMethod]
+    public async Task TabLists_GlobalScope_CustomerOutOfScope_ReturnEmpty()
+    {
+        SetupCustomer("c1", hasAccess: false);
+        var command = new DataSourceRequest { Page = 1, PageSize = 10 };
+        CustomerViewModelServiceMock.Setup(v => v.PrepareShoppingCartItemModel("c1", 1))
+            .ReturnsAsync(new List<Grand.Web.AdminShared.Models.ShoppingCart.ShoppingCartItemModel>());
+        CustomerViewModelServiceMock.Setup(v => v.PrepareProductPriceModel("c1", 1, 10))
+            .ReturnsAsync((new List<CustomerModel.ProductPriceModel> { new() }, 1));
+        CustomerViewModelServiceMock.Setup(v => v.PreparePersonalizedProducts("c1", 1, 10))
+            .ReturnsAsync((new List<CustomerModel.ProductModel> { new() }, 1));
+        CustomerViewModelServiceMock.Setup(v => v.PrepareOutOfStockSubscriptionModel("c1", 1, 10))
+            .ReturnsAsync((new List<CustomerModel.OutOfStockSubscriptionModel> { new() }, 1));
+        ProductReviewServiceMock.Setup(s => s.GetAllProductReviews("c1", null, null, null, "", null, "", 0, 10))
+            .ReturnsAsync(new Grand.Domain.PagedList<Grand.Domain.Catalog.ProductReview>(
+                new List<Grand.Domain.Catalog.ProductReview>(), 0, 10, 0));
+
+        AssertEmpty(await Controller.GetCartList("c1", 1));
+        AssertEmpty(await Controller.ProductsPrice(command, "c1"));
+        AssertEmpty(await Controller.PersonalizedProducts(command, "c1"));
+        AssertEmpty(await Controller.OutOfStockSubscriptionList(command, "c1"));
+        AssertEmpty(await Controller.ReviewList("c1", command));
+        CustomerViewModelServiceMock.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task ProductChanges_GlobalScope_CustomerOutOfScope_ChangeNothing()
+    {
+        SetupCustomer("c1", hasAccess: false);
+        CustomerProductServiceMock.Setup(s => s.GetCustomerProductPriceById("pp1"))
+            .ReturnsAsync(new CustomerProductPrice { Id = "pp1", CustomerId = "c1" });
+        CustomerProductServiceMock.Setup(s => s.GetCustomerProduct("cp1"))
+            .ReturnsAsync(new CustomerProduct { Id = "cp1", CustomerId = "c1" });
+
+        await Controller.UpdateProductPrice(new CustomerModel.ProductPriceModel { Id = "pp1" });
+        await Controller.DeleteProductPrice("pp1");
+        await Controller.UpdatePersonalizedProduct(new CustomerModel.ProductModel { Id = "cp1" });
+        await Controller.DeletePersonalizedProduct("cp1");
+        await Controller.ProductAddPopup("c1", false, new CustomerModel.AddProductModel { SelectedProductIds = ["p1"] });
+
+        CustomerViewModelServiceMock.VerifyNoOtherCalls();
+        CustomerProductServiceMock.Verify(s => s.DeleteCustomerProductPrice(It.IsAny<CustomerProductPrice>()), Times.Never);
+        CustomerProductServiceMock.Verify(s => s.DeleteCustomerProduct(It.IsAny<CustomerProduct>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ProductAddPopup_Get_GlobalScope_CustomerOutOfScope_RedirectsToList()
+    {
+        SetupCustomer("c1", hasAccess: false);
+
+        var redirect = await Controller.ProductAddPopup("c1") as RedirectToActionResult;
+
+        Assert.IsNotNull(redirect);
+        Assert.AreEqual("List", redirect.ActionName);
+    }
+
+    [TestMethod]
+    public async Task ReviewDelete_GlobalScope_CustomerOutOfScope_ThrowsArgumentException()
+    {
+        SetupCustomer("c1", hasAccess: false);
+        ProductReviewServiceMock.Setup(s => s.GetProductReviewById("r1"))
+            .ReturnsAsync(new Grand.Domain.Catalog.ProductReview { Id = "r1", CustomerId = "c1" });
+
+        await Assert.ThrowsAsync<ArgumentException>(() => Controller.ReviewDelete("r1"));
+    }
+
+    [TestMethod]
+    public async Task OrderList_GlobalScope_CustomerOutOfScope_ReturnsEmpty()
+    {
+        SetupCustomer("c1", hasAccess: false);
+        var permissionServiceMock = new Mock<Grand.Business.Core.Interfaces.Common.Security.IPermissionService>();
+        permissionServiceMock.Setup(p => p.Authorize(Grand.Domain.Permissions.StandardPermission.ManageOrders)).ReturnsAsync(true);
+        var orderViewModelServiceMock = new Mock<Grand.Web.AdminShared.Interfaces.IOrderViewModelService>();
+        orderViewModelServiceMock
+            .Setup(v => v.PrepareOrderModel(It.IsAny<Grand.Web.AdminShared.Models.Orders.OrderListModel>(), 1, 10))
+            .ReturnsAsync((new List<Grand.Web.AdminShared.Models.Orders.OrderModel> { new() }, 1));
+
+        AssertEmpty(await Controller.OrderList("c1", new DataSourceRequest { Page = 1, PageSize = 10 },
+            new Mock<Grand.Business.Core.Interfaces.Checkout.Orders.IOrderService>().Object,
+            orderViewModelServiceMock.Object, permissionServiceMock.Object));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task OrderDetails_GlobalScope_FollowsTheOrderScope(bool hasAccess)
+    {
+        var order = new Grand.Domain.Orders.Order { Id = "o1" };
+        var permissionServiceMock = new Mock<Grand.Business.Core.Interfaces.Common.Security.IPermissionService>();
+        permissionServiceMock.Setup(p => p.Authorize(Grand.Domain.Permissions.StandardPermission.ManageOrders)).ReturnsAsync(true);
+        var orderServiceMock = new Mock<Grand.Business.Core.Interfaces.Checkout.Orders.IOrderService>();
+        orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        var orderViewModelServiceMock = new Mock<Grand.Web.AdminShared.Interfaces.IOrderViewModelService>();
+        var orderScopeMock = new Mock<IAdminDataScope<Grand.Domain.Orders.Order>>();
+        orderScopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(hasAccess);
+
+        await Controller.OrderDetails("o1", orderServiceMock.Object, orderViewModelServiceMock.Object,
+            permissionServiceMock.Object, orderScopeMock.Object);
+
+        orderViewModelServiceMock.Verify(
+            v => v.PrepareOrderDetailsModel(It.IsAny<Grand.Web.AdminShared.Models.Orders.OrderModel>(), order),
+            hasAccess ? Times.Once : Times.Never);
     }
 }

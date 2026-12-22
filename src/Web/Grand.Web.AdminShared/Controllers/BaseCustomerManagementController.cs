@@ -60,6 +60,9 @@ public abstract class BaseCustomerManagementController(
     [HttpPost]
     public async Task<IActionResult> ContactFormList(DataSourceRequest command, string customerId)
     {
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
+
         var (contactFormModels, totalCount) =
             await CustomerViewModelService.PrepareContactFormModel(customerId, command.Page, command.PageSize);
         var gridModel = new DataSourceResult { Data = contactFormModels.ToList(), Total = totalCount };

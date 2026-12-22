@@ -572,15 +572,11 @@ public abstract class BaseCustomerController(
         [FromServices] Grand.Web.AdminShared.Interfaces.IOrderViewModelService orderViewModelService,
         [FromServices] IPermissionService permissionService)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
-        else if (!await permissionService.Authorize(StandardPermission.ManageOrders))
-        {
+        if (scope.DefaultStoreId is null && !await permissionService.Authorize(StandardPermission.ManageOrders))
             return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var model = new Grand.Web.AdminShared.Models.Orders.OrderListModel {
             CustomerId = customerId, StoreId = scope.DefaultStoreId ?? ""
@@ -595,23 +591,17 @@ public abstract class BaseCustomerController(
     public async Task<IActionResult> OrderDetails(string orderId,
         [FromServices] Grand.Business.Core.Interfaces.Checkout.Orders.IOrderService orderService,
         [FromServices] Grand.Web.AdminShared.Interfaces.IOrderViewModelService orderViewModelService,
-        [FromServices] IPermissionService permissionService)
+        [FromServices] IPermissionService permissionService,
+        [FromServices] IAdminDataScope<Grand.Domain.Orders.Order> orderScope)
     {
-        Grand.Domain.Orders.Order order;
-        if (scope.DefaultStoreId is null)
-        {
-            if (!await permissionService.Authorize(StandardPermission.ManageOrders))
-                return Json(new DataSourceResult { Data = null, Total = 0 });
+        if (scope.DefaultStoreId is null && !await permissionService.Authorize(StandardPermission.ManageOrders))
+            return Json(new DataSourceResult { Data = null, Total = 0 });
 
-            order = await orderService.GetOrderById(orderId);
-            if (order == null) throw new ArgumentException("No order found with the specified id");
-        }
-        else
-        {
-            order = await orderService.GetOrderById(orderId);
-            if (order == null || order.StoreId != scope.DefaultStoreId)
-                return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        var order = await orderService.GetOrderById(orderId);
+        if (order == null && scope.DefaultStoreId is null)
+            throw new ArgumentException("No order found with the specified id");
+        if (order == null || !await orderScope.HasAccess(order))
+            return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var ordermodel = new Grand.Web.AdminShared.Models.Orders.OrderModel();
         await orderViewModelService.PrepareOrderDetailsModel(ordermodel, order);
@@ -627,11 +617,8 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> ReviewList(string customerId, DataSourceRequest command)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var productReviews = await productReviewService.GetAllProductReviews(customerId, null,
             null, null, "", scope.DefaultStoreId, "", command.Page - 1, command.PageSize);
@@ -655,6 +642,8 @@ public abstract class BaseCustomerController(
         if (productReview == null) throw new ArgumentException("No review found with the specified id", nameof(id));
         if (scope.DefaultStoreId is not null && productReview.StoreId != scope.DefaultStoreId)
             throw new ArgumentException("No review found with the specified id", nameof(id));
+        if (!await HasAccessToCustomer(productReview.CustomerId))
+            throw new ArgumentException("No review found with the specified id", nameof(id));
 
         await productReviewViewModelService.DeleteProductReview(productReview);
         return new JsonResult("");
@@ -668,12 +657,8 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> GetCartList(string customerId, int cartTypeId)
     {
-        // Admin's original never checked ownership here at all — preserved exactly, see task note.
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var cart = await customerViewModelService.PrepareShoppingCartItemModel(customerId, cartTypeId);
         var gridModel = new DataSourceResult { Data = cart, Total = cart.Count };
@@ -719,11 +704,8 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> ProductsPrice(DataSourceRequest command, string customerId)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var (productPriceModels, totalCount) =
             await customerViewModelService.PrepareProductPriceModel(customerId, command.Page, command.PageSize);
@@ -735,11 +717,8 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> PersonalizedProducts(DataSourceRequest command, string customerId)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var (productModels, totalCount) =
             await customerViewModelService.PreparePersonalizedProducts(customerId, command.Page, command.PageSize);
@@ -750,11 +729,8 @@ public abstract class BaseCustomerController(
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     public async Task<IActionResult> ProductAddPopup(string customerId)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return denied;
-        }
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return denied;
 
         var model = await customerViewModelService.PrepareCustomerModelAddProductModel();
         return View(model);
@@ -774,11 +750,8 @@ public abstract class BaseCustomerController(
     public async Task<IActionResult> ProductAddPopup(string customerId, bool personalized,
         CustomerModel.AddProductModel model)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Content("");
-        }
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Content("");
 
         if (model.SelectedProductIds != null)
             await customerViewModelService.InsertCustomerAddProductModel(customerId, personalized, model);
@@ -789,12 +762,9 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> UpdateProductPrice(CustomerModel.ProductPriceModel model)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var productPrice = await customerProductService.GetCustomerProductPriceById(model.Id);
-            if (productPrice == null || !await HasAccessToCustomer(productPrice.CustomerId))
-                return new JsonResult("");
-        }
+        var productPrice = await customerProductService.GetCustomerProductPriceById(model.Id);
+        if (productPrice == null || !await HasAccessToCustomer(productPrice.CustomerId))
+            return new JsonResult("");
 
         await customerViewModelService.UpdateProductPrice(model);
         return new JsonResult("");
@@ -804,15 +774,9 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> DeleteProductPrice(string id)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var productPrice = await customerProductService.GetCustomerProductPriceById(id);
-            if (productPrice == null || !await HasAccessToCustomer(productPrice.CustomerId))
-                return new JsonResult("");
-
-            await customerProductService.DeleteCustomerProductPrice(productPrice);
+        var productPrice = await customerProductService.GetCustomerProductPriceById(id);
+        if (productPrice == null || !await HasAccessToCustomer(productPrice.CustomerId))
             return new JsonResult("");
-        }
 
         await customerViewModelService.DeleteProductPrice(id);
         return new JsonResult("");
@@ -822,12 +786,9 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> UpdatePersonalizedProduct(CustomerModel.ProductModel model)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var customerProduct = await customerProductService.GetCustomerProduct(model.Id);
-            if (customerProduct == null || !await HasAccessToCustomer(customerProduct.CustomerId))
-                return new JsonResult("");
-        }
+        var customerProduct = await customerProductService.GetCustomerProduct(model.Id);
+        if (customerProduct == null || !await HasAccessToCustomer(customerProduct.CustomerId))
+            return new JsonResult("");
 
         await customerViewModelService.UpdatePersonalizedProduct(model);
         return new JsonResult("");
@@ -837,18 +798,10 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> DeletePersonalizedProduct(string id)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var customerProduct = await customerProductService.GetCustomerProduct(id);
-            if (customerProduct == null || !await HasAccessToCustomer(customerProduct.CustomerId))
-                return new JsonResult("");
-
-            await customerProductService.DeleteCustomerProduct(customerProduct);
+        var customerProduct = await customerProductService.GetCustomerProduct(id);
+        if (customerProduct == null || !await HasAccessToCustomer(customerProduct.CustomerId))
             return new JsonResult("");
-        }
 
-        // Admin's original convenience method, preserved for the global-scope branch (still present
-        // on ICustomerViewModelService — no need to fall back to a two-step Get+Delete).
         await customerViewModelService.DeletePersonalizedProduct(id);
         return new JsonResult("");
     }
@@ -861,11 +814,8 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> OutOfStockSubscriptionList(DataSourceRequest command, string customerId)
     {
-        if (scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        var (_, denied) = await LoadAuthorizedCustomer(customerId);
+        if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var (outOfStockSubscriptionModels, totalCount) =
             await customerViewModelService.PrepareOutOfStockSubscriptionModel(customerId, command.Page, command.PageSize);
