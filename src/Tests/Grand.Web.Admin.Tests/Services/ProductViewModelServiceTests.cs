@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Directory;
@@ -132,7 +133,7 @@ public class ProductViewModelServiceTests
             _productServiceMock.Object,
             new Mock<IPictureService>().Object,
             new Mock<IProductAttributeService> { DefaultValue = DefaultValue.Mock }.Object,
-            new Mock<IProductTagService>().Object,
+            _productTagServiceMock.Object,
             currencyServiceMock.Object,
             _measureServiceMock.Object,
             new Mock<IDateTimeService>().Object,
@@ -168,6 +169,7 @@ public class ProductViewModelServiceTests
 
     private readonly Mock<IProductUnitService> _productUnitServiceMock = new();
     private readonly Mock<IDownloadService> _downloadServiceMock = new();
+    private readonly Mock<IProductTagService> _productTagServiceMock = new();
     private readonly Mock<IWarehouseLocationService> _locationServiceMock = new();
     private readonly Mock<IProductReservationService> _productReservationServiceMock = new();
 
@@ -940,5 +942,213 @@ public class ProductViewModelServiceTests
 
         Assert.AreEqual("vendor2", result.VendorId,
             "Admin should keep being able to reassign a product's vendor ownership via the edit form.");
+    }
+
+    /// <summary>
+    ///     A saved product with every field filled in: the discount, the tag and the customer group are all "stored"
+    /// </summary>
+    private Product StoredProduct()
+    {
+        var product = new Product { Id = "p1" };
+        foreach (var property in typeof(Product).GetProperties()
+                     .Where(x => x.Name != nameof(Product.Id) && x.SetMethod is { IsPublic: true }))
+        {
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (type == typeof(string)) property.SetValue(product, "stored");
+            else if (type == typeof(bool)) property.SetValue(product, true);
+            else if (type == typeof(DateTime)) property.SetValue(product, new DateTime(2026, 1, 1));
+            else if (type.IsEnum) property.SetValue(product, Enum.GetValues(type).GetValue(1));
+            else if (type.IsPrimitive) property.SetValue(product, Convert.ChangeType(7, type));
+            else if (type == typeof(IList<string>)) property.SetValue(product, new List<string> { "stored" });
+        }
+
+        product.AppliedDiscounts.Add("stored");
+        product.ProductTags.Add("stored");
+
+        _discountServiceMock.Setup(d => d.GetDiscountsQuery(It.IsAny<DiscountType?>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount> { new() { Id = "stored" }, new() { Id = "posted" } });
+        _productTagServiceMock.Setup(t => t.GetProductTagByName(It.IsAny<string>()))
+            .ReturnsAsync((string name) => new ProductTag { Name = name });
+        _productTagServiceMock.Setup(t => t.DetachProductTag(It.IsAny<ProductTag>(), product.Id))
+            .Callback((ProductTag tag, string _) => product.ProductTags.Remove(tag.Name))
+            .Returns(Task.CompletedTask);
+        _productTagServiceMock.Setup(t => t.AttachProductTag(It.IsAny<ProductTag>(), product.Id))
+            .Callback((ProductTag tag, string _) => product.ProductTags.Add(tag.Name))
+            .Returns(Task.CompletedTask);
+        return product;
+    }
+
+    private static ProductModel PostedModel() => new() {
+        Id = "p1", Name = "posted", VendorId = "posted", CustomerGroups = ["posted"], Stores = ["posted"],
+        ShowOnHomePage = false, BestSeller = false, DisplayOrder = 1, ProductTags = "posted",
+        SelectedDiscountIds = ["posted"], IsDownload = false, DownloadId = "posted", SampleDownloadId = "posted",
+        MaxNumberOfDownloads = 1, UserAgreementText = "posted"
+    };
+
+    private void PanelScope(string panel)
+    {
+        if (panel == "Vendor") _scopeMock.Setup(s => s.DefaultVendorId).Returns("stored");
+        if (panel == "Store") _scopeMock.Setup(s => s.DefaultStoreId).Returns("stored");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task UpdateProductModel_VendorPanel_KeepsTheFieldsTheFormDoesNotShow(bool posted)
+    {
+        PanelScope("Vendor");
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product, posted ? PostedModel() : new ProductModel());
+
+        Assert.AreEqual("stored", product.Stores.Single());
+        Assert.IsTrue(product.LimitedToStores);
+        Assert.AreEqual("stored", product.CustomerGroups.Single());
+        Assert.IsTrue(product.LimitedToGroups);
+        Assert.AreEqual("stored", product.VendorId);
+        Assert.IsTrue(product.ShowOnHomePage);
+        Assert.IsTrue(product.BestSeller);
+        Assert.AreEqual(7, product.DisplayOrder);
+        Assert.AreEqual("stored", product.ProductTags.Single());
+        Assert.AreEqual("stored", product.AppliedDiscounts.Single());
+        Assert.IsTrue(product.IsDownload);
+        Assert.AreEqual("stored", product.DownloadId);
+        Assert.AreEqual("stored", product.SampleDownloadId);
+        Assert.AreEqual(7, product.MaxNumberOfDownloads);
+        Assert.AreEqual("stored", product.UserAgreementText);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task UpdateProductModel_StorePanel_KeepsTheFieldsTheFormDoesNotShow(bool posted)
+    {
+        PanelScope("Store");
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product, posted ? PostedModel() : new ProductModel());
+
+        Assert.AreEqual("stored", product.VendorId);
+        Assert.AreEqual("stored", product.CustomerGroups.Single());
+        Assert.IsTrue(product.LimitedToGroups);
+        Assert.AreEqual("stored", product.Stores.Single());
+        Assert.IsTrue(product.LimitedToStores);
+    }
+
+    [TestMethod]
+    [DataRow("Admin")]
+    [DataRow("Store")]
+    [DataRow("Vendor")]
+    public async Task UpdateProductModel_FieldsTheFormShows_AreChangedAndCleared(string panel)
+    {
+        PanelScope(panel);
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product,
+            new ProductModel { Id = "p1", Name = "posted", Price = 3 });
+
+        Assert.AreEqual("posted", product.Name);
+        Assert.AreEqual(3, product.Price);
+        Assert.IsNull(product.ShortDescription);
+        Assert.IsNull(product.Sku);
+        Assert.IsNull(product.BrandId);
+        Assert.IsNull(product.AvailableEndDateTimeUtc);
+        Assert.IsFalse(product.Published);
+    }
+
+    [TestMethod]
+    [DataRow("Admin")]
+    [DataRow("Store")]
+    public async Task UpdateProductModel_FieldsTheVendorFormDoesNotShow_AreClearedInTheOtherPanels(string panel)
+    {
+        PanelScope(panel);
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product, new ProductModel());
+
+        Assert.IsFalse(product.ShowOnHomePage);
+        Assert.IsFalse(product.BestSeller);
+        Assert.AreEqual(0, product.DisplayOrder);
+        Assert.IsEmpty(product.ProductTags);
+        Assert.IsEmpty(product.AppliedDiscounts);
+        Assert.IsFalse(product.IsDownload);
+        Assert.IsNull(product.DownloadId);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_AdminPanel_SavesEveryPostedField()
+    {
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product,
+            new ProductModel { VendorId = "posted", CustomerGroups = ["posted"], Stores = null });
+
+        Assert.AreEqual("posted", product.VendorId);
+        Assert.AreEqual("posted", product.CustomerGroups.Single());
+        Assert.IsTrue(product.LimitedToGroups);
+        Assert.IsFalse(product.LimitedToStores);
+    }
+
+    /// <summary>
+    ///     Reads the panel's own views: a field added to the model and not to the form of a panel fails here until
+    ///     UpdateProductModel keeps it. An empty post stands for the form that leaves the field out.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Admin")]
+    [DataRow("Store")]
+    [DataRow("Vendor")]
+    public async Task UpdateProductModel_EmptyPost_ChangesOnlyFieldsFoundInThePanelsViews(string panel)
+    {
+        PanelScope(panel);
+        var shown = FieldsInProductForm(panel);
+        Assert.Contains(nameof(ProductModel.StockQuantity), shown);
+        var product = StoredProduct();
+        var before = Values(product);
+
+        await _productViewModelService.UpdateProductModel(product, new ProductModel());
+
+        var after = Values(product);
+        var lost = before.Keys.Where(x => before[x] != after[x] && !shown.Contains(ModelField(x))).ToList();
+        Assert.IsEmpty(lost, $"Not in the {panel} form, yet changed by its save: {string.Join(", ", lost)}");
+    }
+
+    private static Dictionary<string, string> Values(Product product) => typeof(Product).GetProperties()
+        .ToDictionary(x => x.Name, x => System.Text.Json.JsonSerializer.Serialize(x.GetValue(product)));
+
+    private static string ModelField(string productField) => productField switch {
+        nameof(Product.LimitedToStores) => nameof(ProductModel.Stores),
+        nameof(Product.LimitedToGroups) => nameof(ProductModel.CustomerGroups),
+        nameof(Product.AppliedDiscounts) => nameof(ProductModel.SelectedDiscountIds),
+        _ => productField.EndsWith("Utc") ? productField[..^3] : productField
+    };
+
+    private static HashSet<string> FieldsInProductForm(string panel)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "GrandNode.slnx"))) root = root.Parent;
+        Assert.IsNotNull(root);
+        var web = Path.Combine(root.FullName, "src", "Web");
+        string[] folders = [
+            Path.Combine(web, $"Grand.Web.{panel}", "Areas", panel, "Views", "Product"),
+            Path.Combine(web, "Grand.Web.AdminShared", "Views", "AdminShared", "Product")
+        ];
+
+        var fields = new HashSet<string>();
+        var read = new HashSet<string>();
+        var views = new Queue<string>(["Edit"]);
+        while (views.TryDequeue(out var view))
+        {
+            //the panel's own view goes before the shared one
+            var path = folders.Select(x => Path.Combine(x, view + ".cshtml")).FirstOrDefault(File.Exists);
+            if (path == null || !read.Add(path)) continue;
+            var markup = Regex.Replace(File.ReadAllText(path), @"@\*.*?\*@", "", RegexOptions.Singleline);
+            foreach (System.Text.RegularExpressions.Match match in Regex.Matches(markup, @"asp-for=""@?(?:Model\.)?(\w+)|<input[^>]* name=""(\w+)"""))
+                fields.Add(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value);
+            foreach (System.Text.RegularExpressions.Match match in Regex.Matches(markup, @"<partial name=""([^""]+)"""))
+                views.Enqueue(match.Groups[1].Value);
+        }
+
+        return fields;
     }
 }

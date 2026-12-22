@@ -789,8 +789,41 @@ public class ProductViewModelService(
         return product;
     }
 
+    /// <summary>
+    ///     Puts the stored values into the fields the panel's product form does not show, whatever was posted for
+    ///     them. The main panel shows every field; the store and vendor forms leave out the ones below. Tags are not
+    ///     here: UpdateProductModel leaves them alone where the form has none.
+    /// </summary>
+    private void KeepFieldsNotShown(Product product, ProductModel model)
+    {
+        var vendorPanel = scope.DefaultVendorId is not null;
+        if (!vendorPanel && scope.DefaultStoreId is null) return;
+
+        model.VendorId = product.VendorId;
+        model.CustomerGroups = product.CustomerGroups.ToArray();
+        model.Stores = product.Stores.ToArray();
+        if (!vendorPanel) return;
+
+        model.ShowOnHomePage = product.ShowOnHomePage;
+        model.BestSeller = product.BestSeller;
+        model.DisplayOrder = product.DisplayOrder;
+        model.SelectedDiscountIds = product.AppliedDiscounts.ToArray();
+        model.IsDownload = product.IsDownload;
+        model.DownloadId = product.DownloadId;
+        model.UnlimitedDownloads = product.UnlimitedDownloads;
+        model.MaxNumberOfDownloads = product.MaxNumberOfDownloads;
+        model.DownloadExpirationDays = product.DownloadExpirationDays;
+        model.DownloadActivationTypeId = (int)product.DownloadActivationTypeId;
+        model.HasSampleDownload = product.HasSampleDownload;
+        model.SampleDownloadId = product.SampleDownloadId;
+        model.HasUserAgreement = product.HasUserAgreement;
+        model.UserAgreementText = product.UserAgreementText;
+    }
+
     public virtual async Task<Product> UpdateProductModel(Product product, ProductModel model)
     {
+        KeepFieldsNotShown(product, model);
+
         var prevDownloadId = product.DownloadId;
         var prevSampleDownloadId = product.SampleDownloadId;
         var storedProductCost = product.ProductCost;
@@ -851,8 +884,9 @@ public class ProductViewModelService(
 
         //search engine name
         await seNameService.SaveSeName(product);
-        //tags
-        await SaveProductTags(product, ParseProductTags(model.ProductTags));
+        //tags, which the vendor form does not show
+        if (scope.DefaultVendorId is null)
+            await SaveProductTags(product, ParseProductTags(model.ProductTags));
         //warehouses
         await SaveProductWarehouseInventory(product, model.ProductWarehouseInventoryModels);
         //picture seo names
