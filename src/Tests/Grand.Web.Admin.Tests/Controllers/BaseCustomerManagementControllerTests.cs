@@ -15,6 +15,7 @@ using Grand.Infrastructure;
 using Grand.Infrastructure.Configuration;
 using Grand.Web.AdminShared.Controllers;
 using Grand.Web.AdminShared.Interfaces;
+using Grand.Web.Common.DataSource;
 using Grand.Web.AdminShared.Models.Customers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -278,5 +279,19 @@ public class BaseCustomerManagementControllerTests
         _controller.CheckTwoFactorEnabledWarningPublic(existing, model);
 
         Assert.IsFalse(_controller.TempData.ContainsKey("grand.notifications.Warning"));
+    }
+
+    [TestMethod]
+    public async Task ContactFormList_CustomerOutOfScope_ReturnsEmpty()
+    {
+        var foreign = new Customer { Id = "foreign" };
+        _customerServiceMock.Setup(s => s.GetCustomerById("foreign")).ReturnsAsync(foreign);
+        _scopeMock.Setup(s => s.HasAccess(foreign)).ReturnsAsync(false);
+
+        var result = await _controller.ContactFormList(new DataSourceRequest { Page = 1, PageSize = 10 }, "foreign");
+
+        Assert.AreEqual(0, ((result as JsonResult)?.Value as DataSourceResult)?.Total);
+        _customerViewModelServiceMock.Verify(
+            v => v.PrepareContactFormModel(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
     }
 }
