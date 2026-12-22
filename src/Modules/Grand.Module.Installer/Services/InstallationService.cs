@@ -958,6 +958,10 @@ public partial class InstallationService : IInstallationService
         await dbContext.CreateIndex(_orderApprovalRepository,
             OrderBuilder<OrderApproval>.Create().Ascending(x => x.OrderId), "OrderId");
 
+        //unsent e-mails, order guid, search keyword, gift voucher code and download guid
+        await LookupIndexes.Create(dbContext, _queuedEmailRepository, _orderRepository, _paymentTransactionRepository,
+            _searchtermRepository, _giftVoucherRepository, _downloadRepository);
+
         //audit log: the list by date, the history popup by entity, the actor filter and the operation link
         await AuditIndexes.Create(dbContext, _auditEntryRepository);
 
