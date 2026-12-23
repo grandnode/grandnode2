@@ -97,6 +97,19 @@ public class OrderApprovalDecisionCommandsTests
         _mediator.Verify(x => x.Send(It.IsAny<CancelOrderCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    //a rejection failed halfway and the request went back to pending: stock and points may be given back already
+    [TestMethod]
+    public async Task Apply_CancellationInterrupted_CanOnlyBeRejected()
+    {
+        _order.CancellationStartedOnUtc = DateTime.UtcNow;
+
+        Assert.IsFalse(await _apply.Handle(Apply(), default));
+        NothingWasTouched();
+
+        Assert.IsTrue(await _apply.Handle(Apply(false), default));
+        _mediator.Verify(x => x.Send(It.IsAny<CancelOrderCommand>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task Apply_Approve_MovesTheOrderAndRecordsTheDecision()
     {

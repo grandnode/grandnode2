@@ -76,6 +76,7 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
 
         //an interrupted cancellation leaves the order as it was, so it can be repeated: the status is saved last, and
         //each step before it gives back only what an earlier attempt did not
+        await _orderService.StartCancellation(request.Order);
 
         //cancel payments; first, so an order whose stock is given back cannot be paid
         var payment = await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid);
@@ -139,33 +140,42 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
 
     /// <summary>
     ///     An item with no open quantity has nothing reserved any more. It is saved as such before its stock is given
-    ///     back, so no other attempt gives it back again
+    ///     back, so no other attempt gives it back again; when nothing was given back yet, it is opened again for the next
+    ///     attempt
     /// </summary>
     private async Task GiveBackStock(Order order)
     {
         foreach (var orderItem in order.OrderItems.Where(x => x.OpenQty != 0))
         {
-            orderItem.OpenQty = 0;
-            await _orderService.UpdateOrder(order);
-
             var product = await _productService.GetProductById(orderItem.ProductId);
-            //a product deleted meanwhile has no stock to give back
-            if (product == null)
-                continue;
-
             var quantity = orderItem.Quantity - orderItem.CancelQty;
+            var openQty = orderItem.OpenQty;
+            var closed = false;
             try
             {
-                await _inventoryManageService.AdjustReserved(product, quantity, orderItem.Attributes,
-                    orderItem.WarehouseId);
+                orderItem.OpenQty = 0;
+                await _orderService.UpdateOrder(order);
+                closed = true;
+
+                //a product deleted meanwhile has no stock to give back
+                if (product != null)
+                    await _inventoryManageService.AdjustReserved(product, quantity, orderItem.Attributes,
+                        orderItem.WarehouseId);
+            }
+            catch (Exception e) when (!closed || e is ResourceLockTimeoutException)
+            {
+                //the stock was not touched yet: the product's lock is taken before it is read
+                orderItem.OpenQty = openQty;
+                await _orderService.UpdateOrder(order);
+                throw;
             }
             catch (Exception e)
             {
                 //the stock may be saved already, so trying again could give it back twice: the staff has to check it
                 _logger.LogError(e, "Order {OrderId}: the reserved stock of the product {ProductId} could not be given back",
-                    order.Id, product.Id);
+                    order.Id, orderItem.ProductId);
                 await _orderService.InsertOrderNote(new OrderNote {
-                    Note = $"The reserved stock of {product.Name} (quantity {quantity}) could not be given back, check the reserved quantity of the product",
+                    Note = $"The reserved stock of {product?.Name} (quantity {quantity}) could not be given back, check the reserved quantity of the product",
                     DisplayToCustomer = false,
                     OrderId = order.Id
                 });

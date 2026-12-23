@@ -26,6 +26,7 @@ public class RecurringCycleOrderTests
         { nameof(Order.UpdatedOnUtc), null },
         { nameof(Order.UpdatedBy), null },
         { nameof(Order.OrderStatusId), (int)OrderStatusSystem.Pending },
+        { nameof(Order.CancellationStartedOnUtc), null },
         { nameof(Order.PaymentStatusId), PaymentStatus.Pending },
         { nameof(Order.ShippingStatusId), ShippingStatus.Pending },
         { nameof(Order.PaidAmount), 0d },

@@ -377,6 +377,20 @@ public class OrderServiceTests
         _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityUpdated<Order>>(), default), Times.Once);
     }
 
+    //the caller's copy may be older than the stored order, so only the field is written
+    [TestMethod]
+    public async Task StartCancellation_WritesOnlyTheDate()
+    {
+        var order = new Order { Id = "o1" };
+
+        await _service.StartCancellation(order);
+
+        Assert.IsNotNull(order.CancellationStartedOnUtc);
+        _orderRepositoryMock.Verify(c => c.UpdateField("o1", It.IsAny<Expression<Func<Order, DateTime?>>>(),
+            order.CancellationStartedOnUtc), Times.Once);
+        _orderRepositoryMock.Verify(c => c.UpdateAsync(It.IsAny<Order>()), Times.Never);
+    }
+
     [TestMethod]
     public async Task UpdatePaymentTerms_SameDueDateReadInLocalTime_RemindersKept()
     {

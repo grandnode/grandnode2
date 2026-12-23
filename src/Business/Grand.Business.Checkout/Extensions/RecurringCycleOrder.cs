@@ -28,6 +28,7 @@ public static class RecurringCycleOrder
             RecurringCycleNumber = cycleNumber,
             CreatedOnUtc = createdOnUtc,
             OrderStatusId = (int)OrderStatusSystem.Pending,
+            CancellationStartedOnUtc = null,
             PaymentStatusId = PaymentStatus.Pending,
             PaidAmount = 0,
             PaidDateUtc = null,

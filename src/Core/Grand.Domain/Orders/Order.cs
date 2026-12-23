@@ -78,6 +78,12 @@ public class Order : BaseEntity
     public int OrderStatusId { get; set; }
 
     /// <summary>
+    ///     Gets or sets when the order's cancellation started to give back what the order took. Its status changes last,
+    ///     so an order that has this and is not cancelled was interrupted: it can only be cancelled again
+    /// </summary>
+    public DateTime? CancellationStartedOnUtc { get; set; }
+
+    /// <summary>
     ///     Gets or sets the shipping status identifier
     /// </summary>
     public ShippingStatus ShippingStatusId { get; set; }

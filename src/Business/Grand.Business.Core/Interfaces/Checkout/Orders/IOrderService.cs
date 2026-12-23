@@ -123,6 +123,12 @@ public interface IOrderService
     Task UpdateOrder(Order order);
 
     /// <summary>
+    ///     Records that the order's cancellation has started; saves nothing else of the order
+    /// </summary>
+    /// <param name="order">The order</param>
+    Task StartCancellation(Order order);
+
+    /// <summary>
     ///     Counts a download of an order item against what is stored, so downloads at the same time neither lose a
     ///     count nor pass the limit
     /// </summary>

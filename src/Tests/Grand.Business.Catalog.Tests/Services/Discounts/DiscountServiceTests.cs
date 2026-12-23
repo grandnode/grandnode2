@@ -434,6 +434,28 @@ public class DiscountServiceTests
     }
 
     [TestMethod]
+    public async Task CancelDiscount_Interrupted_NextAttemptGivesTheCouponBackOnce()
+    {
+        var coupon = new DiscountCoupon { CouponCode = "TEST123", DiscountId = "d1", Used = true, Qty = 2 };
+        await _discountCouponRepository.InsertAsync(coupon);
+        await _discountUsageHistoryRepository.InsertAsync(new DiscountUsageHistory {
+            DiscountId = "d1", OrderId = "123", CouponCode = "TEST123"
+        });
+        _mediatorMock.Setup(x => x.Publish(It.IsAny<EntityUpdated<DiscountUsageHistory>>(),
+            It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => _dicountService.CancelDiscount("123"));
+
+        Assert.AreEqual(2, _discountCouponRepository.Table.First(x => x.Id == coupon.Id).Qty);
+        _mediatorMock.Reset();
+
+        await _dicountService.CancelDiscount("123");
+
+        Assert.AreEqual(1, _discountCouponRepository.Table.First(x => x.Id == coupon.Id).Qty);
+        Assert.IsTrue(_discountUsageHistoryRepository.Table.First(x => x.OrderId == "123").Canceled);
+    }
+
+    [TestMethod]
     public async Task ValidateDiscountTest_Valid_CouponCodesToValidate()
     {
         //Arrange

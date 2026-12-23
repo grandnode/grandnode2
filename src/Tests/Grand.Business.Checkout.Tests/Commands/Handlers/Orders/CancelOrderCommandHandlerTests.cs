@@ -177,6 +177,77 @@ public class CancelOrderCommandHandlerTests
             x.OrderId == "id" && !x.DisplayToCustomer && x.Note != null && x.Note.Contains("p1"))), Times.Once);
     }
 
+    //nothing was given back yet, so the item stays open and the next attempt gives it back
+    [TestMethod]
+    [DataRow("product")]
+    [DataRow("save")]
+    [DataRow("lock")]
+    public async Task Handle_FailureBeforeTheStockIsTouched_NextAttemptGivesItBack(string failing)
+    {
+        var stored = SetupStoredOrder();
+        var fail = true;
+        if (failing == "product")
+            _productServiceMock.Setup(c => c.GetProductById("p1", It.IsAny<bool>()))
+                .Returns(() => fail ? throw new TimeoutException() : Task.FromResult<Product?>(new Product { Id = "p1" }));
+        if (failing == "save")
+            //the order is written, then a handler of its updated event fails
+            _orderServiceMock.Setup(c => c.UpdateOrder(It.Is<Order>(o => o.OrderItems.First().OpenQty == 0)))
+                .Returns<Order>(saved =>
+                {
+                    stored.OrderStatusId = saved.OrderStatusId;
+                    foreach (var item in saved.OrderItems)
+                        stored.OrderItems.First(x => x.Id == item.Id).OpenQty = item.OpenQty;
+                    return fail ? throw new TimeoutException() : Task.CompletedTask;
+                });
+        var given = 0;
+        _inventoryMock.Setup(c => c.AdjustReserved(It.Is<Product>(p => p.Id == "p1"), 2,
+            It.IsAny<IList<CustomAttribute>>(), It.IsAny<string>())).Returns(() =>
+        {
+            if (failing == "lock" && fail)
+                throw new ResourceLockTimeoutException("p1");
+            given++;
+            return Task.CompletedTask;
+        });
+
+        try
+        {
+            await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default);
+            Assert.Fail("The cancellation must not go on");
+        }
+        catch (TimeoutException)
+        {
+            //a lock timeout is one as well
+        }
+
+        Assert.AreEqual((int)OrderStatusSystem.Pending, stored.OrderStatusId);
+        Assert.AreEqual(2, stored.OrderItems.First().OpenQty);
+        fail = false;
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
+
+        Assert.AreEqual(1, given);
+        VerifyStockGivenBack("p2", 3, Times.Once());
+    }
+
+    [TestMethod]
+    public async Task Handle_RecordsTheStart_BeforeThePaymentIsCancelled()
+    {
+        SetupStoredOrder();
+        var started = false;
+        _orderServiceMock.Setup(c => c.StartCancellation(It.IsAny<Order>())).Callback(() => started = true)
+            .Returns(Task.CompletedTask);
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(It.IsAny<Guid>()))
+            .ReturnsAsync(new PaymentTransaction { Id = "t1" });
+        _paymentService.Setup(c => c.CancelPayment(It.IsAny<PaymentTransaction>()))
+            .Callback(() => Assert.IsTrue(started)).Returns(Task.CompletedTask);
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
+
+        _orderServiceMock.Verify(c => c.StartCancellation(It.IsAny<Order>()), Times.Once);
+        _orderServiceMock.Verify(c => c.InsertOrderNote(It.Is<OrderNote>(x => x.Note!.Contains("payment"))),
+            Times.Never);
+    }
+
     //the e-mail of the cancellation fails once the order is saved as cancelled: nothing can repeat the rest
     [TestMethod]
     public async Task Handle_FailureAfterTheStatusIsSaved_StillPublishesTheEvent()

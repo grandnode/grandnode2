@@ -286,9 +286,20 @@ public class DiscountService : IDiscountService
         var discountUsage = _discountUsageHistoryRepository.Table.Where(x => x.OrderId == orderId && !x.Canceled).ToList();
         foreach (var item in discountUsage)
         {
-            await DiscountCouponSetAsUsed(item.CouponCode, false);
-            item.Canceled = true;
-            await UpdateDiscountUsageHistory(item);
+            //marked first: a repeated cancellation must not give the coupon back again
+            try
+            {
+                item.Canceled = true;
+                await UpdateDiscountUsageHistory(item);
+                await DiscountCouponSetAsUsed(item.CouponCode, false);
+            }
+            catch
+            {
+                //the coupon is written last, so it was not given back
+                item.Canceled = false;
+                await _discountUsageHistoryRepository.UpdateAsync(item);
+                throw;
+            }
         }
     }
 

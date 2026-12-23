@@ -56,6 +56,10 @@ public class ApplyOrderApprovalDecisionCommandHandler : IRequestHandler<ApplyOrd
         if (order == null || order.OrderStatusId != (int)OrderStatusSystem.AwaitingApproval)
             return false;
 
+        // a rejection that was interrupted has given back stock or points already: it can only be finished
+        if (request.Approve && order.CancellationStartedOnUtc.HasValue)
+            return false;
+
         var buyer = await _customerService.GetCustomerById(approval.CustomerId);
 
         // the request closes first: of two decisions at once only one goes on, and a failed save leaves the order waiting

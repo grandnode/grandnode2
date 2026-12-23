@@ -267,6 +267,18 @@ public class OrderService : IOrderService
         await _mediator.EntityUpdated(order);
     }
 
+    /// <summary>
+    ///     Records that the order's cancellation has started; saves nothing else of the order
+    /// </summary>
+    /// <param name="order">The order</param>
+    public virtual async Task StartCancellation(Order order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+
+        order.CancellationStartedOnUtc = DateTime.UtcNow;
+        await _orderRepository.UpdateField(order.Id, x => x.CancellationStartedOnUtc, order.CancellationStartedOnUtc);
+    }
+
     public virtual async Task<bool> CountDownload(string orderItemId, int? maxNumberOfDownloads)
     {
         ArgumentException.ThrowIfNullOrEmpty(orderItemId);

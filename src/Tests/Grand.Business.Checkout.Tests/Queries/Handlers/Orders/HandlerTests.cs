@@ -48,6 +48,19 @@ public class HandlerTests
     }
 
     [TestMethod]
+    [DataRow(OrderStatusSystem.Processing, true)]
+    [DataRow(OrderStatusSystem.Complete, false)]
+    [DataRow(OrderStatusSystem.Cancelled, false)]
+    public async Task CanCancelOrderQueryHandler_CancellationInterrupted_OnlyAnOpenOrder(OrderStatusSystem status,
+        bool expected)
+    {
+        var order = new Order { OrderStatusId = (int)status, CancellationStartedOnUtc = DateTime.UtcNow };
+
+        Assert.AreEqual(expected, await new CanCancelOrderQueryHandler().Handle(
+            new CanCancelOrderQuery { Order = order }, CancellationToken.None));
+    }
+
+    [TestMethod]
     public async Task CanCancelOrderQueryHandler_HandleTest_OrderStatus_Processing_False()
     {
         //Arrange
