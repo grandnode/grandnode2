@@ -46,6 +46,14 @@ itself stays, so its orders, merchandise returns, payment transactions and revie
 Personal data stays outside the account after the deletion:
 
 * **Orders** keep the customer's e-mail, name and addresses, because tax and accounting rules usually require them.
+* **Payment transactions** keep the customer's e-mail.
+* **Merchandise returns** keep the pickup address, and the return of a [withdrawal](#withdrawal-from-the-contract)
+  also the name and e-mail of the person who declared it, in its comments. The order note of a cancelled order keeps
+  the same two.
+* **Documents** assigned to the customer keep the e-mail they were assigned to.
+* **Gift vouchers** keep the names and e-mails of the sender and the recipient.
+* **Queued e-mails sent to another address**, for example the e-mail of a billing address, stay, except for the
+  invoice e-mails.
 * **The staff audit trail.** When staff delete the customer, in the panel or through the API, the audit entry keeps
   the old values of the cleared fields: e-mail, name, addresses. Entries of earlier staff edits keep theirs too. They
   are deleted after `Audit:RetentionDays` (365 by default, `0` keeps them forever), see
@@ -112,6 +120,11 @@ details page show a **Withdraw from contract here** link to `/withdrawal`. Guest
   contract in the return list of the admin panels. When nothing is returnable (for example nothing has been
   delivered yet, but the order cannot be cancelled, or the return period has ended), the customer is told that the
   withdrawal is not available online for that order.
+
+**Orders without shipping cannot be withdrawn from online.** An order of downloads, services or reservations only does
+not wait for shipping, so it is not cancelled, and it has no delivered shipment, so nothing in it is returnable. The
+customer is told that the withdrawal is not available online. If you sell such products, tell your customers how to
+withdraw from the contract another way, for example by e-mail, and handle those orders by hand.
 
 Nothing is refunded automatically. Refund the payment within the legal deadline through the payment provider or
 offline. For a cancelled order that was paid or authorized, the order note added by the withdrawal reminds the staff
