@@ -759,7 +759,7 @@ public class CheckoutController : BasePublicController
                 var paymentMethod =
                     _paymentService.LoadPaymentMethodBySystemName(paymentTransaction?.PaymentMethodSystemName);
                 if (paymentMethod == null || paymentTransaction == null)
-                    //payment method could be null if order total is 0
+                    //payment method could be null if order total is 0, the transaction if the payment must not go on
                     //success
                     return Json(new { success = 1 });
 
@@ -774,7 +774,17 @@ public class CheckoutController : BasePublicController
                     });
                 }
 
-                await _paymentService.PostProcessPayment(paymentTransaction);
+                try
+                {
+                    await _paymentService.PostProcessPayment(paymentTransaction);
+                }
+                catch (Exception exc)
+                {
+                    //the order is placed: reported as failed it would be placed again
+                    _logger.LogError(exc, "Post-processing the payment of the placed order {OrderCode} failed",
+                        paymentTransaction.OrderCode);
+                }
+
                 //success
                 return Json(new { success = 1 });
             }
