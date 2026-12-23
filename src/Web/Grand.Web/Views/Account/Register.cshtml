@@ -19,7 +19,7 @@
 @if (Model.ExternalRegistration)
 {
     <div class="alert alert-info d-flex justify-content-between align-items-center">
-        <span>@string.Format(Loc[Model.ExternalConnects ? "Account.Register.External.Notice" : "Account.Register.External.NoticeUnverified"], Model.ExternalProviderName)</span>
+        <span v-pre>@string.Format(Loc[Model.ExternalConnects ? "Account.Register.External.Notice" : "Account.Register.External.NoticeUnverified"], Model.ExternalProviderName)</span>
         <a href="@Url.RouteUrl("RegisterExternalCancel")" class="btn btn-sm btn-outline-secondary">@Loc["Account.Register.External.Cancel"]</a>
     </div>
 }
@@ -311,7 +311,7 @@
                         else
                         {
                             <label asp-for="CountryId" class="col-form-label">@Loc["Account.Fields.Country"]:</label>
-                            <select asp-for="CountryId" autocomplete="country" class="form-select form-control" asp-items="Model.AvailableCountries"></select>
+                            <select asp-for="CountryId" autocomplete="country" class="form-select form-control" asp-items="Model.AvailableCountries" v-pre></select>
                             <span asp-validation-for="CountryId"></span>
                         }
                     </fieldset>

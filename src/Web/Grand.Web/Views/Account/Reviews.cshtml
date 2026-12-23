@@ -50,7 +50,7 @@
                         <div class="review-title mb-3">
                             <div class="user d-inline-flex align-items-center w-100">
                                 <a href="@Url.RouteUrl("Product", new { SeName = review.ProductSeName })">
-                                    <h6 class="mb-0">@review.ProductName</h6>
+                                    <h6 class="mb-0" v-pre>@review.ProductName</h6>
                                 </a>
                             </div>
                             <partial name="Partials/Rating" model="(double)ratingStars" />
@@ -70,8 +70,8 @@
                             <div class="reply-content">
                                 <blockquote class="administration-response">
                                     <h5 class="administration-response-header">@Loc["Reviews.AdministrationResponse"]</h5>
-                                    <i>@review.ReplyText</i>
-                                    <p class="h6 mb-0 mt-2">@review.Signature</p>
+                                    <i v-pre>@review.ReplyText</i>
+                                    <p class="h6 mb-0 mt-2" v-pre>@review.Signature</p>
                                 </blockquote>
                             </div>
                         }
