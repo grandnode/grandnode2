@@ -44,10 +44,10 @@
                     @if (hasLink)
                     {
                         @*the keyboard's way to the slide's link; a click anywhere on the slide is handled in carousel.js*@
-                        <a class="slide-link visually-hidden-focusable" href="@item.Link">@item.Name</a>
+                        <a class="slide-link visually-hidden-focusable" href="@item.Link" v-pre>@item.Name</a>
                     }
                     <div style="height: 500px"></div>
-                    <div class="carousel-caption d-md-block">
+                    <div class="carousel-caption d-md-block" v-pre>
                         @Html.Raw(item.Description)
                     </div>
                 </div>
@@ -67,13 +67,13 @@
                     @if (hasLink)
                     {
                         @*the keyboard's way to the slide's link; a click anywhere on the slide is handled in carousel.js*@
-                        <a class="slide-link visually-hidden-focusable" href="@item.Link">@item.Name</a>
+                        <a class="slide-link visually-hidden-focusable" href="@item.Link" v-pre>@item.Name</a>
                     }
                     <picture>
                         <source media="(max-width: 767px)" sizes="1px" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 1w"/>
                         <img class="d-block img-fluid" width="1920" height="500" src="@item.PictureUrl" data-thumb="@item.PictureUrl" data-transition="" alt="@item.Name" title=""/>
                     </picture>
-                    <div class="carousel-caption d-md-block">
+                    <div class="carousel-caption d-md-block" v-pre>
                         @Html.Raw(item.Description)
                     </div>
                 </div>
