@@ -8,7 +8,7 @@
     pagebuilder.AddTitleParts(Loc["Title.Wishlist"]);
 }
 <div class="page wishlist-page mt-3" id="wishlistPage" vue-island="vmwishlist">
-    <h2 class="generalTitle text-center mt-3">
+    <h2 class="generalTitle text-center mt-3" v-pre>
         @if (Model.IsEditable)
         {
             @Loc["Wishlist"]

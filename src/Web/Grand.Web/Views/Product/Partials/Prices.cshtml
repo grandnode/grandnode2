@@ -26,7 +26,7 @@
             </div>
             <div class="modal-body">
                 <p class="my-4">
-                    <span>@Loc["Products.CallForPrice"]:</span><a href="tel:@contextAccessor.StoreContext.CurrentStore.CompanyPhoneNumber"> @contextAccessor.StoreContext.CurrentStore.CompanyPhoneNumber</a>
+                    <span>@Loc["Products.CallForPrice"]:</span><a href="tel:@contextAccessor.StoreContext.CurrentStore.CompanyPhoneNumber" v-pre> @contextAccessor.StoreContext.CurrentStore.CompanyPhoneNumber</a>
                 </p>
             </div>
         </div>
@@ -103,7 +103,7 @@
 
         if (!string.IsNullOrEmpty(Model.BasePricePAngV))
         {
-            <div class="base-price-pangv ms-2">
+            <div class="base-price-pangv ms-2" v-pre>
                 @Model.BasePricePAngV
             </div>
         }

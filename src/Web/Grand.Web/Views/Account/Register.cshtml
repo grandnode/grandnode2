@@ -304,7 +304,7 @@
                         else
                         {
                             <label asp-for="CountryId" class="col-form-label">@Loc["Account.Fields.Country"]:</label>
-                            <select asp-for="CountryId" class="form-select form-control" asp-items="Model.AvailableCountries"></select>
+                            <select asp-for="CountryId" class="form-select form-control" asp-items="Model.AvailableCountries" v-pre></select>
                             <span asp-validation-for="CountryId"></span>
                         }
                     </fieldset>

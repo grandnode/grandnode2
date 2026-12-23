@@ -67,12 +67,12 @@
                             @if (!string.IsNullOrEmpty(Model.Flag))
                             {
                                 <div class="product-label">
-                                    <div class="badge text-bg-info">@Model.Flag</div>
+                                    <div class="badge text-bg-info" v-pre>@Model.Flag</div>
                                 </div>
                             }
                             <partial name="Partials/Unavailable" model="Model"/>
                             <div class="product-name">
-                                <h1 class="generalTitle mb-3" itemprop="name">
+                                <h1 class="generalTitle mb-3" itemprop="name" v-pre>
                                     @Model.Name
                                 </h1>
                             </div>

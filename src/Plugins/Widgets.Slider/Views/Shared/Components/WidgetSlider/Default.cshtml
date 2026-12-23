@@ -33,7 +33,7 @@
                          <text> onclick="window.location='@item.Link'" </text>
                      }>
                     <div style="height: 500px"></div>
-                    <div class="carousel-caption d-md-block">
+                    <div class="carousel-caption d-md-block" v-pre>
                         @Html.Raw(item.Description)
                     </div>
                 </div>
@@ -54,7 +54,7 @@
                         <source media="(max-width: 767px)" sizes="1px" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7 1w"/>
                         <img class="d-block img-fluid" width="1920" height="500" src="@item.PictureUrl" data-thumb="@item.PictureUrl" data-transition="" alt="@item.Name" title=""/>
                     </picture>
-                    <div class="carousel-caption d-md-block">
+                    <div class="carousel-caption d-md-block" v-pre>
                         @Html.Raw(item.Description)
                     </div>
                 </div>
