@@ -1,3 +1,4 @@
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Data.Inventory;
 using Grand.Domain.Admin;
@@ -15,6 +16,7 @@ namespace Grand.Module.Migration.Migrations._2._5;
 public class MigrationInventoryLedger : IMigration
 {
     private const int PageSize = 500;
+    private const int LockAttempts = 4;
 
     public int Priority => 0;
     public DbVersion Version => new(2, 5);
@@ -27,6 +29,7 @@ public class MigrationInventoryLedger : IMigration
         var documentRepository = serviceProvider.GetRequiredService<IRepository<InventoryDocument>>();
         var productRepository = serviceProvider.GetRequiredService<IRepository<Product>>();
         var warehouseRepository = serviceProvider.GetRequiredService<IRepository<Warehouse>>();
+        var resourceLock = serviceProvider.GetRequiredService<IResourceLock>();
         var databaseContext = serviceProvider.GetRequiredService<IDatabaseContext>();
         var logService = serviceProvider.GetRequiredService<ILogger<MigrationInventoryLedger>>();
         var success = true;
@@ -45,7 +48,7 @@ public class MigrationInventoryLedger : IMigration
         {
             //the old rows first, so their type is never read as an opening balance
             await MarkLegacy(journalRepository);
-            await OpenBalances(productRepository, journalRepository, warehouseRepository);
+            await OpenBalances(productRepository, journalRepository, warehouseRepository, resourceLock);
         }
         catch (Exception ex)
         {
@@ -90,87 +93,134 @@ public class MigrationInventoryLedger : IMigration
     }
 
     /// <summary>
-    ///     One opening balance per stock bucket of every product that tracks stock, with the stock stored now; the
-    ///     product and combination sums are worked out from the warehouse rows first. A product that has an opening
-    ///     balance already is left alone, so running again writes nothing
+    ///     One opening balance per stock bucket of every product that tracks stock, with the stock stored now. Each
+    ///     product is read and written under its stock lock, as another instance may be selling it. A bucket that has an
+    ///     opening balance already is left alone, so running again writes only what an interrupted run left out
     /// </summary>
     public static async Task OpenBalances(IRepository<Product> productRepository,
-        IRepository<InventoryJournal> journalRepository, IRepository<Warehouse> warehouseRepository)
+        IRepository<InventoryJournal> journalRepository, IRepository<Warehouse> warehouseRepository,
+        IResourceLock resourceLock)
     {
         var stores = (await warehouseRepository.ToListAsync(warehouseRepository.Table))
             .ToDictionary(x => x.Id, x => x.StoreId ?? "");
         var query = productRepository.Table.Where(x =>
                 x.ManageInventoryMethodId == ManageInventoryMethod.ManageStock ||
                 x.ManageInventoryMethodId == ManageInventoryMethod.ManageStockByAttributes)
-            .OrderBy(x => x.Id);
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id);
 
         for (var pageIndex = 0;; pageIndex++)
         {
-            var products = await productRepository.PagedAsync(query, pageIndex, PageSize);
-            //a product opened by an earlier run keeps its history
-            var productIds = products.Select(x => x.Id).ToList();
-            var opened = (await journalRepository.ToListAsync(journalRepository.Table
-                    .Where(x => productIds.Contains(x.ProductId) &&
-                                x.MovementTypeId == InventoryMovementType.OpeningBalance)
-                    .Select(x => x.ProductId)))
-                .ToHashSet();
-            foreach (var product in products.Where(x => !opened.Contains(x.Id)))
+            var productIds = await productRepository.PagedAsync(query, pageIndex, PageSize);
+            foreach (var productId in productIds)
             {
-                Sum(product);
-                var revision = product.StockRevision;
-                foreach (var (combinationId, attributes, warehouseId, stock) in Buckets(product))
-                    await journalRepository.InsertAsync(new InventoryJournal {
-                        ProductId = product.Id,
-                        CombinationId = combinationId,
-                        Attributes = attributes,
-                        WarehouseId = warehouseId,
-                        StoreId = stores.GetValueOrDefault(warehouseId) ?? "",
-                        InQty = Math.Max(0, stock),
-                        OutQty = Math.Max(0, -stock),
-                        MovementTypeId = InventoryMovementType.OpeningBalance,
-                        CreateDateUtc = DateTime.UtcNow,
-                        ObjectType = nameof(Product),
-                        ObjectId = product.Id,
-                        StockRevision = ++revision
-                    });
-
-                await productRepository.UpdateOneAsync(x => x.Id == product.Id,
-                    UpdateBuilder<Product>.Create()
-                        .Set(x => x.StockQuantity, product.StockQuantity)
-                        .Set(x => x.ReservedQuantity, product.ReservedQuantity)
-                        .Set(x => x.ProductAttributeCombinations, product.ProductAttributeCombinations)
-                        .Set(x => x.StockRevision, revision));
+                await using var _ = await AcquireStockLock(resourceLock, productId);
+                await OpenProduct(productRepository, journalRepository, stores, productId);
             }
 
-            if (!products.HasNextPage)
+            if (!productIds.HasNextPage)
                 return;
         }
+    }
+
+    /// <summary>
+    ///     An instance that died holding the key keeps it until its lease ends, which is longer than one wait for it
+    /// </summary>
+    private static async Task<IAsyncDisposable> AcquireStockLock(IResourceLock resourceLock, string productId)
+    {
+        for (var attempt = 1;; attempt++)
+            try
+            {
+                return await resourceLock.Acquire([ProductStockLock.Key(productId)]);
+            }
+            catch (ResourceLockTimeoutException) when (attempt < LockAttempts)
+            {
+                //tried again until the lease of a dead holder has ended
+            }
+    }
+
+    private static async Task OpenProduct(IRepository<Product> productRepository,
+        IRepository<InventoryJournal> journalRepository, Dictionary<string, string> stores, string productId)
+    {
+        var product = await productRepository.GetByIdAsync(productId);
+        //deleted, or no longer tracking stock, since the page was read
+        if (product?.ManageInventoryMethodId is not (ManageInventoryMethod.ManageStock
+            or ManageInventoryMethod.ManageStockByAttributes))
+            return;
+
+        var openingsQuery = journalRepository.Table.Where(x =>
+            x.ProductId == productId && x.MovementTypeId == InventoryMovementType.OpeningBalance);
+        var openings = await journalRepository.ToListAsync(openingsQuery);
+        var opened = openings.Select(x => (x.CombinationId ?? "", x.WarehouseId ?? "")).ToHashSet();
+
+        //the entries of an interrupted run are newer than the product, whose write was lost
+        var revision = Math.Max(product.StockRevision, openings.Select(x => x.StockRevision).DefaultIfEmpty().Max());
+        foreach (var (combinationId, attributes, warehouseId, stock) in Buckets(product)
+                     .Where(x => !opened.Contains((x.CombinationId, x.WarehouseId))))
+            await journalRepository.InsertAsync(new InventoryJournal {
+                ProductId = product.Id,
+                CombinationId = combinationId,
+                Attributes = attributes,
+                WarehouseId = warehouseId,
+                StoreId = stores.GetValueOrDefault(warehouseId) ?? "",
+                InQty = Math.Max(0, stock),
+                OutQty = Math.Max(0, -stock),
+                MovementTypeId = InventoryMovementType.OpeningBalance,
+                CreateDateUtc = DateTime.UtcNow,
+                ObjectType = nameof(Product),
+                ObjectId = product.Id,
+                StockRevision = ++revision
+            });
+
+        var wrongSum = Sum(product);
+        if (!wrongSum && revision == product.StockRevision)
+            return;
+
+        var update = UpdateBuilder<Product>.Create().Set(x => x.StockRevision, revision);
+        //an instance still on the previous version takes no lock: the stock is written only when its sums are wrong
+        if (wrongSum)
+            update.Set(x => x.StockQuantity, product.StockQuantity)
+                .Set(x => x.ReservedQuantity, product.ReservedQuantity)
+                .Set(x => x.ProductAttributeCombinations, product.ProductAttributeCombinations);
+        await productRepository.UpdateOneAsync(x => x.Id == productId, update);
     }
 
     /// <summary>
     ///     With multiple warehouses a product's or combination's stock is the sum of its rows, and a product stocked by
     ///     attributes holds the sum of its combinations - as the stock ledger keeps them
     /// </summary>
-    private static void Sum(Product product)
+    /// <returns>Whether a stored sum was wrong</returns>
+    private static bool Sum(Product product)
     {
+        var before = Sums(product);
         if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && product.UseMultipleWarehouses)
         {
             product.StockQuantity = product.ProductWarehouseInventory.Sum(x => x.StockQuantity);
             product.ReservedQuantity = product.ProductWarehouseInventory.Sum(x => x.ReservedQuantity);
         }
 
-        if (product.ManageInventoryMethodId != ManageInventoryMethod.ManageStockByAttributes)
-            return;
+        if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStockByAttributes)
+        {
+            if (product.UseMultipleWarehouses)
+                foreach (var combination in product.ProductAttributeCombinations)
+                {
+                    combination.StockQuantity = combination.WarehouseInventory.Sum(x => x.StockQuantity);
+                    combination.ReservedQuantity = combination.WarehouseInventory.Sum(x => x.ReservedQuantity);
+                }
 
-        if (product.UseMultipleWarehouses)
-            foreach (var combination in product.ProductAttributeCombinations)
-            {
-                combination.StockQuantity = combination.WarehouseInventory.Sum(x => x.StockQuantity);
-                combination.ReservedQuantity = combination.WarehouseInventory.Sum(x => x.ReservedQuantity);
-            }
+            product.StockQuantity = product.ProductAttributeCombinations.Sum(x => x.StockQuantity);
+            product.ReservedQuantity = product.ProductAttributeCombinations.Sum(x => x.ReservedQuantity);
+        }
 
-        product.StockQuantity = product.ProductAttributeCombinations.Sum(x => x.StockQuantity);
-        product.ReservedQuantity = product.ProductAttributeCombinations.Sum(x => x.ReservedQuantity);
+        return !before.SequenceEqual(Sums(product));
+    }
+
+    private static List<(int Stock, int Reserved)> Sums(Product product)
+    {
+        return [
+            (product.StockQuantity, product.ReservedQuantity),
+            .. product.ProductAttributeCombinations.Select(x => (x.StockQuantity, x.ReservedQuantity))
+        ];
     }
 
     private static IEnumerable<(string CombinationId, IList<CustomAttribute> Attributes, string WarehouseId, int Stock)>
