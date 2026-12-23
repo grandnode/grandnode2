@@ -95,7 +95,8 @@ public class MigrationInventoryLedger : IMigration
     /// <summary>
     ///     One opening balance per stock bucket of every product that tracks stock, with the stock stored now. Each
     ///     product is read and written under its stock lock, as another instance may be selling it. A bucket that has an
-    ///     opening balance already is left alone, so running again writes only what an interrupted run left out
+    ///     opening balance already, or whose entries explain all its stock, is left alone, so running again writes only
+    ///     what an interrupted run left out
     /// </summary>
     public static async Task OpenBalances(IRepository<Product> productRepository,
         IRepository<InventoryJournal> journalRepository, IRepository<Warehouse> warehouseRepository,
@@ -148,15 +149,21 @@ public class MigrationInventoryLedger : IMigration
             or ManageInventoryMethod.ManageStockByAttributes))
             return;
 
-        var openingsQuery = journalRepository.Table.Where(x =>
-            x.ProductId == productId && x.MovementTypeId == InventoryMovementType.OpeningBalance);
-        var openings = await journalRepository.ToListAsync(openingsQuery);
+        var entriesQuery = journalRepository.Table.Where(x =>
+            x.ProductId == productId && x.MovementTypeId != InventoryMovementType.Legacy);
+        var entries = await journalRepository.ToListAsync(entriesQuery);
+        var openings = entries.Where(x => x.MovementTypeId == InventoryMovementType.OpeningBalance).ToList();
         var opened = openings.Select(x => (x.CombinationId ?? "", x.WarehouseId ?? "")).ToHashSet();
+        //a warehouse row or combination added after an earlier run: the journal has its history from the start
+        var journaled = entries.GroupBy(x => (x.CombinationId ?? "", x.WarehouseId ?? ""))
+            .ToDictionary(x => x.Key, x => x.Sum(entry => entry.InQty - entry.OutQty));
 
         //the entries of an interrupted run are newer than the product, whose write was lost
         var revision = Math.Max(product.StockRevision, openings.Select(x => x.StockRevision).DefaultIfEmpty().Max());
         foreach (var (combinationId, attributes, warehouseId, stock) in Buckets(product)
-                     .Where(x => !opened.Contains((x.CombinationId, x.WarehouseId))))
+                     .Where(x => !opened.Contains((x.CombinationId, x.WarehouseId)) &&
+                                 !(journaled.TryGetValue((x.CombinationId, x.WarehouseId), out var sum) &&
+                                   sum == x.Stock)))
             await journalRepository.InsertAsync(new InventoryJournal {
                 ProductId = product.Id,
                 CombinationId = combinationId,

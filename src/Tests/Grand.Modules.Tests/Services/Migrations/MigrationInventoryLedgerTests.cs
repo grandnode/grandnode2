@@ -194,6 +194,35 @@ public class MigrationInventoryLedgerTests
         AssertTwoWarehouseProductOpened();
     }
 
+    //w2 is added with 5 pieces after the first run, or was left out by it with 7 and then sold 2
+    [TestMethod]
+    [DataRow(5, 0, 1, DisplayName = "Added later: its history is complete")]
+    [DataRow(0, 2, 2, DisplayName = "Left out by the first run")]
+    public async Task Migration_RunAgain_OpensOnlyABucketWithoutItsWholeHistory(int inQty, int outQty, int openings)
+    {
+        await _products.InsertAsync(new Product {
+            Id = "a", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, UseMultipleWarehouses = true,
+            StockQuantity = 9, StockRevision = 2,
+            ProductWarehouseInventory = {
+                new ProductWarehouseInventory { WarehouseId = "w1", StockQuantity = 4 },
+                new ProductWarehouseInventory { WarehouseId = "w2", StockQuantity = 5 }
+            }
+        });
+        await _journal.InsertAsync(new InventoryJournal {
+            ProductId = "a", WarehouseId = "w1", InQty = 4, StockRevision = 1,
+            MovementTypeId = InventoryMovementType.OpeningBalance
+        });
+        await _journal.InsertAsync(new InventoryJournal {
+            ProductId = "a", WarehouseId = "w2", InQty = inQty, OutQty = outQty, StockRevision = 2,
+            MovementTypeId = InventoryMovementType.ManualEdit
+        });
+
+        await Migrate();
+
+        Assert.AreEqual(openings, _journal.Table.ToList().Count(x =>
+            x.MovementTypeId == InventoryMovementType.OpeningBalance));
+    }
+
     [TestMethod]
     public async Task Migration_InterruptedBeforeTheProductWrite_NextRunWritesTheProduct()
     {
