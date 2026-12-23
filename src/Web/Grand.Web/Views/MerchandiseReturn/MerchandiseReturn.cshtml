@@ -144,7 +144,7 @@
                                                 }
                                                 @* optional: left empty, the return names no action; it never changes the cost *@
                                                 <select asp-for="@Model.Items[j].MerchandiseReturnActionId"
-                                                        asp-items="@actionsSelectList" class="form-control form-select return-actions">
+                                                        asp-items="@actionsSelectList" class="form-control form-select return-actions" v-pre>
                                                     <option value="">@Loc["MerchandiseReturns.ReturnAction.Select"]</option>
                                                 </select>
                                             </div>
@@ -169,7 +169,7 @@
                 <div class="form-fields">
                     <div class="form-group">
                         <label asp-for="Comments" class="col-form-label">@Loc["MerchandiseReturns.Comments"]:</label>
-                        <textarea asp-for="Comments" class="form-control comment"></textarea>
+                        <textarea asp-for="Comments" class="form-control comment" v-pre></textarea>
                         <span asp-validation-for="Comments"></span>
                     </div>
                     @if (Model.ShowPickupAddress)
@@ -213,7 +213,7 @@
                                                         addressLine += ", " + address.CountryName;
                                                     }
 
-                                                    <option selected="@(!Model.NewAddressPreselected && Model.ExistingAddresses[0].Id == address.Id)" value="@(address.Id)">@(addressLine)</option>
+                                                    <option selected="@(!Model.NewAddressPreselected && Model.ExistingAddresses[0].Id == address.Id)" value="@(address.Id)" v-pre>@(addressLine)</option>
                                                 }
                                                 <option value="" selected="@Model.NewAddressPreselected">@Loc["MerchandiseReturns.NewAddress"]</option>
                                             </select>

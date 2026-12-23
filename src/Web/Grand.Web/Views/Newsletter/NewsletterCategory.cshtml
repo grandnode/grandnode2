@@ -17,7 +17,7 @@
                         <input id="Category_@(category.Id)" name="category" type="checkbox" value="@(category.Id)"
                                class="form-check-input" @(category.Selected ? "checked" : "")>
                         <span class="form-check-label"></span>
-                        <span class="custom-control-description">@category.Name</span>
+                        <span class="custom-control-description" v-pre>@category.Name</span>
                     </label>
                     <div v-pre>
                         @Html.Raw(category.Description)

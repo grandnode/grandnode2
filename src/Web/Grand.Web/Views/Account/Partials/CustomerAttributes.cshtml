@@ -7,7 +7,7 @@
 
     <div class="row">
         <div class="col-12 form-group custom-attributes">
-            <label class="col-form-label" for="@(controlId)">@textPrompt:</label>
+            <label class="col-form-label" for="@(controlId)" v-pre>@textPrompt:</label>
             @if (attribute.IsRequired)
             {
                 <span class="required">*</span>
@@ -31,11 +31,11 @@
                             {
                                 @if (attributeValue.IsPreSelected)
                                 {
-                                    <option selected value="@attributeValue.Id">@attributeValue.Name</option>
+                                    <option selected value="@attributeValue.Id" v-pre>@attributeValue.Name</option>
                                 }
                                 else
                                 {
-                                    <option value="@attributeValue.Id">@attributeValue.Name</option>
+                                    <option value="@attributeValue.Id" v-pre>@attributeValue.Name</option>
                                 }
                             }
                         </select>
@@ -64,7 +64,7 @@
                                                    <text> data-checked="true" </text>
                                                }>
                                         <span class="form-check-label"></span>
-                                        <span class="custom-control-description">@attributeValue.Name</span>
+                                        <span class="custom-control-description" v-pre>@attributeValue.Name</span>
                                     </label>
                                 }
                                 <span class="field-validation-error d-flex w-100" v-if="errors[0]">{{ errors[0] }}</span>
@@ -91,7 +91,7 @@
                                     <label class="form-check">
                                         <input class="form-check-input" type="checkbox" id="@(controlId)_@(attributeValue.Id)" name="@(controlName)" value="@(attributeValue.Id)" v-model="customer.@(controlId)" @(attribute.AttributeControlType == AttributeControlType.ReadonlyCheckboxes ? Html.Raw(" disabled=\"disabled\"") : null)>
                                         <span class="form-check-label"></span>
-                                        <span class="custom-control-description">@attributeValue.Name</span>
+                                        <span class="custom-control-description" v-pre>@attributeValue.Name</span>
                                     </label>
                                 }
                                 <span class="field-validation-error d-flex w-100" v-if="errors[0]">{{ errors[0] }}</span>
