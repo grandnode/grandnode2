@@ -40,7 +40,7 @@
                             addressLine += ", " + address.CountryName;
                         }
 
-                        <option value="@(address.Id)">@(addressLine)</option>
+                        <option value="@(address.Id)" v-pre>@(addressLine)</option>
                     }
                     <option value="" selected="@Model.NewAddressPreselected">@Loc["Checkout.NewAddress"]</option>
                 </select>
