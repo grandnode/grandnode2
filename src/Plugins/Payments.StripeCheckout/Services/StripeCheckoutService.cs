@@ -445,7 +445,18 @@ public class StripeCheckoutService : IStripeCheckoutService
             return;
         }
 
-        //paid by an earlier delivery of this event, or by staff
+        //the transaction keeps the payment that paid it, so any other one is money the shop did not record: the customer
+        //paid twice, or staff marked the order paid by hand
+        if (paymentTransaction.AuthorizationTransactionId != paymentIntentId)
+        {
+            _logger.LogError("Stripe event {EventId}: payment {PaymentIntentId} took the money for order #{OrderCode}, " +
+                             "which is already paid ({RecordedPaymentId}); nothing was recorded, check whether it must be refunded",
+                eventId, paymentIntentId, paymentTransaction.OrderCode,
+                paymentTransaction.AuthorizationTransactionId ?? "no Stripe payment");
+            return;
+        }
+
+        //paid by an earlier delivery of this event
         var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
         if (order?.PaymentStatusId == PaymentStatus.Paid)
             return;

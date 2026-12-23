@@ -690,11 +690,11 @@ public class StripeCheckoutServiceTests
             It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
     }
 
-    //a resent event, or one racing staff, finds the order paid already
+    //a resent event finds the order paid already by the payment it reports
     [TestMethod]
     public async Task WebHook_PaymentIntentForAnOrderPaidAlready_SucceedsWithoutPayingTwice()
     {
-        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid).AuthorizationTransactionId = "pi_5";
         _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
             .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Paid });
 
@@ -704,11 +704,30 @@ public class StripeCheckoutServiceTests
         VerifyErrorLogged(Times.Never());
     }
 
+    //the customer paid twice (two checkout sessions), or staff marked the order paid by hand and Stripe took the money too
+    [TestMethod]
+    [DataRow("pi_1", "pi_1")]
+    [DataRow(null, "no Stripe payment")]
+    public async Task WebHook_AnotherPaymentIntentForAnOrderPaidAlready_LogsItForStaff(string? recordedPaymentId,
+        string logged)
+    {
+        var transaction = SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
+        transaction.AuthorizationTransactionId = recordedPaymentId;
+        _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
+            .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Paid });
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.AreEqual(recordedPaymentId, transaction.AuthorizationTransactionId);
+        VerifyErrorLogged(Times.Once(), "evt_1", "#1001", "pi_5", logged, "refunded");
+    }
+
     //marking it paid failed after the payment was saved as paid: a resend cannot repair the order, staff must
     [TestMethod]
     public async Task WebHook_PaymentIntentForAPaidPaymentOfAnUnpaidOrder_LogsTheOrderForStaff()
     {
-        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid).AuthorizationTransactionId = "pi_5";
         _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
             .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Pending });
 
