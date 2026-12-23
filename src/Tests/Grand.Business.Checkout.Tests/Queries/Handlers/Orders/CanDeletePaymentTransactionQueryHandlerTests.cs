@@ -104,6 +104,18 @@ public class CanDeletePaymentTransactionQueryHandlerTests
     }
 
     [TestMethod]
+    public async Task GatewayCheckRequired_CannotDeleteUntilItIsConfirmed()
+    {
+        var paymentTransaction = Abandoned();
+        paymentTransaction.Temp = false;
+        paymentTransaction.GatewayCheckRequired = true;
+        Assert.IsFalse(await Handle(paymentTransaction));
+
+        paymentTransaction.GatewayCheckRequired = false;
+        Assert.IsTrue(await Handle(paymentTransaction));
+    }
+
+    [TestMethod]
     public async Task CheckoutStillInProgress_CannotDelete()
     {
         var created = Abandoned();
