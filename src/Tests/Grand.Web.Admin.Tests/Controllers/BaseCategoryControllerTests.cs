@@ -187,6 +187,27 @@ public class BaseCategoryControllerTests
         _categoryViewModelServiceMock.Verify(v => v.UpdateCategoryModel(It.IsAny<Category>(), It.IsAny<CategoryModel>()), Times.Never);
     }
 
+    [TestMethod]
+    [DataRow("store-1", "stored")]
+    [DataRow(null, "posted")]
+    public async Task EditPost_CustomerGroups_AreKeptInThePanelThatDoesNotShowThem(string? storeId, string expected)
+    {
+        var category = new Category { Id = "c1", LimitedToGroups = true, CustomerGroups = ["stored"] };
+        _categoryServiceMock.Setup(c => c.GetCategoryById("c1")).ReturnsAsync(category);
+        _scopeMock.Setup(s => s.HasAccess(category)).ReturnsAsync(true);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns(storeId);
+        CategoryModel? saved = null;
+        _categoryViewModelServiceMock
+            .Setup(v => v.UpdateCategoryModel(category, It.IsAny<CategoryModel>()))
+            .Callback((Category _, CategoryModel m) => saved = m)
+            .ReturnsAsync(category);
+
+        await _controller.Edit(new CategoryModel { Id = "c1", CustomerGroups = ["posted"] }, false);
+
+        Assert.IsNotNull(saved?.CustomerGroups);
+        Assert.AreEqual(expected, saved.CustomerGroups.Single());
+    }
+
     // --- Delete --------------------------------------------------------------------------------------
 
     [TestMethod]
