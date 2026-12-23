@@ -7,6 +7,8 @@ using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Data;
+using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
@@ -78,6 +80,128 @@ public class CancelOrderCommandHandlerTests
             It.IsAny<CancellationToken>()), Times.Never);
         _inventoryMock.Verify(c => c.AdjustReserved(It.IsAny<Grand.Domain.Catalog.Product>(), It.IsAny<int>(),
             It.IsAny<IList<Grand.Domain.Common.CustomAttribute>>(), It.IsAny<string>()), Times.Never);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    //each caller reads its own copy of the order; the store keeps what was last saved
+    private Order SetupStoredOrder()
+    {
+        var stored = NewOrder();
+        _orderServiceMock.Setup(c => c.GetOrderById("id")).ReturnsAsync(() => stored);
+        _orderServiceMock.Setup(c => c.UpdateOrder(It.IsAny<Order>())).Callback<Order>(saved =>
+        {
+            stored.OrderStatusId = saved.OrderStatusId;
+            stored.PaymentStatusId = saved.PaymentStatusId;
+            foreach (var item in saved.OrderItems)
+                stored.OrderItems.First(x => x.Id == item.Id).OpenQty = item.OpenQty;
+        }).Returns(Task.CompletedTask);
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .Returns<SetOrderStatusCommand, CancellationToken>(async (command, _) =>
+            {
+                command.Order.OrderStatusId = (int)command.Os;
+                await _orderServiceMock.Object.UpdateOrder(command.Order);
+                return true;
+            });
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _productServiceMock.Setup(c => c.GetProductById(It.IsAny<string>(), It.IsAny<bool>()))
+            .ReturnsAsync((string id, bool _) => new Product { Id = id, Name = id });
+        return stored;
+    }
+
+    private static Order NewOrder()
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        order.OrderItems.Add(new OrderItem { Id = "i1", ProductId = "p1", Quantity = 2, OpenQty = 2 });
+        order.OrderItems.Add(new OrderItem { Id = "i2", ProductId = "p2", Quantity = 3, OpenQty = 3 });
+        return order;
+    }
+
+    private void VerifyStockGivenBack(string productId, int quantity, Times times)
+    {
+        _inventoryMock.Verify(c => c.AdjustReserved(It.Is<Product>(p => p.Id == productId), quantity,
+            It.IsAny<IList<CustomAttribute>>(), It.IsAny<string>()), times);
+    }
+
+    [TestMethod]
+    public async Task Handle_InterruptedCancellation_CanBeRepeatedAndGivesTheStockBackOnce()
+    {
+        var stored = SetupStoredOrder();
+        _auctionMock.SetupSequence(c => c.CancelBidByOrder("id"))
+            .ThrowsAsync(new TimeoutException()).Returns(Task.CompletedTask);
+        //the second caller read the order before the first one gave anything back
+        var first = NewOrder();
+        var second = NewOrder();
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            _handler.Handle(new CancelOrderCommand { Order = first }, default));
+        Assert.AreEqual((int)OrderStatusSystem.Pending, stored.OrderStatusId);
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = second }, default));
+
+        Assert.AreEqual((int)OrderStatusSystem.Cancelled, stored.OrderStatusId);
+        VerifyStockGivenBack("p1", 2, Times.Once());
+        VerifyStockGivenBack("p2", 3, Times.Once());
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_ProviderVoidsThePaymentOfTheStoredOrder_KeepsThePaymentStatus()
+    {
+        var stored = SetupStoredOrder();
+        var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Authorized };
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(payment);
+        _paymentService.Setup(c => c.CancelPayment(payment))
+            .Callback(() => stored.PaymentStatusId = PaymentStatus.Voided).Returns(Task.CompletedTask);
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
+
+        Assert.AreEqual(PaymentStatus.Voided, stored.PaymentStatusId);
+    }
+
+    //it may have failed after the stock was saved, so it is left to the staff instead of being tried again
+    [TestMethod]
+    public async Task Handle_StockOfOneItemFails_AddsANoteAndCancelsTheRest()
+    {
+        var stored = SetupStoredOrder();
+        _inventoryMock.Setup(c => c.AdjustReserved(It.Is<Product>(p => p.Id == "p1"), 2,
+            It.IsAny<IList<CustomAttribute>>(), It.IsAny<string>())).ThrowsAsync(new TimeoutException());
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
+
+        Assert.AreEqual((int)OrderStatusSystem.Cancelled, stored.OrderStatusId);
+        VerifyStockGivenBack("p1", 2, Times.Once());
+        VerifyStockGivenBack("p2", 3, Times.Once());
+        _orderServiceMock.Verify(c => c.InsertOrderNote(It.Is<OrderNote>(x =>
+            x.OrderId == "id" && !x.DisplayToCustomer && x.Note != null && x.Note.Contains("p1"))), Times.Once);
+    }
+
+    //the e-mail of the cancellation fails once the order is saved as cancelled: nothing can repeat the rest
+    [TestMethod]
+    public async Task Handle_FailureAfterTheStatusIsSaved_StillPublishesTheEvent()
+    {
+        var stored = SetupStoredOrder();
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => stored.OrderStatusId = (int)OrderStatusSystem.Cancelled)
+            .ThrowsAsync(new TimeoutException());
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
+
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_StatusNotSaved_ThrowsAndPublishesNothing()
+    {
+        SetupStoredOrder();
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
+
         _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }

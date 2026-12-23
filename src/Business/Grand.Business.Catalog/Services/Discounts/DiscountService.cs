@@ -282,7 +282,8 @@ public class DiscountService : IDiscountService
     /// <param name="orderId"></param>
     public virtual async Task CancelDiscount(string orderId)
     {
-        var discountUsage = _discountUsageHistoryRepository.Table.Where(x => x.OrderId == orderId).ToList();
+        //a coupon given back already may be used by another order now
+        var discountUsage = _discountUsageHistoryRepository.Table.Where(x => x.OrderId == orderId && !x.Canceled).ToList();
         foreach (var item in discountUsage)
         {
             await DiscountCouponSetAsUsed(item.CouponCode, false);

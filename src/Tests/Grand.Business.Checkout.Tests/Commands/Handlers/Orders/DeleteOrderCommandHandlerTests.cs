@@ -4,6 +4,8 @@ using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
@@ -57,6 +59,25 @@ public class DeleteOrderCommandHandlerTests
         _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
         _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(), CancellationToken.None),
             Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_InterruptedCancellation_GivesBackOnlyTheStockStillReserved()
+    {
+        //Arrange - the cancellation gave back the first item and failed on a later step
+        var order = new Order { OrderStatusId = (int)OrderStatusSystem.Pending };
+        order.OrderItems.Add(new OrderItem { ProductId = "p1", Quantity = 2, OpenQty = 0 });
+        order.OrderItems.Add(new OrderItem { ProductId = "p2", Quantity = 3, OpenQty = 3 });
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder(It.IsAny<string>())).ReturnsAsync(new List<Shipment>());
+        _productServiceMock.Setup(c => c.GetProductById(It.IsAny<string>(), It.IsAny<bool>()))
+            .ReturnsAsync((string id, bool _) => new Product { Id = id });
+        //Act
+        await _handler.Handle(new DeleteOrderCommand { Order = order }, CancellationToken.None);
+        //Assert
+        _inventoryManageServiceMock.Verify(c => c.AdjustReserved(It.Is<Product>(p => p.Id == "p1"), It.IsAny<int>(),
+            It.IsAny<IList<CustomAttribute>>(), It.IsAny<string>()), Times.Never);
+        _inventoryManageServiceMock.Verify(c => c.AdjustReserved(It.Is<Product>(p => p.Id == "p2"), 3,
+            It.IsAny<IList<CustomAttribute>>(), It.IsAny<string>()), Times.Once);
     }
 
     [TestMethod]

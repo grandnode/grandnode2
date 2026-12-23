@@ -61,8 +61,9 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
             //reduce (cancel) back loyalty points (previously awarded for this order)
             await _mediator.Send(new ReduceLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
 
-            //Adjust inventory
-            foreach (var orderItem in request.Order.OrderItems)
+            //Adjust inventory; an item with no open quantity gave its stock back already, when it was cancelled or in
+            //a cancellation of the order that was interrupted
+            foreach (var orderItem in request.Order.OrderItems.Where(x => x.OpenQty != 0))
             {
                 var product = await _productService.GetProductById(orderItem.ProductId);
                 if (product != null)

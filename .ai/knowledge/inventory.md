@@ -30,7 +30,7 @@ Callers:
 - shipments through `IInventoryManageService.BookReservedInventory` / `ReverseBookedInventory` (`Shipment`, `ShipmentReversal`);
 - inventory documents through `IInventoryDocumentService.Post`.
 
-Reservations are order state, not journaled: `IInventoryManageService.TryReserve` / `CancelReservation` change `ReservedQuantity` under the same lock key.
+Reservations are order state, not journaled: `IInventoryManageService.TryReserve` / `CancelReservation` change `ReservedQuantity` under the same lock key. An order item with `OpenQty` 0 and no shipment has nothing reserved any more: a cancellation saves it before giving the item's stock back, so a repeated cancellation, or deleting the order, does not give it back again.
 
 ## Rules
 

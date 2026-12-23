@@ -415,6 +415,25 @@ public class DiscountServiceTests
     }
 
     [TestMethod]
+    public async Task CancelDiscount_Repeated_KeepsTheCouponUsedByAnotherOrder()
+    {
+        var coupon = new DiscountCoupon { CouponCode = "TEST123", DiscountId = "d1", Used = true, Qty = 1 };
+        await _discountCouponRepository.InsertAsync(coupon);
+        await _discountUsageHistoryRepository.InsertAsync(new DiscountUsageHistory {
+            DiscountId = "d1", OrderId = "123", CouponCode = "TEST123"
+        });
+
+        await _dicountService.CancelDiscount("123");
+        //another order uses the coupon given back
+        await _dicountService.DiscountCouponSetAsUsed("TEST123", true);
+        await _dicountService.CancelDiscount("123");
+
+        var stored = _discountCouponRepository.Table.First(x => x.Id == coupon.Id);
+        Assert.AreEqual(1, stored.Qty);
+        Assert.IsTrue(stored.Used);
+    }
+
+    [TestMethod]
     public async Task ValidateDiscountTest_Valid_CouponCodesToValidate()
     {
         //Arrange

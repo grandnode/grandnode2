@@ -15,6 +15,7 @@ namespace Grand.Business.Checkout.Tests.Commands.Handlers.Orders;
 public class ReturnBackRedeemedLoyaltyPointsCommandHandlerTests
 {
     private ReturnBackRedeemedLoyaltyPointsCommandHandler _handler;
+    private readonly List<LoyaltyPointsHistory> _history = [];
     private Mock<ILoyaltyPointsService> _loyaltyPointsServiceMock;
     private Mock<ILanguageService> _languageServiceMock;
     private Mock<IStoreService> _storeServiceMock;
@@ -23,6 +24,8 @@ public class ReturnBackRedeemedLoyaltyPointsCommandHandlerTests
     public ReturnBackRedeemedLoyaltyPointsCommandHandlerTests()
     {
         _loyaltyPointsServiceMock = new Mock<ILoyaltyPointsService>();
+        _loyaltyPointsServiceMock.Setup(c => c.GetLoyaltyPointsHistory("c1", It.IsAny<string>(), true))
+            .ReturnsAsync(() => _history);
         _translationServiceMock = new Mock<ITranslationService>();
         _languageServiceMock = new Mock<ILanguageService>();
         _languageServiceMock.Setup(c => c.GetLanguageById("lang1")).ReturnsAsync(new Language { Id = "lang1" });
@@ -49,6 +52,33 @@ public class ReturnBackRedeemedLoyaltyPointsCommandHandlerTests
         _loyaltyPointsServiceMock.Verify(
             c => c.AddLoyaltyPointsHistory("c1", 10, It.IsAny<string>(),
                 "Name", It.IsAny<string>(), It.IsAny<double>()), Times.Once);
+    }
+
+    //a cancellation repeated after it was interrupted, or the order deleted afterwards
+    [TestMethod]
+    public async Task Handle_PointsAlreadyReturned_AddsNothing()
+    {
+        var command = new ReturnBackRedeemedLoyaltyPointsCommand {
+            Order = new Order { Id = "o1", CustomerId = "c1", RedeemedLoyaltyPoints = 10, CustomerLanguageId = "lang1" }
+        };
+        _translationServiceMock.Setup(x => x.GetResource(It.IsAny<string>(), "lang1", It.IsAny<string>(),
+            It.IsAny<bool>())).Returns("Name");
+        //what the order took, and another order's return
+        _history.Add(new LoyaltyPointsHistory { CustomerId = "c1", Points = -10, UsedWithOrderId = "o1" });
+        _history.Add(new LoyaltyPointsHistory { CustomerId = "c1", Points = 10, UsedWithOrderId = "o2" });
+        _loyaltyPointsServiceMock.Setup(c => c.AddLoyaltyPointsHistory("c1", 10, It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<double>()))
+            .Callback((string customerId, int points, string _, string _, string orderId, double _) =>
+                _history.Add(new LoyaltyPointsHistory {
+                    CustomerId = customerId, Points = points, UsedWithOrderId = orderId
+                }))
+            .ReturnsAsync(new LoyaltyPointsHistory());
+
+        Assert.IsTrue(await _handler.Handle(command, CancellationToken.None));
+        Assert.IsFalse(await _handler.Handle(command, CancellationToken.None));
+
+        _loyaltyPointsServiceMock.Verify(c => c.AddLoyaltyPointsHistory("c1", 10, It.IsAny<string>(),
+            It.IsAny<string>(), "o1", It.IsAny<double>()), Times.Once);
     }
 
     [TestMethod]

@@ -74,20 +74,18 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         if (shipments.Any())
             throw new Exception("Cannot do cancel for order with shipments");
 
-        //Cancel order
-        await _mediator.Send(new SetOrderStatusCommand {
-            Order = request.Order,
-            Os = OrderStatusSystem.Cancelled,
-            NotifyCustomer = request.NotifyCustomer,
-            NotifyStoreOwner = request.NotifyStoreOwner
-        }, cancellationToken);
+        //an interrupted cancellation leaves the order as it was, so it can be repeated: the status is saved last, and
+        //each step before it gives back only what an earlier attempt did not
 
-        //add a note
-        await _orderService.InsertOrderNote(new OrderNote {
-            Note = "Order has been cancelled",
-            DisplayToCustomer = false,
-            OrderId = request.Order.Id
-        });
+        //cancel payments; first, so an order whose stock is given back cannot be paid
+        var payment = await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid);
+        if (payment != null)
+        {
+            await CancelPayment(request.Order, payment);
+            await CancelUnpaidPayment(payment.Id, cancellationToken);
+        }
+
+        await RefreshFromStored(request.Order);
 
         //return (add) back redeemed loyalty points
         await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
@@ -96,20 +94,7 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order }, cancellationToken);
 
         //Adjust inventory
-        foreach (var orderItem in request.Order.OrderItems)
-        {
-            var product = await _productService.GetProductById(orderItem.ProductId);
-            //a product deleted meanwhile has no stock to give back
-            if (product == null)
-                continue;
-            await _inventoryManageService.AdjustReserved(product, orderItem.Quantity - orderItem.CancelQty,
-                orderItem.Attributes, orderItem.WarehouseId);
-        }
-
-        //update open qty
-        foreach (var orderItem in request.Order.OrderItems) orderItem.OpenQty = 0;
-
-        await _orderService.UpdateOrder(request.Order);
+        await GiveBackStock(request.Order);
 
         //cancel reservations
         await _productReservationService.CancelReservationsByOrderId(request.Order.Id);
@@ -120,13 +105,8 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         //cancel discount
         await _discountService.CancelDiscount(request.Order.Id);
 
-        //cancel payments
-        var payment = await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid);
-        if (payment != null)
-        {
-            await CancelPayment(request.Order, payment);
-            await CancelUnpaidPayment(payment.Id, cancellationToken);
-        }
+        //Cancel order
+        await SetCancelled(request, cancellationToken);
 
         //event notification
         await _mediator.Publish(new OrderCancelledEvent(request.Order), cancellationToken);
@@ -135,8 +115,99 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     }
 
     /// <summary>
-    ///     The order is already cancelled and saved, so a payment provider that fails (or is uninstalled)
-    ///     must not stop the cancellation from completing
+    ///     The caller's copy is saved by the next steps, so it takes over what may have changed since it was read: the
+    ///     payment (by its provider, or one that arrived meanwhile) and the items an earlier attempt gave back
+    /// </summary>
+    private async Task RefreshFromStored(Order order)
+    {
+        var stored = await _orderService.GetOrderById(order.Id);
+        if (stored == null)
+            return;
+
+        order.PaymentStatusId = stored.PaymentStatusId;
+        order.PaidAmount = stored.PaidAmount;
+        order.PaidDateUtc = stored.PaidDateUtc;
+        order.RefundedAmount = stored.RefundedAmount;
+
+        foreach (var orderItem in order.OrderItems)
+        {
+            var storedItem = stored.OrderItems.FirstOrDefault(x => x.Id == orderItem.Id);
+            if (storedItem != null)
+                orderItem.OpenQty = storedItem.OpenQty;
+        }
+    }
+
+    /// <summary>
+    ///     An item with no open quantity has nothing reserved any more. It is saved as such before its stock is given
+    ///     back, so no other attempt gives it back again
+    /// </summary>
+    private async Task GiveBackStock(Order order)
+    {
+        foreach (var orderItem in order.OrderItems.Where(x => x.OpenQty != 0))
+        {
+            orderItem.OpenQty = 0;
+            await _orderService.UpdateOrder(order);
+
+            var product = await _productService.GetProductById(orderItem.ProductId);
+            //a product deleted meanwhile has no stock to give back
+            if (product == null)
+                continue;
+
+            var quantity = orderItem.Quantity - orderItem.CancelQty;
+            try
+            {
+                await _inventoryManageService.AdjustReserved(product, quantity, orderItem.Attributes,
+                    orderItem.WarehouseId);
+            }
+            catch (Exception e)
+            {
+                //the stock may be saved already, so trying again could give it back twice: the staff has to check it
+                _logger.LogError(e, "Order {OrderId}: the reserved stock of the product {ProductId} could not be given back",
+                    order.Id, product.Id);
+                await _orderService.InsertOrderNote(new OrderNote {
+                    Note = $"The reserved stock of {product.Name} (quantity {quantity}) could not be given back, check the reserved quantity of the product",
+                    DisplayToCustomer = false,
+                    OrderId = order.Id
+                });
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Once the order is saved as cancelled nothing can repeat the cancellation, so a failure after that (an e-mail,
+    ///     a note) must not stop it from completing
+    /// </summary>
+    private async Task SetCancelled(CancelOrderCommand request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _mediator.Send(new SetOrderStatusCommand {
+                Order = request.Order,
+                Os = OrderStatusSystem.Cancelled,
+                NotifyCustomer = request.NotifyCustomer,
+                NotifyStoreOwner = request.NotifyStoreOwner
+            }, cancellationToken);
+
+            //add a note
+            await _orderService.InsertOrderNote(new OrderNote {
+                Note = "Order has been cancelled",
+                DisplayToCustomer = false,
+                OrderId = request.Order.Id
+            });
+        }
+        catch (Exception e)
+        {
+            var stored = await _orderService.GetOrderById(request.Order.Id);
+            if (stored?.OrderStatusId != (int)OrderStatusSystem.Cancelled)
+                throw;
+
+            _logger.LogError(e, "Order {OrderId} is cancelled, but a step after saving its status failed",
+                request.Order.Id);
+        }
+    }
+
+    /// <summary>
+    ///     A payment provider that fails (or is uninstalled) must not stop the cancellation from completing
     /// </summary>
     private async Task CancelPayment(Order order, PaymentTransaction payment)
     {
