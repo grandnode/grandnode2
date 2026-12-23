@@ -1,4 +1,5 @@
 ﻿using Braintree;
+using Braintree.Exceptions;
 using Grand.Business.Core.Enums.Checkout;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
@@ -9,6 +10,7 @@ using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Infrastructure;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using Payments.BrainTree.Models;
 using Payments.BrainTree.Validators;
@@ -28,6 +30,8 @@ public class BrainTreePaymentProvider : IPaymentProvider
     private readonly ICurrencyService _currencyService;
     private readonly ICustomerService _customerService;
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly ILogger<BrainTreePaymentProvider> _logger;
+    private readonly IPaymentTransactionService _paymentTransactionService;
     private readonly IShoppingCartSubTotalService _shoppingCartSubTotalService;
     private readonly IRequestTranslationService _translationService;
 
@@ -38,6 +42,8 @@ public class BrainTreePaymentProvider : IPaymentProvider
         IShoppingCartSubTotalService shoppingCartSubTotalService,
         ICurrencyService currencyService,
         IContextAccessor contextAccessor,
+        IPaymentTransactionService paymentTransactionService,
+        ILogger<BrainTreePaymentProvider> logger,
         BrainTreePaymentSettings brainTreePaymentSettings)
     {
         _translationService = translationService;
@@ -46,6 +52,8 @@ public class BrainTreePaymentProvider : IPaymentProvider
         _shoppingCartSubTotalService = shoppingCartSubTotalService;
         _currencyService = currencyService;
         _contextAccessor = contextAccessor;
+        _paymentTransactionService = paymentTransactionService;
+        _logger = logger;
         _brainTreePaymentSettings = brainTreePaymentSettings;
     }
 
@@ -104,25 +112,15 @@ public class BrainTreePaymentProvider : IPaymentProvider
         var billingAddress = customer.BillingAddress
                              ?? throw new InvalidOperationException("BrainTree needs the customer's billing address");
 
-        //get settings
-        var useSandBox = _brainTreePaymentSettings.UseSandBox;
-        var merchantId = _brainTreePaymentSettings.MerchantId;
-        var publicKey = _brainTreePaymentSettings.PublicKey;
-        var privateKey = _brainTreePaymentSettings.PrivateKey;
-
-        //new gateway
-        var gateway = new BraintreeGateway {
-            Environment = useSandBox ? Environment.SANDBOX : Environment.PRODUCTION,
-            MerchantId = merchantId,
-            PublicKey = publicKey,
-            PrivateKey = privateKey,
-        };
+        var gateway = CreateGateway();
 
         //new transaction request, paid with the nonce of the card verified by 3D Secure
         var session = Session;
         var transactionRequest = new TransactionRequest {
             Amount = Convert.ToDecimal(paymentTransaction.TransactionAmount),
-            PaymentMethodNonce = session.GetString(CardNonceSessionKey)
+            PaymentMethodNonce = session.GetString(CardNonceSessionKey),
+            //the number the store and the gateway know the payment by
+            OrderId = paymentTransaction.OrderCode
         };
 
         //the nonce is used once, so it leaves the session before the gateway is called, whatever the result
@@ -145,7 +143,21 @@ public class BrainTreePaymentProvider : IPaymentProvider
         transactionRequest.Options = transactionOptionsRequest;
 
         //sending a request
-        var result = await gateway.Transaction.SaleAsync(transactionRequest);
+        Result<Transaction> result;
+        try
+        {
+            result = await gateway.Transaction.SaleAsync(transactionRequest);
+        }
+        catch (Exception exc) when (!RefusedByGateway(exc))
+        {
+            //the answer was lost, by a timeout or a dropped connection, but the card may have been charged
+            if (!await CardCharged(gateway, paymentTransaction))
+                return await PaymentNotConfirmed(paymentTransaction, exc);
+
+            processPaymentResult.PaidAmount = paymentTransaction.TransactionAmount;
+            processPaymentResult.NewPaymentTransactionStatus = TransactionStatus.Paid;
+            return processPaymentResult;
+        }
 
         //result
         if (result.IsSuccess())
@@ -159,6 +171,71 @@ public class BrainTreePaymentProvider : IPaymentProvider
         }
 
         return processPaymentResult;
+    }
+
+    //the gateway turned the request away before it was processed, so no card was charged
+    private static bool RefusedByGateway(Exception exception)
+    {
+        return exception is AuthenticationException or AuthorizationException or ConfigurationException
+            or NotFoundException or TooManyRequestsException or UpgradeRequiredException;
+    }
+
+    private async Task<bool> CardCharged(IBraintreeGateway gateway, PaymentTransaction paymentTransaction)
+    {
+        try
+        {
+            var charges = await gateway.Transaction.SearchAsync(new TransactionSearchRequest()
+                .OrderId.Is(paymentTransaction.OrderCode)
+                .Status.IncludedIn(Braintree.TransactionStatus.SUBMITTED_FOR_SETTLEMENT,
+                    Braintree.TransactionStatus.SETTLEMENT_PENDING, Braintree.TransactionStatus.SETTLING,
+                    Braintree.TransactionStatus.SETTLED));
+            return charges.MaximumCount > 0;
+        }
+        catch (Exception exc)
+        {
+            _logger.LogError(exc, "Could not look up the payment of the order code {OrderCode} in BrainTree",
+                paymentTransaction.OrderCode);
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     It stays unknown whether the card was charged: the store has to check the payment in BrainTree
+    /// </summary>
+    private async Task<ProcessPaymentResult> PaymentNotConfirmed(PaymentTransaction paymentTransaction,
+        Exception exception)
+    {
+        _logger.LogCritical(exception,
+            "BrainTree gave no answer for the payment transaction {PaymentTransactionId} (order code {OrderCode}); the card may have been charged, but no order is placed",
+            paymentTransaction.Id, paymentTransaction.OrderCode);
+        try
+        {
+            //no longer temporary, so the panel does not hide it among the abandoned checkouts
+            paymentTransaction.GatewayCheckRequired = true;
+            paymentTransaction.Temp = false;
+            await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
+        }
+        catch (Exception exc)
+        {
+            //the critical entry above is what the store owner settles it from
+            _logger.LogError(exc, "Could not flag the payment transaction {PaymentTransactionId}",
+                paymentTransaction.Id);
+        }
+
+        var result = new ProcessPaymentResult();
+        result.AddError(string.Format(_translationService.GetResource("Checkout.PaymentNotConfirmed"),
+            paymentTransaction.OrderCode));
+        return result;
+    }
+
+    protected virtual IBraintreeGateway CreateGateway()
+    {
+        return new BraintreeGateway {
+            Environment = _brainTreePaymentSettings.UseSandBox ? Environment.SANDBOX : Environment.PRODUCTION,
+            MerchantId = _brainTreePaymentSettings.MerchantId,
+            PublicKey = _brainTreePaymentSettings.PublicKey,
+            PrivateKey = _brainTreePaymentSettings.PrivateKey
+        };
     }
 
     /// <summary>
