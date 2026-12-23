@@ -152,24 +152,7 @@ Templates give the shape; skills are the contract. Read the skill first, then co
 
 Each file in `.ai/agents/` wraps one prompt or workflow, using the GitHub custom agent frontmatter (`name`, `description`, `tools`). The files live here so they stay indexed with the rest. Copilot only discovers custom agents in `.github/agents/`, so treat these as task descriptions to follow until they are mirrored there.
 
-| Agent | Hands off |
-|---|---|
-| `.ai/agents/plugin-creator.md` | a new installable plugin, end to end |
-| `.ai/agents/bug-fixer.md` | broken behavior with an unknown cause |
-| `.ai/agents/test-writer.md` | new or extended unit tests |
-| `.ai/agents/reviewer.md` | a pull request or diff against every applicable skill and checklist |
-| `.ai/agents/dotnet-expert.md` | idiomatic C#/.NET, async/await, .NET test patterns |
-| `.ai/agents/mongodb-expert.md` | MongoDB queries, indexes, aggregations, data migrations |
-| `.ai/agents/security-reviewer.md` | authentication, authorization, input, secrets, trust boundaries |
-| `.ai/agents/architecture-reviewer.md` | layering, module boundaries, public contracts |
-| `.ai/agents/theme-builder.md` | a storefront theme or view overrides |
-| `.ai/agents/migration-writer.md` | a migration for existing installations |
-| `.ai/agents/admin-ui-specialist.md` | admin-facing changes across Main Admin, Store Owner and Vendor |
-| `.ai/agents/performance-investigator.md` | slow queries or render paths |
-| `.ai/agents/permission-navigation-specialist.md` | new or changed permissions and admin navigation |
-| `.ai/agents/notification-specialist.md` | message templates, DotLiquid tokens, notification handlers |
-| `.ai/agents/scheduled-task-writer.md` | a new scheduled task |
-| `.ai/agents/dependency-upgrader.md` | a NuGet package, framework, or shared version move |
+Read the `description` in each file's frontmatter to pick one.
 
 ## Operating rules
 
