@@ -66,21 +66,21 @@
                                 <ul class="info px-0 mb-0">
                                     @if (Model.Address.CompanyEnabled && !string.IsNullOrEmpty(Model.Address.Company))
                                     {
-                                        <li class="company">
+                                        <li class="company" v-pre>
                                             <label class="col-form-label">@Loc["Address.Fields.Company"]:</label>
                                             @Model.Address.Company
                                         </li>
                                     }
                                     @if (Model.Address.StreetAddressEnabled && !string.IsNullOrEmpty(Model.Address.Address1))
                                     {
-                                        <li class="address1">
+                                        <li class="address1" v-pre>
                                             <label class="col-form-label w-100">@Loc["Address.Fields.Address1"]:</label>
                                             @Model.Address.Address1
                                         </li>
                                     }
                                     @if (Model.Address.StreetAddress2Enabled && !string.IsNullOrEmpty(Model.Address.Address2))
                                     {
-                                        <li class="address2">
+                                        <li class="address2" v-pre>
                                             <label class="col-form-label">@Loc["Address.Fields.Address2"]:</label>
                                             @Model.Address.Address2
                                         </li>
@@ -119,27 +119,27 @@
 
                                         if (!string.IsNullOrEmpty(cityStateZip))
                                         {
-                                            <li class="city-state-zip">
+                                            <li class="city-state-zip" v-pre>
                                                 @cityStateZip
                                             </li>
                                         }
                                     }
                                     @if (Model.Address.CountryEnabled && !string.IsNullOrEmpty(Model.Address.CountryName))
                                     {
-                                        <li class="country">
+                                        <li class="country" v-pre>
                                             @Model.Address.CountryName
                                         </li>
                                     }
                                     @if (Model.Address.PhoneEnabled && !string.IsNullOrEmpty(Model.Address.PhoneNumber))
                                     {
-                                        <li class="phone">
+                                        <li class="phone" v-pre>
                                             <label class="col-form-label">@Loc["Address.Fields.PhoneNumber"]:</label>
                                             @Model.Address.PhoneNumber
                                         </li>
                                     }
                                     @if (Model.Address.FaxEnabled && !string.IsNullOrEmpty(Model.Address.FaxNumber))
                                     {
-                                        <li class="fax">
+                                        <li class="fax" v-pre>
                                             <label class="col-form-label">@Loc["Address.Fields.FaxNumber"]:</label>
                                             @Model.Address.FaxNumber
                                         </li>
