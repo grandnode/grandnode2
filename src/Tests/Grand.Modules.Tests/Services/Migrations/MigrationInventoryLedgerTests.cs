@@ -221,6 +221,81 @@ public class MigrationInventoryLedgerTests
 
         Assert.AreEqual(openings, _journal.Table.ToList().Count(x =>
             x.MovementTypeId == InventoryMovementType.OpeningBalance));
+        Assert.AreEqual(5, _journal.Table.Where(x => x.WarehouseId == "w2").Sum(x => x.InQty - x.OutQty));
+    }
+
+    [TestMethod]
+    public async Task Migration_ShipmentWhoseProductWriteWasLost_StaysPendingForTheLedger()
+    {
+        await _products.InsertAsync(new Product {
+            Id = "a", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, UseMultipleWarehouses = true,
+            StockQuantity = 13,
+            ProductWarehouseInventory = {
+                new ProductWarehouseInventory { WarehouseId = "w1", StockQuantity = 10 },
+                new ProductWarehouseInventory { WarehouseId = "w2", StockQuantity = 3 }
+            }
+        });
+        await _journal.InsertAsync(new InventoryJournal {
+            ProductId = "a", WarehouseId = "w1", InQty = 10, StockRevision = 1,
+            MovementTypeId = InventoryMovementType.OpeningBalance
+        });
+        foreach (var (warehouseId, revision) in new[] { ("w1", 2), ("w2", 3) })
+            await _journal.InsertAsync(new InventoryJournal {
+                ProductId = "a", WarehouseId = warehouseId, OutQty = 2, StockRevision = revision,
+                ObjectType = "Shipment", MovementTypeId = InventoryMovementType.Shipment
+            });
+
+        await Migrate();
+        await Migrate();
+
+        //the ledger applies the entries newer than the product: 10 - 2 and 3 - 2
+        Assert.IsLessThan(2, _products.Table.First(x => x.Id == "a").StockRevision);
+        var opening = _journal.Table.Single(x =>
+            x.WarehouseId == "w2" && x.MovementTypeId == InventoryMovementType.OpeningBalance);
+        Assert.AreEqual(3, opening.InQty);
+        Assert.AreEqual(4, opening.StockRevision);
+        Assert.AreEqual(8, _journal.Table.Where(x => x.WarehouseId == "w1").Sum(x => x.InQty - x.OutQty));
+        Assert.AreEqual(1, _journal.Table.Where(x => x.WarehouseId == "w2").Sum(x => x.InQty - x.OutQty));
+    }
+
+    [TestMethod]
+    public async Task Migration_ShippedByThePreviousVersionMeanwhile_StillOpensTheProduct()
+    {
+        await _products.InsertAsync(new Product
+            { Id = "a", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 5 });
+        //written after the old rows were marked: no movement type, read as 0
+        await _journal.InsertAsync(new InventoryJournal
+            { ProductId = "a", WarehouseId = "", OutQty = 2, ObjectType = "Shipment" });
+
+        await MigrationInventoryLedger.OpenBalances(_products, _journal, _warehouses, Lock());
+
+        Assert.AreEqual(5, _journal.Table.Single(x => x.ObjectType == nameof(Product)).InQty);
+    }
+
+    [TestMethod]
+    public async Task Migration_ProductChangedAfterThePageWasRead_CountsTheNewEntry()
+    {
+        foreach (var id in new[] { "a", "b" })
+            await _products.InsertAsync(new Product
+                { Id = id, ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 7 });
+        //b is shipped by the ledger of another instance while a is opened
+        _journal.BeforeInsert = async entry =>
+        {
+            if (entry.ProductId != "a")
+                return;
+            _journal.BeforeInsert = null;
+            await _journal.InsertAsync(new InventoryJournal {
+                ProductId = "b", WarehouseId = "", OutQty = 2, StockRevision = 1, ObjectType = "Shipment",
+                MovementTypeId = InventoryMovementType.Shipment
+            });
+            await _products.UpdateOneAsync(x => x.Id == "b", UpdateBuilder<Product>.Create()
+                .Set(x => x.StockQuantity, 5).Set(x => x.StockRevision, 1));
+        };
+
+        await Migrate();
+
+        Assert.AreEqual(5, _journal.Table.Where(x => x.ProductId == "b").Sum(x => x.InQty - x.OutQty));
+        Assert.AreEqual(2, _products.Table.First(x => x.Id == "b").StockRevision);
     }
 
     [TestMethod]

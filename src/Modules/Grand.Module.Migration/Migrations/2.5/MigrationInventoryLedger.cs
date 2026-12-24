@@ -49,6 +49,8 @@ public class MigrationInventoryLedger : IMigration
             //the old rows first, so their type is never read as an opening balance
             await MarkLegacy(journalRepository);
             await OpenBalances(productRepository, journalRepository, warehouseRepository, resourceLock);
+            //the shipments an instance still on the previous version booked meanwhile
+            await MarkLegacy(journalRepository);
         }
         catch (Exception ex)
         {
@@ -95,8 +97,8 @@ public class MigrationInventoryLedger : IMigration
     /// <summary>
     ///     One opening balance per stock bucket of every product that tracks stock, with the stock stored now. Each
     ///     product is read and written under its stock lock, as another instance may be selling it. A bucket that has an
-    ///     opening balance already, or whose entries explain all its stock, is left alone, so running again writes only
-    ///     what an interrupted run left out
+    ///     opening balance already, or whose entries explain all its stock, is left alone, and one with a part of its
+    ///     history gets the rest, so running again writes only what an interrupted run left out
     /// </summary>
     public static async Task OpenBalances(IRepository<Product> productRepository,
         IRepository<InventoryJournal> journalRepository, IRepository<Warehouse> warehouseRepository,
@@ -104,24 +106,38 @@ public class MigrationInventoryLedger : IMigration
     {
         var stores = (await warehouseRepository.ToListAsync(warehouseRepository.Table))
             .ToDictionary(x => x.Id, x => x.StoreId ?? "");
-        var query = productRepository.Table.Where(x =>
+        var idsQuery = productRepository.Table.Where(x =>
                 x.ManageInventoryMethodId == ManageInventoryMethod.ManageStock ||
                 x.ManageInventoryMethodId == ManageInventoryMethod.ManageStockByAttributes)
             .OrderBy(x => x.Id)
             .Select(x => x.Id);
 
-        for (var pageIndex = 0;; pageIndex++)
+        foreach (var productIds in (await productRepository.ToListAsync(idsQuery)).Chunk(PageSize))
         {
-            var productIds = await productRepository.PagedAsync(query, pageIndex, PageSize);
+            //read a page at a time: LiteDB reads the whole journal for every such query
+            var entries = (await Entries(journalRepository, productIds.ToList())).ToLookup(x => x.ProductId);
             foreach (var productId in productIds)
             {
                 await using var _ = await AcquireStockLock(resourceLock, productId);
-                await OpenProduct(productRepository, journalRepository, stores, productId);
+                await OpenProduct(productRepository, journalRepository, stores, productId,
+                    entries[productId].ToList());
             }
-
-            if (!productIds.HasNextPage)
-                return;
         }
+    }
+
+    /// <summary>
+    ///     The entries of the products that count for their stock. A shipment row of the previous version is none of
+    ///     them, marked as legacy or not yet: without a movement type it would be read as an opening balance
+    /// </summary>
+    private static Task<IList<InventoryJournal>> Entries(IRepository<InventoryJournal> journalRepository,
+        List<string> productIds)
+    {
+        var query = journalRepository.Table.Where(x => productIds.Contains(x.ProductId) &&
+                                                       x.MovementTypeId != InventoryMovementType.Legacy &&
+                                                       (x.ObjectType != nameof(Shipment) ||
+                                                        x.MovementTypeId == InventoryMovementType.Shipment ||
+                                                        x.MovementTypeId == InventoryMovementType.ShipmentReversal));
+        return journalRepository.ToListAsync(query);
     }
 
     /// <summary>
@@ -141,7 +157,8 @@ public class MigrationInventoryLedger : IMigration
     }
 
     private static async Task OpenProduct(IRepository<Product> productRepository,
-        IRepository<InventoryJournal> journalRepository, Dictionary<string, string> stores, string productId)
+        IRepository<InventoryJournal> journalRepository, Dictionary<string, string> stores, string productId,
+        IList<InventoryJournal> entries)
     {
         var product = await productRepository.GetByIdAsync(productId);
         //deleted, or no longer tracking stock, since the page was read
@@ -149,21 +166,31 @@ public class MigrationInventoryLedger : IMigration
             or ManageInventoryMethod.ManageStockByAttributes))
             return;
 
-        var entriesQuery = journalRepository.Table.Where(x =>
-            x.ProductId == productId && x.MovementTypeId != InventoryMovementType.Legacy);
-        var entries = await journalRepository.ToListAsync(entriesQuery);
-        var openings = entries.Where(x => x.MovementTypeId == InventoryMovementType.OpeningBalance).ToList();
-        var opened = openings.Select(x => (x.CombinationId ?? "", x.WarehouseId ?? "")).ToHashSet();
-        //a warehouse row or combination added after an earlier run: the journal has its history from the start
-        var journaled = entries.GroupBy(x => (x.CombinationId ?? "", x.WarehouseId ?? ""))
-            .ToDictionary(x => x.Key, x => x.Sum(entry => entry.InQty - entry.OutQty));
+        //entries written since the page was read; the filter runs in the database, on an index
+        var lastRevision = entries.Select(x => x.StockRevision).DefaultIfEmpty().Max();
+        if (await journalRepository.GetOneAsync(x => x.ProductId == productId && x.StockRevision > lastRevision) != null)
+        {
+            entries = await Entries(journalRepository, [productId]);
+            lastRevision = entries.Select(x => x.StockRevision).DefaultIfEmpty().Max();
+        }
 
-        //the entries of an interrupted run are newer than the product, whose write was lost
-        var revision = Math.Max(product.StockRevision, openings.Select(x => x.StockRevision).DefaultIfEmpty().Max());
-        foreach (var (combinationId, attributes, warehouseId, stock) in Buckets(product)
-                     .Where(x => !opened.Contains((x.CombinationId, x.WarehouseId)) &&
-                                 !(journaled.TryGetValue((x.CombinationId, x.WarehouseId), out var sum) &&
-                                   sum == x.Stock)))
+        var opened = entries.Where(x => x.MovementTypeId == InventoryMovementType.OpeningBalance).Select(Bucket)
+            .ToHashSet();
+        //entries whose product write was lost: the stock ledger applies them to the stock before its next change
+        var pending = entries.Where(x => x.StockRevision > product.StockRevision && !IsBalance(x)).ToHashSet();
+        var journaled = entries.Where(x => !pending.Contains(x)).GroupBy(Bucket)
+            .ToDictionary(x => x.Key, x => x.Sum(entry => entry.InQty - entry.OutQty));
+        var withHistory = entries.Select(Bucket).ToHashSet();
+
+        var revision = Math.Max(product.StockRevision, lastRevision);
+        foreach (var (combinationId, attributes, warehouseId, stored) in Buckets(product))
+        {
+            var bucket = (combinationId, warehouseId);
+            //what the entries do not explain, so that the journal adds up to the stock
+            var stock = stored - journaled.GetValueOrDefault(bucket);
+            if (opened.Contains(bucket) || (stock == 0 && withHistory.Contains(bucket)))
+                continue;
+
             await journalRepository.InsertAsync(new InventoryJournal {
                 ProductId = product.Id,
                 CombinationId = combinationId,
@@ -178,6 +205,11 @@ public class MigrationInventoryLedger : IMigration
                 ObjectId = product.Id,
                 StockRevision = ++revision
             });
+        }
+
+        //the ledger finds a pending entry by its revision, newer than the product's: the product keeps its own until then
+        if (pending.Count > 0)
+            revision = product.StockRevision;
 
         var wrongSum = Sum(product);
         if (!wrongSum && revision == product.StockRevision)
@@ -190,6 +222,19 @@ public class MigrationInventoryLedger : IMigration
                 .Set(x => x.ReservedQuantity, product.ReservedQuantity)
                 .Set(x => x.ProductAttributeCombinations, product.ProductAttributeCombinations);
         await productRepository.UpdateOneAsync(x => x.Id == productId, update);
+    }
+
+    private static (string CombinationId, string WarehouseId) Bucket(InventoryJournal entry)
+    {
+        return (entry.CombinationId ?? "", entry.WarehouseId ?? "");
+    }
+
+    /// <summary>
+    ///     Records a balance and moves no stock, so there is nothing to apply when its product write was lost
+    /// </summary>
+    private static bool IsBalance(InventoryJournal entry)
+    {
+        return entry.MovementTypeId is InventoryMovementType.OpeningBalance or InventoryMovementType.ClosingBalance;
     }
 
     /// <summary>
