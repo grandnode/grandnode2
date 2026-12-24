@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Core.Interfaces.ExportImport;
 using Grand.Business.Core.Utilities.ExportImport;
 using NPOI.SS.UserModel;
+using NPOI.XSSF.Streaming;
 using NPOI.XSSF.UserModel;
 
 namespace Grand.Business.Common.Services.ExportImport;
@@ -13,7 +14,8 @@ public class ExcelExportProvider : IExportProvider
     public virtual byte[] ExportToByte<T>(PropertyByName<T>[] properties, IEnumerable<T> itemsToExport)
     {
         using var stream = new MemoryStream();
-        IWorkbook xlPackage = new XSSFWorkbook();
+        //written rows go to a temporary file, which is deleted on dispose, instead of staying in memory
+        using var xlPackage = new SXSSFWorkbook();
         var worksheet = xlPackage.CreateSheet(typeof(T).Name);
 
         _ = new PropertyManager<T>(properties);
