@@ -81,13 +81,6 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         //happens to the others, also when the caller's request is aborted
         var order = request.Order;
 
-        await RunStep(order, "The note about the cancellation could not be saved", () =>
-            _orderService.InsertOrderNote(new OrderNote {
-                Note = "Order has been cancelled",
-                DisplayToCustomer = false,
-                OrderId = order.Id
-            }));
-
         //return (add) back redeemed loyalty points
         await RunStep(order, "The redeemed loyalty points could not be given back, check the customer's points", () =>
             _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = order }, CancellationToken.None));
@@ -133,11 +126,14 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         await RunStep(order, "The payment could not be cancelled, check the payment transaction", async () =>
         {
             var payment = await _paymentTransactionService.GetOrderByGuid(order.OrderGuid);
-            if (payment != null)
-            {
-                await CancelPayment(order, payment);
-                await CancelUnpaidPayment(payment.Id, CancellationToken.None);
-            }
+            if (payment == null)
+                return;
+
+            //a provider that fails (or is uninstalled) must not leave the payment open
+            await RunStep(order,
+                $"The payment could not be cancelled with {payment.PaymentMethodSystemName}, cancel it with the payment provider",
+                () => _paymentService.CancelPayment(payment));
+            await CancelUnpaidPayment(payment.Id, CancellationToken.None);
         });
 
         //event notification
@@ -160,6 +156,13 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
                 NotifyCustomer = request.NotifyCustomer,
                 NotifyStoreOwner = request.NotifyStoreOwner
             }, cancellationToken);
+
+            //add a note
+            await _orderService.InsertOrderNote(new OrderNote {
+                Note = "Order has been cancelled",
+                DisplayToCustomer = false,
+                OrderId = request.Order.Id
+            });
         }
         catch (Exception e)
         {
@@ -173,7 +176,8 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     }
 
     /// <summary>
-    ///     Runs one step of the cancellation; when it fails, the staff finds in the order's notes what to check
+    ///     Runs one step of the cancellation; when it fails, the staff finds in the order's notes what to check. The
+    ///     error itself stays in the log only - it may carry gateway details
     /// </summary>
     private async Task RunStep(Order order, string failureNote, Func<Task> step)
     {
@@ -201,29 +205,6 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         catch (Exception e)
         {
             _logger.LogError(e, "Order {OrderId}: the note about the failed step could not be saved", order.Id);
-        }
-    }
-
-    /// <summary>
-    ///     The order is already cancelled and saved, so a payment provider that fails (or is uninstalled)
-    ///     must not stop the cancellation from completing
-    /// </summary>
-    private async Task CancelPayment(Order order, PaymentTransaction payment)
-    {
-        try
-        {
-            await _paymentService.CancelPayment(payment);
-        }
-        catch (Exception e)
-        {
-            _logger.LogError(e, "Order {OrderId}: the payment could not be cancelled with {PaymentMethod}", order.Id,
-                payment.PaymentMethodSystemName);
-            //the provider's message stays in the log only - it may carry gateway details
-            await _orderService.InsertOrderNote(new OrderNote {
-                Note = $"The payment could not be cancelled with {payment.PaymentMethodSystemName}, cancel it with the payment provider",
-                DisplayToCustomer = false,
-                OrderId = order.Id
-            });
         }
     }
 
