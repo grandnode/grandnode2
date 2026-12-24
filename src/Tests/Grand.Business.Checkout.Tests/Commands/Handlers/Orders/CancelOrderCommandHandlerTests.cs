@@ -82,6 +82,72 @@ public class CancelOrderCommandHandlerTests
             Times.Never);
     }
 
+    //every step fails, the notes included: each of the others still runs
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Handle_StepsFail_TheOthersStillRunAndTheStaffIsTold(bool notesFail)
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        order.OrderItems.Add(new OrderItem { ProductId = "p1", Sku = "sku1", Quantity = 2, OpenQty = 2 });
+        order.OrderItems.Add(new OrderItem { ProductId = "p2", Sku = "sku2", Quantity = 3, OpenQty = 3 });
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        //the status is saved, then its e-mail fails
+        _orderServiceMock.SetupSequence(c => c.GetOrderById("id"))
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending })
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Cancelled });
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+        _mediatorMock.Setup(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        _productServiceMock.Setup(c => c.GetProductById(It.IsAny<string>(), It.IsAny<bool>()))
+            .ReturnsAsync((string id, bool _) => new Grand.Domain.Catalog.Product { Id = id });
+        _inventoryMock.Setup(c => c.AdjustReserved(It.Is<Grand.Domain.Catalog.Product>(p => p.Id == "p1"), 2,
+            It.IsAny<IList<Grand.Domain.Common.CustomAttribute>>(), It.IsAny<string>()))
+            .ThrowsAsync(new TimeoutException());
+        _auctionMock.Setup(c => c.CancelBidByOrder("id")).ThrowsAsync(new TimeoutException());
+        var notes = new List<string?>();
+        _orderServiceMock.Setup(c => c.InsertOrderNote(It.IsAny<OrderNote>())).Returns<OrderNote>(note =>
+        {
+            notes.Add(note.Note);
+            return notesFail ? Task.FromException(new TimeoutException()) : Task.CompletedTask;
+        });
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _inventoryMock.Verify(c => c.AdjustReserved(It.Is<Grand.Domain.Catalog.Product>(p => p.Id == "p2"), 3,
+            It.IsAny<IList<Grand.Domain.Common.CustomAttribute>>(), It.IsAny<string>()), Times.Once);
+        _orderServiceMock.Verify(c => c.UpdateOrder(order), Times.Once);
+        _productReservationMock.Verify(c => c.CancelReservationsByOrderId("id"), Times.Once);
+        _discountServiceMock.Verify(c => c.CancelDiscount("id"), Times.Once);
+        _paymentTransactionService.Verify(c => c.GetOrderByGuid(order.OrderGuid), Times.Once);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        foreach (var expected in new[] { "status change", "loyalty points could not", "sku1", "bid" })
+            Assert.AreEqual(1, notes.Count(x => x!.Contains(expected)), expected);
+        Assert.IsFalse(notes.Any(x => x!.Contains("sku2")));
+    }
+
+    [TestMethod]
+    public async Task Handle_StatusNotSaved_ThrowsAndGivesNothingBack()
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _orderServiceMock.Setup(c => c.GetOrderById("id"))
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending });
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _discountServiceMock.Verify(c => c.CancelDiscount(It.IsAny<string>()), Times.Never);
+    }
+
     [TestMethod]
     public void Handle_OrderNull_ThrowException()
     {

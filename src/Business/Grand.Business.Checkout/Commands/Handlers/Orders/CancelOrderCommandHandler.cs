@@ -75,63 +75,133 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
             throw new Exception("Cannot do cancel for order with shipments");
 
         //Cancel order
-        await _mediator.Send(new SetOrderStatusCommand {
-            Order = request.Order,
-            Os = OrderStatusSystem.Cancelled,
-            NotifyCustomer = request.NotifyCustomer,
-            NotifyStoreOwner = request.NotifyStoreOwner
-        }, cancellationToken);
+        await SetCancelled(request, cancellationToken);
 
-        //add a note
-        await _orderService.InsertOrderNote(new OrderNote {
-            Note = "Order has been cancelled",
-            DisplayToCustomer = false,
-            OrderId = request.Order.Id
-        });
+        //the order is saved as cancelled and cannot be cancelled again, so from here on each step runs whatever
+        //happens to the others, also when the caller's request is aborted
+        var order = request.Order;
+
+        await RunStep(order, "The note about the cancellation could not be saved", () =>
+            _orderService.InsertOrderNote(new OrderNote {
+                Note = "Order has been cancelled",
+                DisplayToCustomer = false,
+                OrderId = order.Id
+            }));
 
         //return (add) back redeemed loyalty points
-        await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
+        await RunStep(order, "The redeemed loyalty points could not be given back, check the customer's points", () =>
+            _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = order }, CancellationToken.None));
 
         //return back the amount taken from gift vouchers
-        await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order }, cancellationToken);
+        await RunStep(order, "The amount taken from gift vouchers could not be given back, check the gift vouchers", () =>
+            _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = order }, CancellationToken.None));
 
         //Adjust inventory
-        foreach (var orderItem in request.Order.OrderItems)
+        foreach (var orderItem in order.OrderItems)
         {
-            var product = await _productService.GetProductById(orderItem.ProductId);
-            //a product deleted meanwhile has no stock to give back
-            if (product == null)
-                continue;
-            await _inventoryManageService.AdjustReserved(product, orderItem.Quantity - orderItem.CancelQty,
-                orderItem.Attributes, orderItem.WarehouseId);
+            var quantity = orderItem.Quantity - orderItem.CancelQty;
+            await RunStep(order,
+                $"The reserved stock of {orderItem.Sku} (quantity {quantity}) could not be given back, check the reserved quantity of the product",
+                async () =>
+                {
+                    var product = await _productService.GetProductById(orderItem.ProductId);
+                    //a product deleted meanwhile has no stock to give back
+                    if (product != null)
+                        await _inventoryManageService.AdjustReserved(product, quantity, orderItem.Attributes,
+                            orderItem.WarehouseId);
+                });
         }
 
         //update open qty
-        foreach (var orderItem in request.Order.OrderItems) orderItem.OpenQty = 0;
+        foreach (var orderItem in order.OrderItems) orderItem.OpenQty = 0;
 
-        await _orderService.UpdateOrder(request.Order);
+        await RunStep(order, "The open quantities of the order could not be saved", () => _orderService.UpdateOrder(order));
 
         //cancel reservations
-        await _productReservationService.CancelReservationsByOrderId(request.Order.Id);
+        await RunStep(order, "The reservations of the order could not be cancelled, check the product's calendar", () =>
+            _productReservationService.CancelReservationsByOrderId(order.Id));
 
         //cancel bid
-        await _auctionService.CancelBidByOrder(request.Order.Id);
+        await RunStep(order, "The bid of the order could not be cancelled, check the auction", () =>
+            _auctionService.CancelBidByOrder(order.Id));
 
         //cancel discount
-        await _discountService.CancelDiscount(request.Order.Id);
+        await RunStep(order, "The coupons used in the order could not be given back, check the discount", () =>
+            _discountService.CancelDiscount(order.Id));
 
         //cancel payments
-        var payment = await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid);
-        if (payment != null)
+        await RunStep(order, "The payment could not be cancelled, check the payment transaction", async () =>
         {
-            await CancelPayment(request.Order, payment);
-            await CancelUnpaidPayment(payment.Id, cancellationToken);
-        }
+            var payment = await _paymentTransactionService.GetOrderByGuid(order.OrderGuid);
+            if (payment != null)
+            {
+                await CancelPayment(order, payment);
+                await CancelUnpaidPayment(payment.Id, CancellationToken.None);
+            }
+        });
 
         //event notification
-        await _mediator.Publish(new OrderCancelledEvent(request.Order), cancellationToken);
+        await _mediator.Publish(new OrderCancelledEvent(order), CancellationToken.None);
 
         return true;
+    }
+
+    /// <summary>
+    ///     Stops the cancellation only when the status was not saved. A failure after that (an e-mail) must not keep the
+    ///     order's stock, points and gift vouchers
+    /// </summary>
+    private async Task SetCancelled(CancelOrderCommand request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _mediator.Send(new SetOrderStatusCommand {
+                Order = request.Order,
+                Os = OrderStatusSystem.Cancelled,
+                NotifyCustomer = request.NotifyCustomer,
+                NotifyStoreOwner = request.NotifyStoreOwner
+            }, cancellationToken);
+        }
+        catch (Exception e)
+        {
+            var stored = await _orderService.GetOrderById(request.Order.Id);
+            if (stored?.OrderStatusId != (int)OrderStatusSystem.Cancelled)
+                throw;
+
+            await RecordFailure(request.Order, e,
+                "The order is cancelled, but a step of the status change failed: check the notifications, the points awarded for the order and the gift vouchers bought in it");
+        }
+    }
+
+    /// <summary>
+    ///     Runs one step of the cancellation; when it fails, the staff finds in the order's notes what to check
+    /// </summary>
+    private async Task RunStep(Order order, string failureNote, Func<Task> step)
+    {
+        try
+        {
+            await step();
+        }
+        catch (Exception e)
+        {
+            await RecordFailure(order, e, failureNote);
+        }
+    }
+
+    private async Task RecordFailure(Order order, Exception exception, string note)
+    {
+        _logger.LogError(exception, "Order {OrderId} is cancelled, but a step failed: {Step}", order.Id, note);
+        try
+        {
+            await _orderService.InsertOrderNote(new OrderNote {
+                Note = note,
+                DisplayToCustomer = false,
+                OrderId = order.Id
+            });
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Order {OrderId}: the note about the failed step could not be saved", order.Id);
+        }
     }
 
     /// <summary>

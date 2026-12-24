@@ -63,9 +63,32 @@ public class OrderStatusCommandHandler : IRequestHandler<SetOrderStatusCommand, 
             OrderId = request.Order.Id
         });
 
-        var customer = await _customerService.GetCustomerById(request.Order.CustomerId);
         //the order's store, not the current one: a scheduled task or another store's admin changes the status too
         var orderSettings = await _settingService.LoadSetting<OrderSettings>(request.Order.StoreId);
+
+        //points and gift vouchers before the notifications: an e-mail that fails must not leave them as they were
+        //loyalty points
+        if (_loyaltyPointsSettings.PointsForPurchases_Awarded == request.Order.OrderStatusId)
+            await _mediator.Send(new AwardLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
+        if (_loyaltyPointsSettings.ReduceLoyaltyPointsAfterCancelOrder &&
+            request.Order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+            await _mediator.Send(new ReduceLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
+
+        //gift vouchers activation
+        if (orderSettings.GiftVouchers_Activated_OrderStatusId > 0 &&
+            orderSettings.GiftVouchers_Activated_OrderStatusId == request.Order.OrderStatusId)
+            await _mediator.Send(
+                new ActivatedValueForPurchasedGiftVouchersCommand { Order = request.Order, Activate = true },
+                cancellationToken);
+
+        //gift vouchers deactivation
+        if (orderSettings.DeactivateGiftVouchersAfterCancelOrder &&
+            request.Order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+            await _mediator.Send(
+                new ActivatedValueForPurchasedGiftVouchersCommand { Order = request.Order, Activate = false },
+                cancellationToken);
+
+        var customer = await _customerService.GetCustomerById(request.Order.CustomerId);
 
         if (prevOrderStatus != (int)OrderStatusSystem.Complete &&
             request.Os == OrderStatusSystem.Complete
@@ -119,27 +142,6 @@ public class OrderStatusCommandHandler : IRequestHandler<SetOrderStatusCommand, 
             //notification for vendor
             await VendorNotification(request.Order);
         }
-
-        //loyalty points
-        if (_loyaltyPointsSettings.PointsForPurchases_Awarded == request.Order.OrderStatusId)
-            await _mediator.Send(new AwardLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
-        if (_loyaltyPointsSettings.ReduceLoyaltyPointsAfterCancelOrder &&
-            request.Order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
-            await _mediator.Send(new ReduceLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
-
-        //gift vouchers activation
-        if (orderSettings.GiftVouchers_Activated_OrderStatusId > 0 &&
-            orderSettings.GiftVouchers_Activated_OrderStatusId == request.Order.OrderStatusId)
-            await _mediator.Send(
-                new ActivatedValueForPurchasedGiftVouchersCommand { Order = request.Order, Activate = true },
-                cancellationToken);
-
-        //gift vouchers deactivation
-        if (orderSettings.DeactivateGiftVouchersAfterCancelOrder &&
-            request.Order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
-            await _mediator.Send(
-                new ActivatedValueForPurchasedGiftVouchersCommand { Order = request.Order, Activate = false },
-                cancellationToken);
 
         return true;
     }
