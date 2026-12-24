@@ -257,6 +257,21 @@ public class BaseShipmentControllerTests
     }
 
     [TestMethod]
+    public async Task AddShipmentPost_CancellationInterrupted_RefusesWithoutShipment()
+    {
+        var order = new Order {
+            Id = "o1", OrderStatusId = (int)OrderStatusSystem.Processing, CancellationStartedOnUtc = DateTime.UtcNow
+        };
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+
+        var result = await _controller.AddShipment(new AddShipmentModel { OrderId = "o1" }, false);
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        _translationServiceMock.Verify(t => t.GetResource("Admin.Orders.CancellationUnfinished"), Times.Once);
+        _shipmentServiceMock.Verify(s => s.InsertShipment(It.IsAny<Shipment>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task AddShipmentPost_OrderAwaitingApproval_RefusesWithoutShipment()
     {
         var order = new Order { Id = "o1", OrderStatusId = (int)OrderStatusSystem.AwaitingApproval };

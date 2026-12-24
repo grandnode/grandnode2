@@ -39,6 +39,7 @@ public class MarkAsPaidCommandHandler : IRequestHandler<MarkAsPaidCommand, bool>
         ArgumentNullException.ThrowIfNull(paymentTransaction);
 
         double paid;
+        Order? order;
         //two deliveries of the same gateway event, or one racing staff, would both find the payment still open and
         //both send the order paid: the stored state is checked and changed while no other caller can do the same
         await using (await _resourceLock.Acquire([$"PaymentTransaction:{paymentTransaction.Id}"], cancellationToken))
@@ -60,19 +61,23 @@ public class MarkAsPaidCommandHandler : IRequestHandler<MarkAsPaidCommand, bool>
             paymentTransaction.PaidAmount = paymentTransaction.TransactionAmount;
 
             await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
+
+            //a cancellation takes the same lock before it reads the order again, so it finds the payment and the status
+            //it led to, and this copy of the order is not saved over what the cancellation gives back
+            order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+            ArgumentNullException.ThrowIfNull(order);
+
+            order.PaidAmount = paymentTransaction.PaidAmount;
+            order.PaymentStatusId = PaymentStatus.Paid;
+            order.PaidDateUtc = DateTime.UtcNow;
+            await _orderService.UpdateOrder(order);
+
+            await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Payment,
+                paid, request.CreatedBy, request.Reference, request.Note);
+
+            await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
         }
-        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
-        ArgumentNullException.ThrowIfNull(order);
 
-        order.PaidAmount = paymentTransaction.PaidAmount;
-        order.PaymentStatusId = PaymentStatus.Paid;
-        order.PaidDateUtc = DateTime.UtcNow;
-        await _orderService.UpdateOrder(order);
-
-        await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Payment,
-            paid, request.CreatedBy, request.Reference, request.Note);
-
-        await _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken);
         if (order.PaymentStatusId == PaymentStatus.Paid)
             await _mediator.Send(new ProcessOrderPaidCommand { Order = order }, cancellationToken);
         return true;

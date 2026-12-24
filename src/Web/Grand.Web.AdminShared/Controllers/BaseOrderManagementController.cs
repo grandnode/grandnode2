@@ -160,6 +160,12 @@ public abstract class BaseOrderManagementController(
             return RedirectToAction("Edit", "Order", new { id });
         }
 
+        if (order.IsCancellationUnfinished())
+        {
+            Error(TranslationService.GetResource("Admin.Orders.CancellationUnfinished"));
+            return RedirectToAction("Edit", "Order", new { id });
+        }
+
         try
         {
             var status = await orderStatusService.GetByStatusId(model.OrderStatusId);

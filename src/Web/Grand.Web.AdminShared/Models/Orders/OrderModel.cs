@@ -297,6 +297,7 @@ public class OrderModel : BaseEntityModel
 
     //workflow info
     public bool CanCancelOrder { get; set; }
+    public bool IsCancellationUnfinished { get; set; }
 
 
     //order's tags

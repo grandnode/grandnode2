@@ -441,7 +441,11 @@ public class OrderViewModelService : IOrderViewModelService
         //cancelling runs the order's side effects (stock, gift vouchers) for the whole order, so it is
         //offered to the panels that own the order, not to a vendor who sees only his own items
         if (_scope.DefaultVendorId is null)
+        {
             model.CanCancelOrder = await _mediator.Send(new CanCancelOrderQuery { Order = order });
+            model.IsCancellationUnfinished = order.IsCancellationUnfinished();
+        }
+
         await PrepareOrderApprovalDetails(model, order);
         await PrepareOrderRecurringPayment(model, order);
         await PrepareOrderMerchandiseReturns(model, order);

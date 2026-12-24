@@ -31,6 +31,10 @@ public class CheckOrderStatusCommandHandler : IRequestHandler<CheckOrderStatusCo
         if (request.Order.OrderStatusId == (int)OrderStatusSystem.AwaitingApproval)
             return true;
 
+        //its cancellation has given back stock or points already, so a payment must not move it on
+        if (request.Order.IsCancellationUnfinished())
+            return true;
+
         if (request.Order.PaymentStatusId == PaymentStatus.Paid && !request.Order.PaidDateUtc.HasValue)
         {
             //ensure that paid date is set

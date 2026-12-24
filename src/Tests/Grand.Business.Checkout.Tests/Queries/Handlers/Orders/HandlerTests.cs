@@ -49,9 +49,9 @@ public class HandlerTests
 
     [TestMethod]
     [DataRow(OrderStatusSystem.Processing, true)]
-    [DataRow(OrderStatusSystem.Complete, false)]
+    [DataRow(OrderStatusSystem.Complete, true)]
     [DataRow(OrderStatusSystem.Cancelled, false)]
-    public async Task CanCancelOrderQueryHandler_CancellationInterrupted_OnlyAnOpenOrder(OrderStatusSystem status,
+    public async Task CanCancelOrderQueryHandler_CancellationInterrupted_UntilItIsCancelled(OrderStatusSystem status,
         bool expected)
     {
         var order = new Order { OrderStatusId = (int)status, CancellationStartedOnUtc = DateTime.UtcNow };

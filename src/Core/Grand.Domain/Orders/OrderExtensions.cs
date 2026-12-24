@@ -7,6 +7,17 @@ namespace Grand.Domain.Orders;
 public static class OrderExtensions
 {
     /// <summary>
+    ///     Gets a value indicating whether the order's cancellation started and has not finished: it runs now, or it was
+    ///     interrupted after it may have given back a part of what the order took
+    /// </summary>
+    /// <param name="order">Order</param>
+    /// <returns>True if the order can only be cancelled again; otherwise, false.</returns>
+    public static bool IsCancellationUnfinished(this Order order)
+    {
+        return order.CancellationStartedOnUtc.HasValue && order.OrderStatusId != (int)OrderStatusSystem.Cancelled;
+    }
+
+    /// <summary>
     ///     Gets a value indicating - download is allowed
     /// </summary>
     /// <param name="order">Order</param>

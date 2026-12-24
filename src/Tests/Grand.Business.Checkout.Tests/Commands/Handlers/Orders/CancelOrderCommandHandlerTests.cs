@@ -160,6 +160,25 @@ public class CancelOrderCommandHandlerTests
         Assert.AreEqual(PaymentStatus.Voided, stored.PaymentStatusId);
     }
 
+    //the scheduled task read the order before it was paid
+    [TestMethod]
+    public async Task Handle_OrderPaidSinceTheCallerRead_InterruptedKeepsTheStoredStatusAndPoints()
+    {
+        var stored = SetupStoredOrder();
+        stored.OrderStatusId = (int)OrderStatusSystem.Processing;
+        stored.PaymentStatusId = PaymentStatus.Paid;
+        stored.CalcLoyaltyPoints = 15;
+        _auctionMock.Setup(c => c.CancelBidByOrder("id")).ThrowsAsync(new TimeoutException());
+        var stale = NewOrder();
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            _handler.Handle(new CancelOrderCommand { Order = stale }, default));
+
+        Assert.AreEqual((int)OrderStatusSystem.Processing, stored.OrderStatusId);
+        Assert.AreEqual(PaymentStatus.Paid, stored.PaymentStatusId);
+        Assert.AreEqual(15, stale.CalcLoyaltyPoints);
+    }
+
     //it may have failed after the stock was saved, so it is left to the staff instead of being tried again
     [TestMethod]
     public async Task Handle_StockOfOneItemFails_AddsANoteAndCancelsTheRest()
@@ -256,6 +275,23 @@ public class CancelOrderCommandHandlerTests
         _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
             .Callback(() => stored.OrderStatusId = (int)OrderStatusSystem.Cancelled)
             .ThrowsAsync(new TimeoutException());
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
+
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _orderServiceMock.Verify(c => c.InsertOrderNote(It.Is<OrderNote>(x =>
+            x.OrderId == "id" && !x.DisplayToCustomer && x.Note!.Contains("a later step failed"))), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_FailureAfterTheStatusIsSaved_ANoteThatFailsTooDoesNotStopTheEvent()
+    {
+        var stored = SetupStoredOrder();
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => stored.OrderStatusId = (int)OrderStatusSystem.Cancelled)
+            .ThrowsAsync(new TimeoutException());
+        _orderServiceMock.Setup(c => c.InsertOrderNote(It.IsAny<OrderNote>())).ThrowsAsync(new TimeoutException());
 
         Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = NewOrder() }, default));
 

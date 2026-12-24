@@ -339,6 +339,9 @@
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.AwaitingApproval" Area="Admin">
 		<Value>This order awaits approval: approve or reject it in the storefront, or cancel it.</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.CancellationUnfinished" Area="Admin">
+		<Value>The cancellation of this order was interrupted, and a part of its stock, loyalty points or vouchers may have been given back already. Cancel the order again to finish it.</Value>
+	</Resource>
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.Cancelled" Area="Admin">
 		<Value>A cancelled order cannot be reopened. Cancelling gave back its stock, loyalty points and gift vouchers, so place a new order instead.</Value>
 	</Resource>

@@ -70,6 +70,30 @@ public class MarkAsPaidCommandHandlerTests
             Times.Once);
     }
 
+    //a cancellation waits for the payment's lock before it reads the order again
+    [TestMethod]
+    public async Task Handle_OrderAndItsStatusAreSavedBeforeThePaymentLockIsReleased()
+    {
+        var calls = new List<string>();
+        var handle = new Mock<IAsyncDisposable>();
+        handle.Setup(x => x.DisposeAsync()).Callback(() => calls.Add("release")).Returns(ValueTask.CompletedTask);
+        _resourceLockMock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(handle.Object);
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order());
+        _orderServiceMock.Setup(x => x.UpdateOrder(It.IsAny<Order>())).Callback(() => calls.Add("order"))
+            .Returns(Task.CompletedTask);
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CheckOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("status")).ReturnsAsync(true);
+        _mediatorMock.Setup(x => x.Send(It.IsAny<ProcessOrderPaidCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("paid")).ReturnsAsync(true);
+
+        await _handler.Handle(new MarkAsPaidCommand { PaymentTransaction = new PaymentTransaction() }, default);
+
+        CollectionAssert.AreEqual(new[] { "order", "status", "release", "paid" }, calls);
+    }
+
     //a gateway event read the payment before an order edit changed its amount
     [TestMethod]
     public async Task Handle_AmountChangedSinceTheCallerRead_PaysTheStoredAmount()

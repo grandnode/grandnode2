@@ -260,20 +260,23 @@ public class DiscountService : IDiscountService
 
         var coupon = await GetDiscountCodeByCode(couponCode);
         if (coupon != null)
-        {
-            if (used)
-            {
-                coupon.Used = true;
-                coupon.Qty++;
-            }
-            else
-            {
-                coupon.Qty -= 1;
-                coupon.Used = coupon.Qty > 0;
-            }
+            await SetCouponAsUsed(coupon, used);
+    }
 
-            await _discountCouponRepository.UpdateAsync(coupon);
+    private Task SetCouponAsUsed(DiscountCoupon coupon, bool used)
+    {
+        if (used)
+        {
+            coupon.Used = true;
+            coupon.Qty++;
         }
+        else
+        {
+            coupon.Qty -= 1;
+            coupon.Used = coupon.Qty > 0;
+        }
+
+        return _discountCouponRepository.UpdateAsync(coupon);
     }
 
     /// <summary>
@@ -286,20 +289,26 @@ public class DiscountService : IDiscountService
         var discountUsage = _discountUsageHistoryRepository.Table.Where(x => x.OrderId == orderId && !x.Canceled).ToList();
         foreach (var item in discountUsage)
         {
+            var coupon = string.IsNullOrEmpty(item.CouponCode) ? null : await GetDiscountCodeByCode(item.CouponCode);
+
             //marked first: a repeated cancellation must not give the coupon back again
             try
             {
                 item.Canceled = true;
                 await UpdateDiscountUsageHistory(item);
-                await DiscountCouponSetAsUsed(item.CouponCode, false);
             }
             catch
             {
-                //the coupon is written last, so it was not given back
+                //the coupon was not touched yet
                 item.Canceled = false;
                 await _discountUsageHistoryRepository.UpdateAsync(item);
                 throw;
             }
+
+            //a failure here leaves it unknown whether the coupon was saved, so the usage stays marked: giving it back
+            //twice would free a coupon that another order uses
+            if (coupon != null)
+                await SetCouponAsUsed(coupon, false);
         }
     }
 

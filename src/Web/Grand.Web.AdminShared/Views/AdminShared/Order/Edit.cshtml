@@ -76,6 +76,11 @@
             <partial name="Partials/WidgetZone.DetailsButtons" model="Model"/>
         </page-actions>
 
+        @if (Model.IsCancellationUnfinished)
+        {
+            <div class="alert alert-warning">@Loc["Admin.Orders.CancellationUnfinished"]</div>
+        }
+
         <admin-tabstrip name="order-edit" SetTabPos="true" BindGrid="true">
             <items>
                 <tabstrip-item text="@Loc["Admin.Orders.Info"]" tab-index="0">

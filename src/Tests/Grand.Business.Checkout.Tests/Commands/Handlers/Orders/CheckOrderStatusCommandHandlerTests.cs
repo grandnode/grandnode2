@@ -46,6 +46,23 @@ public class CheckOrderStatusCommandHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_CancellationInterrupted_APaymentDoesNotMoveTheOrderOn()
+    {
+        var order = new Order {
+            PaymentStatusId = PaymentStatus.Paid,
+            PaidDateUtc = DateTime.UtcNow,
+            ShippingStatusId = ShippingStatus.ShippingNotRequired,
+            OrderStatusId = (int)OrderStatusSystem.Pending,
+            CancellationStartedOnUtc = DateTime.UtcNow
+        };
+
+        Assert.IsTrue(await _handler.Handle(new CheckOrderStatusCommand { Order = order }, default));
+
+        _mediatorMock.Verify(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [TestMethod]
     public async Task Handle_InvokeExpectedMethods()
     {
         var request = new CheckOrderStatusCommand {

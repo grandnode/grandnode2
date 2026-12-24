@@ -455,6 +455,36 @@ public class DiscountServiceTests
         Assert.IsTrue(_discountUsageHistoryRepository.Table.First(x => x.OrderId == "123").Canceled);
     }
 
+    //the coupon was saved, but the answer of the database was lost
+    [TestMethod]
+    public async Task CancelDiscount_SavingTheCouponTimesOut_NextAttemptDoesNotGiveItBackAgain()
+    {
+        var coupons = new TimeoutAfterUpdateRepository();
+        var service = new DiscountService(_cacheBase, _repository, coupons, _discountUsageHistoryRepository,
+            _mediatorMock.Object, new AccessControlConfig(), new MongoResourceLockTest());
+        var coupon = new DiscountCoupon { CouponCode = "TEST123", DiscountId = "d1", Used = true, Qty = 2 };
+        await coupons.InsertAsync(coupon);
+        await _discountUsageHistoryRepository.InsertAsync(new DiscountUsageHistory {
+            DiscountId = "d1", OrderId = "123", CouponCode = "TEST123"
+        });
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => service.CancelDiscount("123"));
+        await service.CancelDiscount("123");
+
+        var stored = coupons.Table.First(x => x.Id == coupon.Id);
+        Assert.AreEqual(1, stored.Qty);
+        Assert.IsTrue(stored.Used);
+    }
+
+    private class TimeoutAfterUpdateRepository : MongoDBRepositoryTest<DiscountCoupon>
+    {
+        public override async Task<DiscountCoupon> UpdateAsync(DiscountCoupon entity)
+        {
+            await base.UpdateAsync(entity);
+            throw new TimeoutException();
+        }
+    }
+
     [TestMethod]
     public async Task ValidateDiscountTest_Valid_CouponCodesToValidate()
     {

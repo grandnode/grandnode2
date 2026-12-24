@@ -117,7 +117,8 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
 
     /// <summary>
     ///     The caller's copy is saved by the next steps, so it takes over what may have changed since it was read: the
-    ///     payment (by its provider, or one that arrived meanwhile) and the items an earlier attempt gave back
+    ///     payment (by its provider, or one that arrived meanwhile), the status and the awarded points that followed it,
+    ///     and the items an earlier attempt gave back
     /// </summary>
     private async Task RefreshFromStored(Order order)
     {
@@ -125,6 +126,8 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         if (stored == null)
             return;
 
+        order.OrderStatusId = stored.OrderStatusId;
+        order.CalcLoyaltyPoints = stored.CalcLoyaltyPoints;
         order.PaymentStatusId = stored.PaymentStatusId;
         order.PaidAmount = stored.PaidAmount;
         order.PaidDateUtc = stored.PaidDateUtc;
@@ -213,6 +216,26 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
 
             _logger.LogError(e, "Order {OrderId} is cancelled, but a step after saving its status failed",
                 request.Order.Id);
+            await NoteUnfinishedStep(request.Order);
+        }
+    }
+
+    /// <summary>
+    ///     Tells the staff what the log alone would hide; a note that cannot be saved does not stop the cancellation
+    /// </summary>
+    private async Task NoteUnfinishedStep(Order order)
+    {
+        try
+        {
+            await _orderService.InsertOrderNote(new OrderNote {
+                Note = "The order has been cancelled, but a later step failed: check the notifications, the loyalty points awarded for the order and the gift vouchers bought in it",
+                DisplayToCustomer = false,
+                OrderId = order.Id
+            });
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Order {OrderId}: the note about the failed step could not be saved", order.Id);
         }
     }
 

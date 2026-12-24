@@ -156,14 +156,20 @@ public abstract class BaseShipmentController(
 
     /// <summary>
     ///     An order awaiting approval may still be rejected or withdrawn, and a shipment would block the cancel
-    ///     that both run; nothing ships before the approver decides
+    ///     that both run; nothing ships before the approver decides. An order whose cancellation was interrupted has
+    ///     given back stock or points already, and a shipment would block finishing it
     /// </summary>
-    private IActionResult? RefuseOrderAwaitingApproval(Order order)
+    private IActionResult? RefuseShipment(Order order)
     {
-        if (order.OrderStatusId != (int)OrderStatusSystem.AwaitingApproval)
+        string resource;
+        if (order.IsCancellationUnfinished())
+            resource = "Admin.Orders.CancellationUnfinished";
+        else if (order.OrderStatusId == (int)OrderStatusSystem.AwaitingApproval)
+            resource = "Admin.Orders.Shipments.OrderAwaitsApproval";
+        else
             return null;
 
-        Error(translationService.GetResource("Admin.Orders.Shipments.OrderAwaitsApproval"));
+        Error(translationService.GetResource(resource));
         return RedirectToAction("Edit", "Order", new { id = order.Id });
     }
 
@@ -175,8 +181,8 @@ public abstract class BaseShipmentController(
             //No order found with the specified id
             return RedirectToAction("List");
 
-        var awaitingApproval = RefuseOrderAwaitingApproval(order);
-        if (awaitingApproval != null) return awaitingApproval;
+        var refused = RefuseShipment(order);
+        if (refused != null) return refused;
 
         var model = await shipmentViewModelService.PrepareShipmentModel(order);
         return View(model);
@@ -192,8 +198,8 @@ public abstract class BaseShipmentController(
             //No order found with the specified id
             return RedirectToAction("List");
 
-        var awaitingApproval = RefuseOrderAwaitingApproval(order);
-        if (awaitingApproval != null) return awaitingApproval;
+        var refused = RefuseShipment(order);
+        if (refused != null) return refused;
 
         var orderItems = scope.FilterOrderItems(order.OrderItems).ToList();
 
