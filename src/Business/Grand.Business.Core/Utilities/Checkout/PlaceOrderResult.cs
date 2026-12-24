@@ -32,7 +32,7 @@ public class PlaceOrderResult
     public Order? PlacedOrder { get; set; }
 
     /// <summary>
-    ///     Gets or sets the payment transaction
+    ///     Gets or sets the payment transaction; null when the placed order must not go on to the payment provider
     /// </summary>
     public PaymentTransaction? PaymentTransaction { get; set; }
 

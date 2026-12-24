@@ -274,9 +274,10 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 {
                     #region Save order details
 
+                    Order? orderHeader = null;
                     try
                     {
-                        var orderHeader = PrepareOrderHeader(paymentTransaction, paymentResult, details);
+                        orderHeader = PrepareOrderHeader(paymentTransaction, paymentResult, details);
 
                         //the payment is recorded before the order is written: if saving the order fails, the
                         //transaction still shows what the gateway did and is no longer taken for an abandoned checkout
@@ -284,53 +285,67 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
 
                         result.PlacedOrder = await SaveOrderDetails(details, orderHeader, orderItems);
                     }
-                    catch (Exception exc) when (PaymentTaken(details, paymentResult))
+                    catch (Exception exc)
                     {
-                        //an order can be written and still end in an exception, thrown by a handler of its inserted event
-                        if (await OrderSaved(details.OrderId))
+                        if (orderHeader != null && await OrderSaved(details.OrderId))
+                        {
+                            //an order can be written and still end in an exception, thrown by a handler of its
+                            //inserted event: it is placed all the same
+                            _logger.LogError(exc, "Order {OrderId} was saved, but saving it ended with an error",
+                                orderHeader.Id);
+                            result.PlacedOrder = orderHeader;
+                        }
+                        else if (PaymentTaken(details, paymentResult))
+                        {
+                            //the buyer's money is taken and the order is not saved: the store has to settle it by hand
+                            await RecordPaidWithoutOrder(paymentTransaction, paymentResult, exc);
+                            result.AddError(PaidWithoutOrderMessage(paymentTransaction, command.Language));
+                            return result;
+                        }
+                        else
+                        {
                             throw;
-
-                        //the buyer's money is taken and the order is not saved: the store has to settle it by hand
-                        await RecordPaidWithoutOrder(paymentTransaction, paymentResult, exc);
-                        result.AddError(PaidWithoutOrderMessage(paymentTransaction, command.Language));
-                        return result;
+                        }
                     }
 
-                    //from here on what was claimed belongs to the order
+                    //from here on what was claimed belongs to the order, and a failed step is only logged: an order
+                    //reported as failed would be placed again
                     orderInserted = true;
-                    await CompleteOrderDetails(details, result.PlacedOrder);
+                    var order = result.PlacedOrder;
+                    await CompleteOrderDetails(details, order);
                     //the cart is cleared, so a request waiting for the same cart now finds it empty
                     await placementLock.DisposeAsync();
-                    //after the cart is cleared, so a failed write cannot lead to a second paid order; still before the
-                    //provider's post-process step, which starts the gateway's schedule for it
-                    if (details.IsRecurring)
-                        await InsertRecurringPayment(result.PlacedOrder, details.Customer.Id);
-                    result.PaymentTransaction = paymentTransaction;
+                    //before the provider's post-process step, which starts the gateway's schedule for it: without the
+                    //record the buyer is not sent to the gateway, which would charge once and never again
+                    if (!details.IsRecurring || await TryInsertRecurringPayment(order, details.Customer.Id))
+                        result.PaymentTransaction = paymentTransaction;
 
                     #endregion
 
                     #region Events & notes
 
-                    await _mediator.Send(new OrderNotificationCommand {
-                        Order = result.PlacedOrder,
+                    await Guard(order, "notifications", () => _mediator.Send(new OrderNotificationCommand {
+                        Order = order,
                         Customer = details.Customer,
                         OriginalCustomerIfImpersonated = command.OriginalCustomerIfImpersonated,
                         Host = command.Host,
                         NotifyStoreOwnerAndVendors = !details.ApprovalRequired
-                    }, cancellationToken);
+                    }, cancellationToken));
 
                     //check order status
-                    await _mediator.Send(new CheckOrderStatusCommand { Order = result.PlacedOrder }, cancellationToken);
+                    await Guard(order, "order status check",
+                        () => _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken));
 
                     //raise event       
-                    await _mediator.Publish(new OrderPlacedEvent(result.PlacedOrder) {
+                    await Guard(order, "order placed event", () => _mediator.Publish(new OrderPlacedEvent(order) {
                         ApprovalReasons = details.ApprovalReasons.ToList(),
                         ApprovalStoreDecides = details.ApprovalStoreDecides
-                    }, cancellationToken);
+                    }, cancellationToken));
 
                     //an order awaiting approval is processed as paid once it is approved (store owner and vendors hear of it then)
-                    if (!details.ApprovalRequired && result.PlacedOrder.PaymentStatusId == PaymentStatus.Paid)
-                        await _mediator.Send(new ProcessOrderPaidCommand { Order = result.PlacedOrder }, cancellationToken);
+                    if (!details.ApprovalRequired && order.PaymentStatusId == PaymentStatus.Paid)
+                        await Guard(order, "paid processing",
+                            () => _mediator.Send(new ProcessOrderPaidCommand { Order = order }, cancellationToken));
 
                     #endregion
                 }
@@ -417,18 +432,43 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         }
     }
 
-    private Task InsertRecurringPayment(Order order, string customerId)
+    //a failed follow-up step must not make a saved order look failed
+    private async Task Guard(Order order, string step, Func<Task> run)
     {
-        return _recurringPaymentService.InsertRecurringPayment(new RecurringPayment {
-            StoreId = order.StoreId,
-            CustomerId = customerId,
-            InitialOrderId = order.Id,
-            PaymentMethodSystemName = order.PaymentMethodSystemName,
-            CycleLength = order.RecurringCycleLength,
-            CyclePeriodId = order.RecurringCyclePeriodId,
-            TotalCycles = order.RecurringTotalCycles,
-            Status = RecurringPaymentStatus.Pending
-        });
+        try
+        {
+            await run();
+        }
+        catch (Exception exc)
+        {
+            _logger.LogError(exc, "Order {OrderNumber} ({OrderId}): {Step} failed after the order was saved",
+                order.OrderNumber, order.Id, step);
+        }
+    }
+
+    private async Task<bool> TryInsertRecurringPayment(Order order, string customerId)
+    {
+        try
+        {
+            await _recurringPaymentService.InsertRecurringPayment(new RecurringPayment {
+                StoreId = order.StoreId,
+                CustomerId = customerId,
+                InitialOrderId = order.Id,
+                PaymentMethodSystemName = order.PaymentMethodSystemName,
+                CycleLength = order.RecurringCycleLength,
+                CyclePeriodId = order.RecurringCyclePeriodId,
+                TotalCycles = order.RecurringTotalCycles,
+                Status = RecurringPaymentStatus.Pending
+            });
+            return true;
+        }
+        catch (Exception exc)
+        {
+            _logger.LogCritical(exc,
+                "Order {OrderNumber} ({OrderId}) was placed, but its recurring payment could not be saved: the store has to settle it by hand",
+                order.OrderNumber, order.Id);
+            return false;
+        }
     }
 
     protected virtual async Task<ProcessPaymentResult> ProcessPayment(PlaceOrderContainer details,
@@ -1220,12 +1260,14 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     protected virtual async Task CompleteOrderDetails(PlaceOrderContainer details, Order order)
     {
         //update bids
-        await UpdateBids(order, details);
+        await Guard(order, "bid update", () => UpdateBids(order, details));
 
         //clear shopping cart
-        await _customerService.ClearShoppingCartItem(details.Customer.Id, details.Cart);
+        await Guard(order, "cart clearing",
+            () => _customerService.ClearShoppingCartItem(details.Customer.Id, details.Cart));
 
         //reset checkout data
-        await _customerService.ResetCheckoutData(details.Customer, details.Store.Id, true, true);
+        await Guard(order, "checkout data reset",
+            () => _customerService.ResetCheckoutData(details.Customer, details.Store.Id, true, true));
     }
 }

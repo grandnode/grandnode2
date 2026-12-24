@@ -1,4 +1,5 @@
 using Grand.Business.Core.Commands.Checkout.Orders;
+using Grand.Business.Core.Enums.Checkout;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
@@ -25,6 +26,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Text.Json;
 
 namespace Grand.Web.Tests.Controllers;
 
@@ -32,6 +34,8 @@ namespace Grand.Web.Tests.Controllers;
 public class CheckoutControllerConfirmOrderTests
 {
     private CheckoutController _controller;
+    private readonly Mock<ILogger<CheckoutController>> _logger = new();
+    private readonly Mock<IPaymentService> _paymentService = new();
     private Mock<IMediator> _mediator;
 
     public CheckoutControllerConfirmOrderTests()
@@ -65,8 +69,8 @@ public class CheckoutControllerConfirmOrderTests
         _controller = new CheckoutController(context.Object, new Mock<IRequestTranslationService>().Object,
             new Mock<ICustomerService>().Object, new Mock<IGroupService>().Object, cartService.Object,
             new Mock<IShippingService>().Object, new Mock<IPickupPointService>().Object,
-            new Mock<IPaymentService>().Object, new Mock<IPaymentTransactionService>().Object,
-            new Mock<ILogger<CheckoutController>>().Object, new Mock<IOrderService>().Object, _mediator.Object,
+            _paymentService.Object, new Mock<IPaymentTransactionService>().Object,
+            _logger.Object, new Mock<IOrderService>().Object, _mediator.Object,
             new Mock<IProductService>().Object, new Mock<IShoppingCartValidator>().Object,
             new Mock<IOrderApprovalService>().Object, new Mock<IOrderPlacementService>().Object,
             new Mock<IRecurringPaymentService>().Object, new OrderSettings(),
@@ -83,5 +87,22 @@ public class CheckoutControllerConfirmOrderTests
 
         _mediator.Verify(m => m.Send(It.Is<PlaceOrderCommand>(c => c.PurchaseOrderNumber == "PO-77"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ConfirmOrder_PostProcessPaymentFails_OrderIsReportedAsPlacedAndTheErrorIsLogged()
+    {
+        var provider = new Mock<IPaymentProvider>();
+        provider.Setup(p => p.PaymentMethodType).Returns(PaymentMethodType.Standard);
+        _paymentService.Setup(p => p.LoadPaymentMethodBySystemName("Payments.OnAccount")).Returns(provider.Object);
+        var failure = new InvalidOperationException("gateway unreachable");
+        _paymentService.Setup(p => p.PostProcessPayment(It.IsAny<PaymentTransaction>())).ThrowsAsync(failure);
+
+        var result = await _controller.ConfirmOrder("");
+
+        var json = JsonSerializer.Serialize(((JsonResult)result).Value);
+        Assert.AreEqual("{\"success\":1}", json);
+        _logger.Verify(l => l.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), failure,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 }
