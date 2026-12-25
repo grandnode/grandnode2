@@ -1,7 +1,10 @@
-﻿@model LoginModel
+﻿@using Grand.Web.Common.Security.Authorization
+@model LoginModel
 @inject IPageHeadBuilder pagebuilder
+@inject IStoreAccessService storeAccessService
 @{
-    Layout = "_SingleColumn";
+    Layout = "_GuestAccount";
+    var storeAccess = await storeAccessService.GetStoreAccess();
 
     //title
     pagebuilder.AddTitleParts(Loc["Title.Login"]);
@@ -51,7 +54,7 @@ else
                                                 </div>
                                                 <div class="col-lg-9 col-12">
                                                     <validation-provider tag="div" rules="required" name="UserName" v-slot="{ errors, classes }">
-                                                        <input asp-for="Username" v-model="login.Username" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-required=@Loc["Account.Login.Fields.UserName.Required"]/>
+                                                        <input asp-for="Username" autocomplete="username" v-model="login.Username" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-required=@Loc["Account.Login.Fields.UserName.Required"]/>
                                                         <span class="field-validation-error">{{ errors[0] }}</span>
                                                         <span asp-validation-for="Username"></span>
                                                     </validation-provider>
@@ -66,7 +69,7 @@ else
                                                 </div>
                                                 <div class="col-lg-9 col-12">
                                                     <validation-provider tag="div" rules="required|email" name="Email" v-slot="{ errors, classes }">
-                                                        <input asp-for="Email" v-model="login.Email" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-email=@Loc["Common.WrongEmail"] data-val-required=@Loc["Account.Login.Fields.Email.Required"]/>
+                                                        <input asp-for="Email" autocomplete="email" v-model="login.Email" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-email=@Loc["Common.WrongEmail"] data-val-required=@Loc["Account.Login.Fields.Email.Required"]/>
                                                         <span class="field-validation-error">{{ errors[0] }}</span>
                                                         <span asp-validation-for="Email"></span>
                                                     </validation-provider>
@@ -80,7 +83,7 @@ else
                                             </div>
                                             <div class="col-lg-9 col-12">
                                                 <validation-provider tag="div" rules="required" name="Password" v-slot="{ errors, classes }">
-                                                    <input asp-for="Password" v-model="login.Password" v-bind:class="[classes , 'form-control']" autocomplete="off" data-val-required=@Loc["Account.Login.Fields.Password.Required"]/>
+                                                    <input asp-for="Password" v-model="login.Password" v-bind:class="[classes , 'form-control']" autocomplete="current-password" data-val-required=@Loc["Account.Login.Fields.Password.Required"]/>
                                                     <span class="field-validation-error">{{ errors[0] }}</span>
                                                     <span asp-validation-for="Password"></span>
                                                 </validation-provider>
@@ -93,9 +96,12 @@ else
                                                 <span class="form-check-label"></span>
                                                 <span class="custom-control-description">@Loc["Account.Login.Fields.RememberMe"]</span>
                                             </label>
-                                            <span class="ms-3 forgot-password">
-                                                <a asp-route="PasswordRecovery">@Loc["Account.Login.ForgotPassword"]</a>
-                                            </span>
+                                            @if (storeAccess != StoreAccess.Closed)
+                                            {
+                                                <span class="ms-3 forgot-password">
+                                                    <a asp-route="PasswordRecovery">@Loc["Account.Login.ForgotPassword"]</a>
+                                                </span>
+                                            }
                                         </div>
                                         @if (Model.DisplayCaptcha)
                                         {
@@ -117,7 +123,11 @@ else
                         @await Component.InvokeAsync("ExternalMethods")
                     </div>
                 </div>
-                @if (Model.CheckoutAsGuest)
+                @if (storeAccess == StoreAccess.Closed)
+                {
+                    @* a closed store signs in staff only: registration, password recovery and guest orders lead to Store closed *@
+                }
+                else if (Model.CheckoutAsGuest)
                 {
                     <div class="col-12 new-wrapper checkout-as-guest-or-register-block mt-3 mx-lg-0 mx-auto">
                         <div class="card">
@@ -159,6 +169,13 @@ else
                                 </div>
                             </div>
                         </div>
+                    </div>
+                }
+                @* the guest order pages need a store the customer may browse *@
+                @if (Model.DisplayGuestOrderLink && storeAccess == StoreAccess.Open)
+                {
+                    <div class="col-12 mx-lg-0 mx-auto mt-3 text-center guest-order-link">
+                        <a asp-route="GuestOrder">@Loc["Account.Login.GuestOrder"]</a>
                     </div>
                 }
             </div>

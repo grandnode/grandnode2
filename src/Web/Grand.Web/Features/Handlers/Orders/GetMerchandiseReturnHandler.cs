@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
@@ -10,6 +11,7 @@ using Grand.Domain.Common;
 using Grand.Domain.Orders;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
+using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Common;
 using Grand.Web.Features.Models.Orders;
 using Grand.Web.Models.Orders;
@@ -27,6 +29,7 @@ public class GetMerchandiseReturnHandler : IRequestHandler<GetMerchandiseReturn,
     private readonly OrderSettings _orderSettings;
     private readonly IPriceFormatter _priceFormatter;
     private readonly IProductService _productService;
+    private readonly IReturnShippingService _returnShippingService;
     private readonly IVendorService _vendorService;
     private readonly IContextAccessor _contextAccessor;
 
@@ -40,7 +43,8 @@ public class GetMerchandiseReturnHandler : IRequestHandler<GetMerchandiseReturn,
         IVendorService vendorService,
         IMediator mediator,
         OrderSettings orderSettings,
-        ICurrencyService currencyService)
+        ICurrencyService currencyService,
+        IReturnShippingService returnShippingService)
     {
         _contextAccessor = contextAccessor;
         _merchandiseReturnService = merchandiseReturnService;
@@ -52,6 +56,7 @@ public class GetMerchandiseReturnHandler : IRequestHandler<GetMerchandiseReturn,
         _mediator = mediator;
         _orderSettings = orderSettings;
         _currencyService = currencyService;
+        _returnShippingService = returnShippingService;
     }
 
     public async Task<MerchandiseReturnModel> Handle(GetMerchandiseReturn request,
@@ -66,8 +71,19 @@ public class GetMerchandiseReturnHandler : IRequestHandler<GetMerchandiseReturn,
             PickupDateRequired = _orderSettings.MerchandiseReturns_PickupDateRequired,
             //return reasons
             AvailableReturnReasons = await PrepareAvailableReturnReasons(),
-            //return actions
-            AvailableReturnActions = await PrepareAvailableReturnActions()
+            //return actions, unless the store does not ask for one
+            HideRequestedAction = _orderSettings.MerchandiseReturns_HideRequestedAction,
+            AvailableReturnActions = _orderSettings.MerchandiseReturns_HideRequestedAction
+                ? []
+                : await PrepareAvailableReturnActions(),
+            AllowToUploadFiles = _orderSettings.MerchandiseReturns_AllowToUploadFiles,
+            //the form checks the photos before posting them against the limits the server holds them to
+            MaxPhotoBytes = MerchandiseReturnUploads.MaxFileBytes,
+            MaxPhotosPerItem = MerchandiseReturnUploads.MaxPhotosPerItem,
+            MaxPhotosPerSubmit = MerchandiseReturnUploads.MaxPhotosPerSubmit,
+            //the options themselves depend on the items chosen, so the form loads them once a quantity is chosen
+            ReturnShippingEnabled = (await _returnShippingService.LoadActiveProviders(
+                request.Customer, request.Order.StoreId)).Any()
         };
 
         //products
@@ -84,7 +100,9 @@ public class GetMerchandiseReturnHandler : IRequestHandler<GetMerchandiseReturn,
         foreach (var rrr in await _merchandiseReturnService.GetAllMerchandiseReturnReasons(_contextAccessor.StoreContext.CurrentStore.Id))
             reasons.Add(new MerchandiseReturnModel.MerchandiseReturnReasonModel {
                 Id = rrr.Id,
-                Name = rrr.GetTranslation(x => x.Name, _contextAccessor.WorkContext.WorkingLanguage.Id)
+                Name = rrr.GetTranslation(x => x.Name, _contextAccessor.WorkContext.WorkingLanguage.Id),
+                //a store that takes no files asks for no photo
+                PhotoRequired = rrr.PhotoRequired && _orderSettings.MerchandiseReturns_AllowToUploadFiles
             });
         return reasons;
     }
@@ -140,7 +158,7 @@ public class GetMerchandiseReturnHandler : IRequestHandler<GetMerchandiseReturn,
     {
         //existing addresses
         var addresses = new List<Address>();
-        foreach (var item in _contextAccessor.WorkContext.CurrentCustomer.Addresses)
+        foreach (var item in request.Customer.Addresses)
         {
             if (string.IsNullOrEmpty(item.CountryId))
             {
@@ -174,7 +192,7 @@ public class GetMerchandiseReturnHandler : IRequestHandler<GetMerchandiseReturn,
             ExcludeProperties = false,
             LoadCountries = () => countries,
             PrePopulateWithCustomerFields = true,
-            Customer = _contextAccessor.WorkContext.CurrentCustomer
+            Customer = request.Customer
         });
     }
 }

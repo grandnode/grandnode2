@@ -25,8 +25,7 @@ public class ProductAddPopupViewModelServiceTests
     private Mock<IAdminDataScope<Product>> _scopeMock;
     private ProductAddPopupViewModelService _productAddPopupViewModelService;
 
-    [TestInitialize]
-    public void Setup()
+    public ProductAddPopupViewModelServiceTests()
     {
         _productServiceMock = new Mock<IProductService>();
         _vendorServiceMock = new Mock<IVendorService>();
@@ -44,9 +43,9 @@ public class ProductAddPopupViewModelServiceTests
 
         // Default: Admin's Global scope - no default store/vendor, store dropdown shows.
         _scopeMock = new Mock<IAdminDataScope<Product>>();
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         _scopeMock.Setup(s => s.ShowStoreSelector).Returns(true);
-        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string?)null);
 
         _productAddPopupViewModelService = new ProductAddPopupViewModelService(
             _productServiceMock.Object,
@@ -78,6 +77,31 @@ public class ProductAddPopupViewModelServiceTests
             It.IsAny<CatalogAccess>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IList<string>>(),
             It.IsAny<string>(), It.IsAny<string>(), "vendor1", It.IsAny<string>(),
             It.IsAny<ProductType?>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool?>(), It.IsAny<bool?>(),
+            It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
+            It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<IList<string>>(), It.IsAny<IList<string>>(),
+            It.IsAny<ProductSortingEnum>(), It.IsAny<bool?>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task PrepareBundleComponentModel_SearchesSimpleProductsOfTheScopeVendor()
+    {
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns("vendor1");
+        _productServiceMock.Setup(p => p.SearchProducts(
+                It.IsAny<CatalogAccess>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IList<string>>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<ProductType?>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool?>(), It.IsAny<bool?>(),
+                It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
+                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<IList<string>>(), It.IsAny<IList<string>>(),
+                It.IsAny<ProductSortingEnum>(), It.IsAny<bool?>()))
+            .ReturnsAsync((new PagedList<Product>(), new List<string>()));
+
+        var model = new ProductModel.AddBundleProductModel { SearchVendorId = "vendor2", SearchProductTypeId = 10 };
+        await _productAddPopupViewModelService.PrepareBundleComponentModel(model, 1, 10);
+
+        _productServiceMock.Verify(p => p.SearchProducts(
+            It.IsAny<CatalogAccess>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IList<string>>(),
+            It.IsAny<string>(), It.IsAny<string>(), "vendor1", It.IsAny<string>(),
+            ProductType.SimpleProduct, It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool?>(), It.IsAny<bool?>(),
             It.IsAny<double?>(), It.IsAny<double?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
             It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<IList<string>>(), It.IsAny<IList<string>>(),
             It.IsAny<ProductSortingEnum>(), It.IsAny<bool?>()), Times.Once);

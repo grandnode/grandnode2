@@ -81,7 +81,9 @@ public static partial class MessageTemplateSeed
                 <p>We've received your merchandise return request. Here is a summary.</p>
                 <table role='presentation' style='width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0 16px 0;'>
                 <tr><td style='padding: 4px 0; color: #71717a;'>Request ID</td><td style='padding: 4px 0; text-align: right;'><strong>{{MerchandiseReturn.ReturnNumber}}</strong></td></tr>
+                {% if MerchandiseReturn.PickupDate != '' %}
                 <tr><td style='padding: 4px 0; color: #71717a;'>Pickup date</td><td style='padding: 4px 0; text-align: right;'>{{MerchandiseReturn.PickupDate}}</td></tr>
+                {% endif %}
                 </table>
                 {% if MerchandiseReturn.CustomerComment != null and MerchandiseReturn.CustomerComment != '' %}
                 <p><strong>Your comments</strong><br />
@@ -107,7 +109,9 @@ public static partial class MessageTemplateSeed
                         @"<p>{{Customer.FullName}} has just submitted a new merchandise return. Details are below.</p>
                 <table role='presentation' style='width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0 16px 0;'>
                 <tr><td style='padding: 4px 0; color: #71717a;'>Request ID</td><td style='padding: 4px 0; text-align: right;'><strong>{{MerchandiseReturn.ReturnNumber}}</strong></td></tr>
+                {% if MerchandiseReturn.PickupDate != '' %}
                 <tr><td style='padding: 4px 0; color: #71717a;'>Pickup date</td><td style='padding: 4px 0; text-align: right;'>{{MerchandiseReturn.PickupDate}}</td></tr>
+                {% endif %}
                 </table>
                 {% if MerchandiseReturn.CustomerComment != null and MerchandiseReturn.CustomerComment != '' %}
                 <p><strong>Customer comments</strong><br />
@@ -136,6 +140,79 @@ public static partial class MessageTemplateSeed
                 EmailAccountId = ea
             },
             new() {
+                Name = "MerchandiseReturnAccepted.CustomerNotification",
+                Subject = "{{Store.Name}} — Return #{{MerchandiseReturn.ReturnNumber}} accepted",
+                Body =
+                    Layout(
+                        "Your merchandise return was accepted.",
+                        "Your return was accepted",
+                        @"<p>Hello {{Customer.FullName}},</p>
+                <p>We accepted your merchandise return #{{MerchandiseReturn.ReturnNumber}}. Here is how to send the items back.</p>
+                {% if MerchandiseReturn.ReturnMethod != '' %}
+                <p><strong>Return method</strong><br />{{MerchandiseReturn.ReturnMethod}}</p>
+                {% endif %}
+                {% if MerchandiseReturn.ReturnCode != '' %}
+                <p><strong>Return code</strong><br />{{MerchandiseReturn.ReturnCode}}</p>
+                {% endif %}
+                {% if MerchandiseReturn.ReturnInstructions != '' %}
+                <p>{{MerchandiseReturn.ReturnInstructions}}</p>
+                {% endif %}
+                {% if MerchandiseReturn.ReturnLabelUrl != '' %}
+                " + Button("{{MerchandiseReturn.ReturnLabelUrl}}", "Your return label") + @"
+                {% else %}
+                " + Button("{{Store.URL}}merchandisereturndetails/{{MerchandiseReturn.Id}}", "View return") + @"
+                {% endif %}"),
+                IsActive = true,
+                EmailAccountId = ea
+            },
+            new() {
+                Name = "MerchandiseReturnReceived.CustomerNotification",
+                Subject = "{{Store.Name}} — Return #{{MerchandiseReturn.ReturnNumber}} received",
+                Body =
+                    Layout(
+                        "The items of your return arrived.",
+                        "We received your return",
+                        @"<p>Hello {{Customer.FullName}},</p>
+                <p>We received the items of your merchandise return #{{MerchandiseReturn.ReturnNumber}} and are checking them. We will let you know once your return is settled.</p>
+                " + Button("{{Store.URL}}merchandisereturndetails/{{MerchandiseReturn.Id}}", "View return") + @""),
+                IsActive = true,
+                EmailAccountId = ea
+            },
+            new() {
+                Name = "MerchandiseReturnRejected.CustomerNotification",
+                Subject = "{{Store.Name}} — Return #{{MerchandiseReturn.ReturnNumber}} rejected",
+                Body =
+                    Layout(
+                        "Your merchandise return was not accepted.",
+                        "Your return was not accepted",
+                        @"<p>Hello {{Customer.FullName}},</p>
+                <p>We could not accept your merchandise return #{{MerchandiseReturn.ReturnNumber}}.</p>
+                {% if MerchandiseReturn.RejectionReason != '' %}
+                <p><strong>Reason</strong><br />{{MerchandiseReturn.RejectionReason}}</p>
+                {% endif %}
+                " + Button("{{Store.URL}}merchandisereturndetails/{{MerchandiseReturn.Id}}", "View return") + @"
+                <p>If you have any questions about your return, just reply to this email.</p>"),
+                IsActive = true,
+                EmailAccountId = ea
+            },
+            new() {
+                Name = "MerchandiseReturnCompleted.CustomerNotification",
+                Subject = "{{Store.Name}} — Return #{{MerchandiseReturn.ReturnNumber}} completed",
+                Body =
+                    Layout(
+                        "Your merchandise return is complete.",
+                        "Your return is complete",
+                        @"<p>Hello {{Customer.FullName}},</p>
+                {% if MerchandiseReturn.RefundAmount != '' %}
+                <p>We refunded <strong>{{MerchandiseReturn.RefundAmount}}</strong> for your merchandise return #{{MerchandiseReturn.ReturnNumber}}. It may take a few days to reach your account.</p>
+                {% else %}
+                <p>Your merchandise return #{{MerchandiseReturn.ReturnNumber}} is complete.</p>
+                {% endif %}
+                " + Button("{{Store.URL}}merchandisereturndetails/{{MerchandiseReturn.Id}}", "View return") + @""),
+                IsActive = true,
+                EmailAccountId = ea
+            },
+            new() {
                 Name = "Customer.NewMerchandiseReturnNote",
                 Subject = "{{Store.Name}} — New note on return #{{MerchandiseReturn.ReturnNumber}}",
                 Body =
@@ -148,6 +225,21 @@ public static partial class MessageTemplateSeed
                 <p style='padding: 12px 16px; background-color: #f4f4f5; border-radius: 6px;'>{{MerchandiseReturn.NewNoteText}}</p>
                 {% endif %}
                 " + Button("{{Store.URL}}merchandisereturndetails/{{MerchandiseReturn.Id}}", "View return")),
+                IsActive = true,
+                EmailAccountId = ea
+            },
+            new() {
+                Name = "NewMerchandiseReturnNote.StoreOwnerNotification",
+                Subject = "{{Store.Name}} — New message on return #{{MerchandiseReturn.ReturnNumber}}",
+                Body =
+                    Layout(
+                        "A customer wrote about a merchandise return.",
+                        "New message on a return",
+                        @"<p>The customer wrote about merchandise return #{{MerchandiseReturn.ReturnNumber}}.</p>
+                {% if MerchandiseReturn.NewNoteText != null and MerchandiseReturn.NewNoteText != '' %}
+                <p style='padding: 12px 16px; background-color: #f4f4f5; border-radius: 6px;'>{{MerchandiseReturn.NewNoteText}}</p>
+                {% endif %}
+                <p>Answer with a note shown to the customer on the return in the panel.</p>"),
                 IsActive = true,
                 EmailAccountId = ea
             },

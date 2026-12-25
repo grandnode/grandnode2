@@ -303,7 +303,7 @@
 
 /* reservation, gift voucher and entered-price field labels in the editorial label style */
 .nordic-pd .nordic-pd__info h5,
-.nordic-pd .nordic-pd__info > div > .container > .col-form-label,
+.nordic-pd .reservation-parameter > .col-form-label,
 .nordic-pd .giftvoucher label,
 .nordic-pd .enter-price-label {
     color: var(--nordic-ink);
@@ -389,8 +389,7 @@
     border-top: 1px solid var(--nordic-line);
 }
 
-.nordic-pd #reservationDatepicker,
-.nordic-pd .reservation-calendar {
+.nordic-pd .reservation-calendar__day {
     border-radius: 0;
 }
 

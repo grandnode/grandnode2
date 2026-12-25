@@ -14,8 +14,7 @@ public class GetProductArchByIdQueryHandlerTests
 
     private GetProductArchByIdQueryHandler handler;
 
-    [TestInitialize]
-    public void Init()
+    public GetProductArchByIdQueryHandlerTests()
     {
         _productDeletedRepository = new Mock<IRepository<ProductDeleted>>();
 
@@ -26,7 +25,7 @@ public class GetProductArchByIdQueryHandlerTests
     public async Task HandleTest()
     {
         //Act
-        var result = await handler.Handle(new GetProductArchByIdQuery(), CancellationToken.None);
+        var result = await handler.Handle(new GetProductArchByIdQuery { Id = "missing" }, CancellationToken.None);
         //Assert
         Assert.IsNull(result);
     }

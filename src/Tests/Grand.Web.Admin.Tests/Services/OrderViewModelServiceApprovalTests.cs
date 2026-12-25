@@ -29,13 +29,12 @@ namespace Grand.Web.Admin.Tests.Services;
 [TestClass]
 public class OrderViewModelServiceApprovalTests
 {
-    private OrderApproval _approval;
+    private OrderApproval? _approval;
     private Order _order;
     private Mock<IAdminDataScope<Order>> _scope;
     private OrderViewModelService _service;
 
-    [TestInitialize]
-    public void Init()
+    public OrderViewModelServiceApprovalTests()
     {
         _order = new Order {
             Id = "o1", OrderNumber = 1042, CustomerId = "buyer",
@@ -67,10 +66,11 @@ public class OrderViewModelServiceApprovalTests
             new Mock<IStoreService>().Object, new Mock<IVendorService>().Object,
             new Mock<ISalesEmployeeService>().Object, new Mock<IAddressAttributeParser>().Object,
             new Mock<IAffiliateService>().Object, new Mock<IPictureService>().Object,
-            new Mock<IMerchandiseReturnService>().Object, new Mock<ICustomerService>().Object,
+            new Mock<ICustomerService>().Object,
             new Mock<IWarehouseService>().Object, new CurrencySettings(), new TaxSettings(), new AddressSettings(),
             new Mock<IOrderTagService>().Object, new Mock<IOrderStatusService>().Object, new Mock<IMediator>().Object,
-            enums.Object, _scope.Object, approvals.Object, new Mock<IShipmentService>().Object);
+            enums.Object, _scope.Object, approvals.Object, new Mock<IShipmentService>().Object,
+            new Mock<IAdminDataScope<MerchandiseReturn>>().Object, new Mock<IRecurringPaymentService>().Object);
     }
 
     private async Task<OrderModel> Details()
@@ -94,6 +94,7 @@ public class OrderViewModelServiceApprovalTests
     [TestMethod]
     public async Task PrepareOrderDetails_CompanyDecided_CannotDecideButShowsReasons()
     {
+        Assert.IsNotNull(_approval);
         _approval.Decider = OrderApprovalDecider.Company;
 
         var model = await Details();
@@ -106,6 +107,7 @@ public class OrderViewModelServiceApprovalTests
     [TestMethod]
     public async Task PrepareOrderDetails_AlreadyDecided_CannotDecide()
     {
+        Assert.IsNotNull(_approval);
         _approval.Status = OrderApprovalStatus.Approved;
 
         Assert.IsFalse((await Details()).CanDecideApproval);
@@ -134,6 +136,7 @@ public class OrderViewModelServiceApprovalTests
     [TestMethod]
     public async Task PrepareOrderDetails_OwnOrder_CannotDecide()
     {
+        Assert.IsNotNull(_approval);
         _approval.CustomerId = "staff";
 
         Assert.IsFalse((await Details()).CanDecideApproval);
@@ -157,6 +160,7 @@ public class OrderViewModelServiceApprovalTests
     {
         var model = await _service.PrepareOrderApprovalDecisionModel(_order);
 
+        Assert.IsNotNull(model);
         Assert.AreEqual("o1", model.OrderId);
         Assert.AreEqual(1042, model.OrderNumber);
         CollectionAssert.AreEqual(new[] { "over the limit" }, model.Reasons.ToArray());
@@ -165,6 +169,7 @@ public class OrderViewModelServiceApprovalTests
     [TestMethod]
     public async Task PrepareOrderApprovalDecisionModel_CannotDecide_Null()
     {
+        Assert.IsNotNull(_approval);
         _approval.Decider = OrderApprovalDecider.Company;
 
         Assert.IsNull(await _service.PrepareOrderApprovalDecisionModel(_order));

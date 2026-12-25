@@ -100,7 +100,7 @@ wwwroot/theme/css/
 
 **Always commit the built output in the same commit as the source change.**
 
-The CI pipeline (`azure-pipelines.yml`) has no frontend build step — bundles are intentionally version-controlled. A PR that changes source files without updating `wwwroot/bundles/` will ship stale output.
+Bundles are intentionally version-controlled; the server build and the Dockerfile never run npm. The `Frontend CI` workflow (`.github/workflows/frontend.yml`) lints, tests and builds `adminapp`, builds `vueapp`, and fails when the rebuilt bundles differ from the committed ones, so a PR that changes source files without updating the bundles goes red.
 
 Checklist before committing a frontend change:
 
@@ -128,7 +128,7 @@ vueapp/src/
   main.js          entry point — registers views and behaviours
   views/           per-page Vue apps (19 files), mounted by Razor views
   behaviours/      DOM enhancement modules (22 files), no Vue dependency
-  theme/           axios-cart.js, common.js, push-notifications.js
+  theme/           axios-cart.js, common.js
   compat/          Vue 2 → 3 migration compatibility layer
 ```
 

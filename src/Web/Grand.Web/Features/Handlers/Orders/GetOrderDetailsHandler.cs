@@ -7,15 +7,21 @@ using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Common.Security;
+using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Interfaces.Marketing.Courses;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
+using Grand.Domain.Courses;
+using Grand.Domain.Customers;
 using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
 using Grand.Domain.Tax;
+using Grand.Infrastructure.Security;
 using Grand.Web.Common.Localization;
 using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Common;
@@ -29,9 +35,15 @@ namespace Grand.Web.Features.Handlers.Orders;
 public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDetailsModel>
 {
     private readonly CatalogSettings _catalogSettings;
+    private readonly IAclService _aclService;
+    private readonly CourseSettings _courseSettings;
+    private readonly ICourseService _courseService;
+    private readonly CustomerSettings _customerSettings;
+    private readonly IHtmlSanitizationService _htmlSanitizationService;
     private readonly ICurrencyService _currencyService;
     private readonly IDateTimeService _dateTimeService;
     private readonly IGiftVoucherService _giftVoucherService;
+    private readonly IGroupService _groupService;
     private readonly IMediator _mediator;
     private readonly IOrderApprovalService _orderApprovalService;
     private readonly IOrderService _orderService;
@@ -48,7 +60,7 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
     private readonly IRequestTranslationService _translationService;
     private readonly IEnumTranslationService _enumTranslationService;
     
-    private Currency _orderCurrency;
+    private Currency? _orderCurrency;
 
     public GetOrderDetailsHandler(
         IDateTimeService dateTimeService,
@@ -69,8 +81,20 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
         PdfSettings pdfSettings,
         TaxSettings taxSettings, 
         IEnumTranslationService enumTranslationService,
-        IOrderApprovalService orderApprovalService)
+        IOrderApprovalService orderApprovalService,
+        CustomerSettings customerSettings,
+        IHtmlSanitizationService htmlSanitizationService,
+        ICourseService courseService,
+        IGroupService groupService,
+        CourseSettings courseSettings,
+        IAclService aclService)
     {
+        _aclService = aclService;
+        _courseService = courseService;
+        _groupService = groupService;
+        _courseSettings = courseSettings;
+        _htmlSanitizationService = htmlSanitizationService;
+        _customerSettings = customerSettings;
         _orderApprovalService = orderApprovalService;
         _dateTimeService = dateTimeService;
         _productService = productService;
@@ -95,6 +119,8 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
     public async Task<OrderDetailsModel> Handle(GetOrderDetails request, CancellationToken cancellationToken)
     {
         _orderCurrency = await _currencyService.GetCurrencyByCode(request.Order.CustomerCurrencyCode);
+        var isMerchandiseReturnAllowed =
+            await _mediator.Send(new IsMerchandiseReturnAllowedQuery { Order = request.Order }, cancellationToken);
         var model = new OrderDetailsModel {
             Id = request.Order.Id,
             OrderNumber = request.Order.OrderNumber,
@@ -106,8 +132,15 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
             CreatedOn = _dateTimeService.ConvertToUserTime(request.Order.CreatedOnUtc, DateTimeKind.Utc),
             OrderStatus = (await _orderStatusService.GetByStatusId(request.Order.OrderStatusId))?.Name,
             IsReOrderAllowed = _orderSettings.IsReOrderAllowed,
-            IsMerchandiseReturnAllowed =
-                await _mediator.Send(new IsMerchandiseReturnAllowedQuery { Order = request.Order }, cancellationToken),
+            IsMerchandiseReturnAllowed = isMerchandiseReturnAllowed,
+            //what a return may take a withdrawal may too: counted again only while returns are off. An order nothing
+            //of which was shipped yet is cancelled by it
+            IsContractWithdrawalAllowed = _orderSettings.ContractWithdrawalEnabled && !request.Order.Deleted &&
+                                          (isMerchandiseReturnAllowed ||
+                                           (await _mediator.Send(new GetReturnableQuantitiesQuery
+                                               { Order = request.Order }, cancellationToken)).Values.Any(x => x > 0) ||
+                                           await _mediator.Send(new IsContractWithdrawalCancellation
+                                               { Order = request.Order }, cancellationToken)),
             PdfInvoiceDisabled = _pdfSettings.DisablePdfInvoicesForPendingOrders &&
                                  request.Order.OrderStatusId == (int)OrderStatusSystem.Pending,
             ShowAddOrderNote = _orderSettings.AllowCustomerToAddOrderNote
@@ -153,6 +186,9 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
 
         //a request the store decides: the storefront's approvals screen only carries the company's
         await PrepareOrderApproval(request, model);
+
+        //the link between a cycle order and the order the customer placed
+        await PrepareRecurringPayment(request, model);
 
         //allow cancel order
         if (_orderSettings.UserCanCancelUnpaidOrder)
@@ -330,7 +366,7 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
         {
             var giftVoucher = await _giftVoucherService.GetGiftVoucherById(gcuh.GiftVoucherId);
             model.GiftVouchers.Add(new OrderDetailsModel.GiftVoucher {
-                CouponCode = giftVoucher.Code,
+                CouponCode = giftVoucher?.Code,
                 Amount = _priceFormatter.FormatPrice(-gcuh.UsedValue, _orderCurrency)
             });
         }
@@ -346,6 +382,30 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
         }
 
         return Task.CompletedTask;
+    }
+
+    private async Task PrepareRecurringPayment(GetOrderDetails request, OrderDetailsModel model)
+    {
+        model.RecurringCycleNumber = request.Order.RecurringCycleNumber;
+        switch (request.Order.RecurringCycleNumber)
+        {
+            //the tab lists the customer's own recurring payments in the current store, so a company owner viewing a
+            //sub-account's order, or an order placed in another store, has nowhere to go
+            case 1:
+                model.ShowRecurringPaymentsLink = !_customerSettings.HideRecurringPaymentsTab &&
+                                                  request.Customer.Id == request.Order.CustomerId &&
+                                                  request.Store?.Id == request.Order.StoreId;
+                break;
+            //a cycle order copies the initial order's customer and owner, so whoever opens one can open the other
+            case > 1 when !string.IsNullOrEmpty(request.Order.InitialOrderId):
+                var initialOrder = await _orderService.GetOrderById(request.Order.InitialOrderId);
+                if (initialOrder == null)
+                    break;
+                model.InitialOrderNumber = initialOrder.OrderNumber;
+                if (!initialOrder.Deleted)
+                    model.InitialOrderId = initialOrder.Id;
+                break;
+        }
     }
 
     private async Task PrepareOrderApproval(GetOrderDetails request, OrderDetailsModel model)
@@ -372,7 +432,7 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
                 Id = orderNote.Id,
                 OrderId = orderNote.OrderId,
                 HasDownload = !string.IsNullOrEmpty(orderNote.DownloadId),
-                Note = orderNote.Note,
+                Note = _htmlSanitizationService.NoteHtml(orderNote.Note, orderNote.CreatedByCustomer),
                 CreatedOn = _dateTimeService.ConvertToUserTime(orderNote.CreatedOnUtc, DateTimeKind.Utc)
             });
     }
@@ -385,9 +445,16 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
             ? (await _shipmentService.GetShipmentsByOrder(request.Order.Id)).Where(x => x.ShippedDateUtc.HasValue)
             .ToList()
             : [];
+        //a course opens to the customer who paid for it; a guest is let in only when the settings say so. Through a
+        //guest link the visitor is someone else, whose own orders the course page checks, so no link there
+        var coursesOpen = request.Order.PaymentStatusId == PaymentStatus.Paid && !request.GuestLink &&
+                          (_courseSettings.AllowGuestsToAccessCourse || !await _groupService.IsGuest(request.Customer));
+        var storeId = request.Store?.Id ?? request.Order.StoreId;
         foreach (var orderItem in request.Order.OrderItems)
         {
-            var product = await _productService.GetProductByIdIncludeArch(orderItem.ProductId);
+            //archived products are kept, so a missing one is a broken record
+            var product = await _productService.GetProductByIdIncludeArch(orderItem.ProductId)
+                          ?? throw new InvalidOperationException($"Product {orderItem.ProductId} of order item {orderItem.Id} is missing");
             var orderItemModel = new OrderDetailsModel.OrderItemModel {
                 Id = orderItem.Id,
                 OrderItemGuid = orderItem.OrderItemGuid,
@@ -445,6 +512,16 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
                     ? orderItem.LicenseDownloadId
                     : "";
 
+            //online course sold by the product
+            if (coursesOpen && !string.IsNullOrEmpty(product.CourseId))
+            {
+                var course = await _courseService.GetById(product.CourseId);
+                //the course page lets in the customer groups and the stores the course is limited to only
+                if (course is { Published: true } && course.ProductId == product.Id &&
+                    _aclService.Authorize(course, request.Customer) && _aclService.Authorize(course, storeId))
+                    orderItemModel.CourseSeName = course.GetSeName(request.Language.Id);
+            }
+
             var units = ShippedUnits.Of(shipped, orderItem.Id);
             orderItemModel.SerialNumbers = units.SelectMany(x => x.SerialNumbers).ToList();
             if (units.Max(x => x.WarrantyUntilUtc) is { } warrantyUntil)
@@ -455,7 +532,7 @@ public class GetOrderDetailsHandler : IRequestHandler<GetOrderDetails, OrderDeta
     }
 
     private async Task<PictureModel> PrepareOrderItemPicture(Product product, IList<CustomAttribute> attributes,
-        string productName)
+        string? productName)
     {
         var sciPicture = await product.GetProductPicture(attributes, _productService, _pictureService);
         return new PictureModel {

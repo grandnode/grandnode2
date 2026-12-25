@@ -260,4 +260,17 @@ public class ProductCacheEventHandlersTests
         cache.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_CUSTOMER_GROUP_PATTERN, true), Times.Once);
         cache.VerifyNoOtherCalls();
     }
+
+    [TestMethod]
+    public async Task ProductPriceHistory_InsertedChange_ClearsItsProductsChanges()
+    {
+        var cache = new Mock<ICacheBase>();
+
+        var notification = new EntityInserted<ProductPriceHistory>(new ProductPriceHistory { ProductId = "p1" });
+        await new ProductPriceHistoryCacheEventHandler(cache.Object).Handle(notification, CancellationToken.None);
+
+        cache.Verify(c => c.RemoveAsync(string.Format(CacheKey.PRODUCTPRICEHISTORY_BY_PRODUCT_KEY, "p1"), true),
+            Times.Once);
+        cache.VerifyNoOtherCalls();
+    }
 }

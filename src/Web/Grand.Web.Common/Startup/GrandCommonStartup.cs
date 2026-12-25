@@ -6,10 +6,13 @@ using Grand.Web.Common.Routing;
 using Grand.Web.Common.UserAgent;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FeatureManagement;
+using System.Threading.RateLimiting;
 
 namespace Grand.Web.Common.Startup;
 
@@ -84,7 +87,45 @@ public class GrandCommonStartup : IStartupApplication
 
         //add data protection
         services.AddGrandDataProtection(configuration);
+
+        //limits only the actions that name a policy; per instance, kept in memory
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            //with a body: the store shows no page of its own for this status
+            options.OnRejected = (context, cancellationToken) =>
+                new ValueTask(context.HttpContext.Response.WriteAsync(
+                    "Too many requests. Please try again later.", cancellationToken));
+            //a guest asking for the link to an order: guessing order codes and e-mail addresses takes many tries
+            options.AddPolicy(GuestOrderRateLimitPolicy, context =>
+                FixedWindow(context.Connection.RemoteIpAddress?.ToString() ?? "",
+                    securityConfig.GuestOrderRateLimitPermits, securityConfig.GuestOrderRateLimitWindowMinutes));
+            //a visitor sending a form that mails the store or keeps what they sent: counted per form, so a
+            //customer reviewing several products is not stopped by the contact message they sent before
+            options.AddPolicy(StorefrontFormRateLimitPolicy, context =>
+                FixedWindow($"{context.Connection.RemoteIpAddress}|{context.GetEndpoint()?.DisplayName}",
+                    securityConfig.StorefrontFormRateLimitPermits, securityConfig.StorefrontFormRateLimitWindowMinutes));
+        });
     }
+
+    internal static RateLimitPartition<string> FixedWindow(string key, int permits, int windowMinutes)
+    {
+        //the limiter refuses a zero limit or window, so a zero turns the limit off
+        return permits > 0 && windowMinutes > 0
+            ? RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+                { PermitLimit = permits, Window = TimeSpan.FromMinutes(windowMinutes), QueueLimit = 0 })
+            : RateLimitPartition.GetNoLimiter(key);
+    }
+
+    /// <summary>
+    ///     The rate limiter policy of the page where guests ask for the link to their order
+    /// </summary>
+    public const string GuestOrderRateLimitPolicy = "GuestOrder";
+
+    /// <summary>
+    ///     The rate limiter policy of the storefront forms that send a message or keep what the visitor sent
+    /// </summary>
+    public const string StorefrontFormRateLimitPolicy = "StorefrontForm";
 
     /// <summary>
     ///     Configure the using of added middleware
@@ -129,6 +170,9 @@ public class GrandCommonStartup : IStartupApplication
 
         //use routing
         application.UseRouting();
+
+        //after routing: a policy is named by the endpoint
+        application.UseRateLimiter();
     }
 
     /// <summary>

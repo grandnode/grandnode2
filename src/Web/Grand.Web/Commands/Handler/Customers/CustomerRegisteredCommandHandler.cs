@@ -24,6 +24,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
     private readonly CustomerSettings _customerSettings;
     private readonly LanguageSettings _languageSettings;
     private readonly ICustomerMessageProviderService _customerMessageProviderService;
+    private readonly INewsletterMessageProviderService _newsletterMessageProviderService;
     private readonly INewsLetterSubscriptionService _newsLetterSubscriptionService;
 
     private readonly TaxSettings _taxSettings;
@@ -32,6 +33,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
         IVatService checkVatService,
         ICustomerMessageProviderService customerMessageProviderService,
         INewsLetterSubscriptionService newsLetterSubscriptionService,
+        INewsletterMessageProviderService newsletterMessageProviderService,
         IAddressAttributeService addressAttributeService,
         ICountryService countryService,
         ICustomerService customerService,
@@ -43,6 +45,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
         _checkVatService = checkVatService;
         _customerMessageProviderService = customerMessageProviderService;
         _newsLetterSubscriptionService = newsLetterSubscriptionService;
+        _newsletterMessageProviderService = newsletterMessageProviderService;
         _addressAttributeService = addressAttributeService;
         _countryService = countryService;
         _customerService = customerService;
@@ -54,6 +57,9 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
 
     public async Task<bool> Handle(CustomerRegisteredCommand request, CancellationToken cancellationToken)
     {
+        //the validator requires it
+        ArgumentException.ThrowIfNullOrEmpty(request.Model.Email);
+
         //VAT number
         if (_taxSettings.EuVatEnabled)
         {
@@ -108,6 +114,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
             await _customerService.UpdateUserField(request.Customer, SystemCustomerFieldNames.Fax, request.Model.Fax);
 
         //newsletter
+        var activationSent = false;
         if (_customerSettings.NewsletterEnabled)
         {
             var categories = request.Model.SelectedNewsletterCategory?.ToList();
@@ -115,14 +122,21 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
             var newsletter =
                 await _newsLetterSubscriptionService.GetNewsLetterSubscriptionByEmailAndStoreId(request.Model.Email,
                     request.Store.Id);
+            //the subscription becomes active only once it is confirmed from the e-mail, as in the newsletter block;
+            //an active one was confirmed already
             if (newsletter != null)
             {
                 newsletter.Categories.Clear();
                 categories?.ForEach(x => newsletter.Categories.Add(x));
                 if (request.Model.Newsletter)
                 {
-                    newsletter.Active = true;
                     await _newsLetterSubscriptionService.UpdateNewsLetterSubscription(newsletter);
+                    if (!newsletter.Active)
+                    {
+                        await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(newsletter,
+                            request.Language.Id, request.Host);
+                        activationSent = true;
+                    }
                 }
             }
             else
@@ -133,11 +147,14 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
                         NewsLetterSubscriptionGuid = Guid.NewGuid(),
                         Email = request.Model.Email,
                         CustomerId = request.Customer.Id,
-                        Active = true,
+                        Active = false,
                         StoreId = request.Store.Id
                     };
                     categories?.ForEach(x => newsLetterSubscription.Categories.Add(x));
                     await _newsLetterSubscriptionService.InsertNewsLetterSubscription(newsLetterSubscription);
+                    await _newsletterMessageProviderService.SendNewsLetterSubscriptionActivationMessage(
+                        newsLetterSubscription, request.Language.Id, request.Host);
+                    activationSent = true;
                 }
             }
         }
@@ -170,7 +187,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
             FaxNumber = request.Customer.GetUserFieldFromEntity<string>(SystemCustomerFieldNames.Fax)
         };
 
-        if (await IsAddressValid(defaultAddress, request.Store?.Id))
+        if (await IsAddressValid(defaultAddress, request.Store.Id))
         {
             //set default address
             request.Customer.Addresses.Add(defaultAddress);
@@ -190,7 +207,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
         if (_customerSettings.RegistrationFreeShipping)
             await _customerService.UpdateCustomerField(request.Customer, x => x.FreeShipping, true);
 
-        return true;
+        return activationSent;
     }
 
     /// <summary>
@@ -199,7 +216,7 @@ public class CustomerRegisteredCommandHandler : IRequestHandler<CustomerRegister
     /// <param name="address">Address to validate</param>
     /// <param name="storeId">Store identifier</param>
     /// <returns>Result</returns>
-    private async Task<bool> IsAddressValid(Address address, string storeId)
+    private async Task<bool> IsAddressValid(Address address, string? storeId)
     {
         ArgumentNullException.ThrowIfNull(address);
 

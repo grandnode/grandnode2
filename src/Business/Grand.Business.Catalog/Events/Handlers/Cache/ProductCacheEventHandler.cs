@@ -45,5 +45,6 @@ public class ProductCacheEventHandler :
         await _cacheBase.RemoveByPrefix(CacheKey.PRODUCTS_HOMEPAGE_PATTERN);
         await _cacheBase.RemoveByPrefix(CacheKey.PRODUCTS_LISTING_PATTERN_KEY);
         await _cacheBase.RemoveByPrefix(CacheKey.PRODUCTS_CUSTOMER_TAG_PATTERN);
+        await _cacheBase.RemoveByPrefix(CacheKey.PRODUCTS_ASSOCIATED_PATTERN_KEY);
     }
 }

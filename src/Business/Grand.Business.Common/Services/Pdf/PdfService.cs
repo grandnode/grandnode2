@@ -1,10 +1,11 @@
-using Grand.Business.Core.Events.Checkout.Orders;
+﻿using Grand.Business.Core.Events.Checkout.Orders;
 using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Common.Pdf;
@@ -38,9 +39,9 @@ public class PdfService : IPdfService
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
     private readonly IPaymentService _paymentService;
-    private readonly PdfSettings _pdfSettings;
     private readonly IPictureService _pictureService;
     private readonly IProductService _productService;
+    private readonly ISettingService _settingService;
     private readonly IShipmentService _shipmentService;
     private readonly IStoreFilesContext _storeFilesContext;
     private readonly IStoreService _storeService;
@@ -57,7 +58,7 @@ public class PdfService : IPdfService
         IPaymentService paymentService,
         IGiftVoucherService giftVoucherService,
         IOrderService orderService,
-        PdfSettings pdfSettings,
+        ISettingService settingService,
         IMediator mediator,
         ILogger<PdfService> logger,
         IShipmentService shipmentService)
@@ -73,23 +74,24 @@ public class PdfService : IPdfService
         _paymentService = paymentService;
         _giftVoucherService = giftVoucherService;
         _orderService = orderService;
-        _pdfSettings = pdfSettings;
+        _settingService = settingService;
         _mediator = mediator;
         _logger = logger;
     }
 
-    public async Task PrintOrdersToPdf(Stream stream, IList<Order> orders, string languageId = "",
-        string vendorId = "", CancellationToken cancellationToken = default)
+    public async Task PrintOrdersToPdf(Stream stream, IList<Order> orders, string? languageId = "",
+        string? vendorId = "", CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(orders);
 
         using var pdf = new PdfComposer();
-        var logo = await LoadLogo();
+        //orders of several stores can be printed together; each store's logo is loaded once
+        var logos = new Dictionary<string, byte[]?>();
         foreach (var order in orders)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await ComposeOrder(pdf, order, vendorId, logo);
+            await ComposeOrder(pdf, order, vendorId, logos);
         }
 
         //nothing is written until the whole document is laid out, so a cancelled request leaves the stream empty
@@ -97,7 +99,7 @@ public class PdfService : IPdfService
         await stream.WriteAsync(pdf.Build(), cancellationToken);
     }
 
-    public async Task PrintPackagingSlipsToPdf(Stream stream, IList<Shipment> shipments, string languageId = "",
+    public async Task PrintPackagingSlipsToPdf(Stream stream, IList<Shipment> shipments, string? languageId = "",
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -115,7 +117,7 @@ public class PdfService : IPdfService
         await stream.WriteAsync(pdf.Build(), cancellationToken);
     }
 
-    public async Task<string> SaveOrderToBinary(Order order, string languageId, string vendorId = "")
+    public async Task<string> SaveOrderToBinary(Order order, string? languageId, string vendorId = "")
     {
         ArgumentNullException.ThrowIfNull(order);
 
@@ -134,16 +136,22 @@ public class PdfService : IPdfService
         return download.Id;
     }
 
-    private async Task ComposeOrder(PdfComposer pdf, Order order, string vendorId, byte[] logo)
+    private async Task ComposeOrder(PdfComposer pdf, Order order, string? vendorId, Dictionary<string, byte[]?> logos)
     {
-        var lang = order.CustomerLanguageId;
+        //an order without a language prints the untranslated texts
+        var lang = order.CustomerLanguageId ?? string.Empty;
         var limitByVendor = !string.IsNullOrEmpty(vendorId);
         var priceIncludesTax = order.CustomerTaxDisplayTypeId == TaxDisplayType.IncludingTax;
         var store = await _storeService.GetStoreById(order.StoreId);
+        //the order's store, not the current one: a scheduled task or another store's admin prints it too
+        var pdfSettings = await _settingService.LoadSetting<PdfSettings>(order.StoreId);
+        var logoPictureId = pdfSettings.LogoPictureId ?? string.Empty;
+        if (!logos.TryGetValue(logoPictureId, out var logo))
+            logos[logoPictureId] = logo = await LoadLogo(logoPictureId);
 
-        pdf.NewPage(PdfHtmlText.ToPlainText(_pdfSettings.InvoiceFooterText));
+        pdf.NewPage(PdfHtmlText.ToPlainText(pdfSettings.InvoiceFooterText));
         if (logo != null) pdf.Image(logo, LogoMaxWidth, LogoMaxHeight, PdfAlign.Right);
-        pdf.Text(PdfHtmlText.ToPlainText(_pdfSettings.InvoiceHeaderText), 9, gray: 90);
+        pdf.Text(PdfHtmlText.ToPlainText(pdfSettings.InvoiceHeaderText), 9, gray: 90);
         pdf.Text(store?.CompanyName, 14, true);
         pdf.Text($"{Format("PDFInvoice.Order#", lang, order.OrderNumber)} ({order.CreatedOnUtc})", 11, true);
         pdf.ClearImage();
@@ -173,7 +181,7 @@ public class PdfService : IPdfService
 
         var items = order.OrderItems.Where(x => !limitByVendor || x.VendorId == vendorId).ToList();
         //what the shipped shipments shipped of each item, read only when the store shows it
-        var shipped = _pdfSettings.ShowUnitNumbersOnInvoices && items.Any(x => x.ShipQty > 0)
+        var shipped = pdfSettings.ShowUnitNumbersOnInvoices && items.Any(x => x.ShipQty > 0)
             ? (await _shipmentService.GetShipmentsByOrder(order.Id)).Where(x => x.ShippedDateUtc.HasValue).ToList()
             : [];
         var rows = new List<IReadOnlyList<PdfCell>>();
@@ -237,7 +245,7 @@ public class PdfService : IPdfService
         return totals;
     }
 
-    private static IReadOnlyList<PdfCell> TotalRow(Order order, string label, double amount, bool bold = false)
+    private static IReadOnlyList<PdfCell> TotalRow(Order order, string? label, double amount, bool bold = false)
     {
         return [PdfCell.Empty, PdfCell.Of(label, bold), PdfCell.Of(Money(order, amount), bold)];
     }
@@ -246,7 +254,7 @@ public class PdfService : IPdfService
     {
         var totals = new List<IReadOnlyList<PdfCell>>();
 
-        void Add(string label, double amount, bool bold = false)
+        void Add(string? label, double amount, bool bold = false)
         {
             totals.Add(TotalRow(order, label, amount, bold));
         }
@@ -283,8 +291,10 @@ public class PdfService : IPdfService
         var order = await _orderService.GetOrderById(shipment.OrderId);
         if (order == null) return;
 
-        var lang = order.CustomerLanguageId;
+        //an order without a language prints the untranslated texts
+        var lang = order.CustomerLanguageId ?? string.Empty;
         var store = await _storeService.GetStoreById(order.StoreId);
+        var pdfSettings = await _settingService.LoadSetting<PdfSettings>(order.StoreId);
 
         pdf.NewPage();
         pdf.Text(Format("PDFPackagingSlip.Shipment", lang, shipment.ShipmentNumber), 14, true);
@@ -317,7 +327,7 @@ public class PdfService : IPdfService
             var name = new List<PdfLine> { new(product?.GetTranslation(x => x.Name, lang) ?? item.ProductId) };
             var attributes = PdfHtmlText.ToPlainText(orderItem.AttributeDescription);
             if (attributes.Length > 0) name.Add(new PdfLine(attributes, Small: true));
-            if (_pdfSettings.ShowUnitNumbersOnPackagingSlips)
+            if (pdfSettings.ShowUnitNumbersOnPackagingSlips)
                 name.AddRange(UnitLines(item.SerialNumbers ?? [], item.Batches ?? [], lang));
 
             rows.Add([new PdfCell(name), PdfCell.Of(product?.Sku), PdfCell.Of(item.Quantity.ToString())]);
@@ -333,8 +343,102 @@ public class PdfService : IPdfService
             rows);
     }
 
+    public async Task PrintMerchandiseReturnToPdf(Stream stream, MerchandiseReturn merchandiseReturn, Order order,
+        string? languageId = "", CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(merchandiseReturn);
+        ArgumentNullException.ThrowIfNull(order);
+
+        using var pdf = new PdfComposer();
+        await ComposeMerchandiseReturn(pdf, merchandiseReturn, order,
+            string.IsNullOrEmpty(languageId) ? order.CustomerLanguageId : languageId);
+
+        //nothing is written until the whole document is laid out, so a cancelled request leaves the stream empty
+        cancellationToken.ThrowIfCancellationRequested();
+        await stream.WriteAsync(pdf.Build(), cancellationToken);
+    }
+
+    /// <summary>
+    ///     The return, the order it came from, the items with their reasons, and how and where they are sent back
+    /// </summary>
+    private async Task ComposeMerchandiseReturn(PdfComposer pdf, MerchandiseReturn merchandiseReturn, Order order,
+        string? lang)
+    {
+        lang ??= string.Empty;
+        var store = await _storeService.GetStoreById(order.StoreId);
+
+        pdf.NewPage();
+        pdf.Text(Format("PDFMerchandiseReturn.Title", lang, merchandiseReturn.ReturnNumber), 14, true);
+        pdf.Text(store?.CompanyName);
+        pdf.Text(Format("PDFMerchandiseReturn.Order", lang, order.OrderNumber));
+        pdf.Text(Format("PDFMerchandiseReturn.Date", lang, merchandiseReturn.CreatedOnUtc.ToShortDateString()));
+        pdf.Space(14);
+
+        var rows = new List<IReadOnlyList<PdfCell>>();
+        foreach (var item in merchandiseReturn.MerchandiseReturnItems)
+        {
+            var orderItem = order.OrderItems.FirstOrDefault(x => x.Id == item.OrderItemId);
+            if (orderItem == null)
+                continue;
+
+            var product = await _productService.GetProductByIdIncludeArch(orderItem.ProductId);
+            var name = new List<PdfLine> { new(product?.GetTranslation(x => x.Name, lang) ?? orderItem.ProductId) };
+            var attributes = PdfHtmlText.ToPlainText(orderItem.AttributeDescription);
+            if (attributes.Length > 0) name.Add(new PdfLine(attributes, Small: true));
+
+            rows.Add([new PdfCell(name), PdfCell.Of(item.Quantity.ToString()), PdfCell.Of(item.ReasonForReturn)]);
+        }
+
+        pdf.Table(
+            [new PdfColumn(6), new PdfColumn(1.2, PdfAlign.Right), new PdfColumn(3.5)],
+            [
+                _translationService.GetResource("PDFMerchandiseReturn.ProductName", lang),
+                _translationService.GetResource("PDFMerchandiseReturn.Quantity", lang),
+                _translationService.GetResource("PDFMerchandiseReturn.Reason", lang)
+            ],
+            rows);
+
+        var shipping = merchandiseReturn.ReturnShipping;
+        if (shipping == null)
+            return;
+
+        pdf.Space(14);
+        pdf.Text(Format("PDFMerchandiseReturn.Method", lang, shipping.OptionName), bold: true);
+        if (shipping.ReturnAddress != null)
+        {
+            pdf.Space(6);
+            var address = await AddressCell(shipping.ReturnAddress, "PDFMerchandiseReturn",
+                "PDFMerchandiseReturn.SendTo", lang, null);
+            foreach (var line in address.Lines) pdf.Text(line.Text, bold: line.Bold);
+        }
+        else if (shipping.DropOffPoint != null)
+        {
+            pdf.Space(6);
+            pdf.Text(_translationService.GetResource("PDFMerchandiseReturn.DropOffPoint", lang), bold: true);
+            pdf.Text(shipping.DropOffPoint.Name);
+            if (shipping.DropOffPoint.Address != null)
+                pdf.Text($"{shipping.DropOffPoint.Address.Address1}, {shipping.DropOffPoint.Address.City}");
+            if (!string.IsNullOrEmpty(shipping.DropOffPoint.OpeningHours))
+                pdf.Text(shipping.DropOffPoint.OpeningHours);
+        }
+
+        if (!string.IsNullOrEmpty(shipping.ReturnCode))
+        {
+            pdf.Space(6);
+            pdf.Text(Format("PDFMerchandiseReturn.ReturnCode", lang, shipping.ReturnCode), bold: true);
+        }
+
+        var instructions = PdfHtmlText.ToPlainText(shipping.Instructions);
+        if (instructions.Length > 0)
+        {
+            pdf.Space(6);
+            pdf.Text(instructions);
+        }
+    }
+
     private async Task<PdfCell> AddressCell(Address address, string resourcePrefix, string titleKey, string lang,
-        string closingLine, IEnumerable<string> extraLines = null)
+        string? closingLine, IEnumerable<string>? extraLines = null)
     {
         var lines = new List<PdfLine> { new(_translationService.GetResource(titleKey, lang), true) };
         if (!string.IsNullOrEmpty(address.Company))
@@ -361,12 +465,12 @@ public class PdfService : IPdfService
     ///     Loads the PDF logo as PNG, the one raster format the composer embeds. Pictures are usually stored as
     ///     WebP, so anything else is converted. A logo that cannot be read is left out rather than failing the PDF.
     /// </summary>
-    private async Task<byte[]> LoadLogo()
+    private async Task<byte[]?> LoadLogo(string logoPictureId)
     {
-        if (string.IsNullOrEmpty(_pdfSettings.LogoPictureId)) return null;
+        if (string.IsNullOrEmpty(logoPictureId)) return null;
         try
         {
-            var picture = await _pictureService.GetPictureById(_pdfSettings.LogoPictureId);
+            var picture = await _pictureService.GetPictureById(logoPictureId);
             if (picture == null) return null;
 
             var binary = await _pictureService.LoadPictureBinary(picture);
@@ -379,12 +483,12 @@ public class PdfService : IPdfService
             if (PdfComposer.CanEmbedPng(png)) return png;
 
             _logger.LogWarning("PDF logo {PictureId} is not a PNG the PDF writer can embed",
-                _pdfSettings.LogoPictureId);
+                logoPictureId);
             return null;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "PDF logo {PictureId} could not be loaded", _pdfSettings.LogoPictureId);
+            _logger.LogWarning(ex, "PDF logo {PictureId} could not be loaded", logoPictureId);
             return null;
         }
     }
@@ -398,7 +502,7 @@ public class PdfService : IPdfService
             yield return Format("PDFInvoice.PaymentDueDate", lang, order.PaymentDueDateUtc.Value.ToString("yyyy-MM-dd"));
     }
 
-    private string Format(string resourceKey, string lang, object value)
+    private string Format(string resourceKey, string? lang, object? value)
     {
         return string.Format(_translationService.GetResource(resourceKey, lang), value);
     }

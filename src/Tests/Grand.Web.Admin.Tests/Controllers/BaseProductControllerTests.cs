@@ -65,7 +65,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task EditGet_ProductNotFound_RedirectsToList()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", true)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", true)).ReturnsAsync((Product?)null);
 
         var result = await _controller.Edit("missing");
 
@@ -146,6 +146,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
 
         var redirect = (RedirectToActionResult)result;
         Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual(true, redirect.RouteValues["popup"]);
     }
 
@@ -164,7 +165,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
 
         //shown, but read-only: HasAccess no longer gates the page, it only takes the buttons away
         Assert.IsInstanceOfType<ViewResult>(result);
-        Assert.IsTrue(((ProductModel)((ViewResult)result).Model).IsReadOnly);
+        Assert.IsTrue(Assert.IsInstanceOfType<ProductModel>(((ViewResult)result).Model).IsReadOnly);
     }
 
     [TestMethod]
@@ -178,7 +179,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         var result = await _controller.Edit("p1");
 
         Assert.IsInstanceOfType<ViewResult>(result);
-        Assert.IsFalse(((ProductModel)((ViewResult)result).Model).IsReadOnly);
+        Assert.IsFalse(Assert.IsInstanceOfType<ProductModel>(((ViewResult)result).Model).IsReadOnly);
     }
 
     [TestMethod]
@@ -205,7 +206,8 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
             value: null,
             container: null);
 
-        var model = (ProductModel)result.Model;
+        var model = Assert.IsInstanceOfType<ProductModel>(result.Model);
+        Assert.IsNotNull(model);
         Assert.AreEqual("posted", model.Name);
         Assert.IsFalse(model.IsReadOnly);
     }
@@ -215,7 +217,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task EditPost_ProductNotFound_RedirectsToList()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", true)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", true)).ReturnsAsync((Product?)null);
 
         var result = await _controller.Edit(new ProductModel { Id = "missing" }, continueEditing: false);
 
@@ -238,6 +240,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("p1", redirect.RouteValues["id"]);
         _productViewModelServiceMock.Verify(
             s => s.UpdateProductModel(It.IsAny<Product>(), It.IsAny<ProductModel>()), Times.Never);
@@ -278,6 +281,23 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     }
 
     [TestMethod]
+    public async Task EditPost_IntervalUnitChangeRefused_ShowsTheFormWithoutUpdating()
+    {
+        var product = new Product { Id = "p1", Ticks = 5 };
+        _productServiceMock.Setup(p => p.GetProductById("p1", true)).ReturnsAsync(product);
+        _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
+        _productViewModelServiceMock.Setup(s => s.IntervalUnitChangeRefused(product, It.IsAny<ProductModel>()))
+            .ReturnsAsync("slots of the other kind");
+
+        var result = await _controller.Edit(new ProductModel { Id = "p1", Ticks = 5 }, continueEditing: false);
+
+        Assert.IsInstanceOfType<ViewResult>(result);
+        Assert.IsFalse(_controller.ModelState.IsValid);
+        _productViewModelServiceMock.Verify(
+            s => s.UpdateProductModel(It.IsAny<Product>(), It.IsAny<ProductModel>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task CreatePost_StockChangeRefused_ShowsTheFormWithoutInserting()
     {
         _productViewModelServiceMock.Setup(s => s.StockChangeRefused(It.IsAny<ProductModel>()))
@@ -289,12 +309,60 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         _productViewModelServiceMock.Verify(s => s.InsertProductModel(It.IsAny<ProductModel>()), Times.Never);
     }
 
+    [TestMethod]
+    public async Task CreateGet_Popup_ShowsThePopupView()
+    {
+        var result = await _controller.Create(popup: true);
+
+        var view = (ViewResult)result;
+        Assert.AreEqual("CreatePopup", view.ViewName);
+        Assert.IsInstanceOfType<ProductModel>(view.Model);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_Popup_Success_ContinuesInTheEditPopup()
+    {
+        _productViewModelServiceMock.Setup(s => s.InsertProductModel(It.IsAny<ProductModel>()))
+            .ReturnsAsync(new Product { Id = "p9" });
+
+        var result = await _controller.Create(new ProductModel(), continueEditing: false, popup: true);
+
+        var redirect = (RedirectToActionResult)result;
+        Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
+        Assert.AreEqual("p9", redirect.RouteValues["id"]);
+        Assert.AreEqual(true, redirect.RouteValues["popup"]);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_Popup_Invalid_StaysInThePopup()
+    {
+        _productViewModelServiceMock.Setup(s => s.StockChangeRefused(It.IsAny<ProductModel>()))
+            .ReturnsAsync("only through documents");
+
+        var result = await _controller.Create(new ProductModel(), continueEditing: false, popup: true);
+
+        Assert.AreEqual("CreatePopup", ((ViewResult)result).ViewName);
+        _productViewModelServiceMock.Verify(s => s.InsertProductModel(It.IsAny<ProductModel>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_NoPopup_Success_StillRedirectsToList()
+    {
+        _productViewModelServiceMock.Setup(s => s.InsertProductModel(It.IsAny<ProductModel>()))
+            .ReturnsAsync(new Product { Id = "p9" });
+
+        var result = await _controller.Create(new ProductModel(), continueEditing: false);
+
+        Assert.AreEqual("List", ((RedirectToActionResult)result).ActionName);
+    }
+
     // --- Delete --------------------------------------------------------------------------------------
 
     [TestMethod]
     public async Task Delete_ProductNotFound_RedirectsToList()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", true)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", true)).ReturnsAsync((Product?)null);
 
         var result = await _controller.Delete("missing");
 
@@ -316,6 +384,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("p1", redirect.RouteValues["id"]);
         _productViewModelServiceMock.Verify(s => s.DeleteProduct(product), Times.Never);
     }
@@ -377,6 +446,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("p2", redirect.RouteValues["id"]);
     }
 
@@ -402,6 +472,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("p2", redirect.RouteValues["id"]);
     }
 
@@ -457,7 +528,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task GoToSku_ProductNotFound_ShowsWarningAndRedirectsToList()
     {
-        _productServiceMock.Setup(p => p.GetProductBySku("sku1")).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductBySku("sku1")).ReturnsAsync((Product?)null);
 
         var result = await _controller.GoToSku(new ProductListModel { GoDirectlyToSku = "sku1" });
 
@@ -494,6 +565,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("p1", redirect.RouteValues["id"]);
     }
 
@@ -574,8 +646,8 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         Assert.AreEqual("First, Second", GetTextProperty(json.Value));
     }
 
-    private static string GetTextProperty(object value) =>
-        (string)value.GetType().GetProperty("Text")!.GetValue(value);
+    private static string? GetTextProperty(object? value) =>
+        Assert.IsInstanceOfType<string>(value?.GetType().GetProperty("Text")?.GetValue(value));
 
     // --- RequiredProductAddPopup ----------------------------------------------------------------------
 
@@ -599,12 +671,12 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     {
         _scopeMock.Setup(s => s.DefaultStoreId).Returns("store-1");
         _productAddPopupViewModelServiceMock
-            .Setup(s => s.PrepareProductModel(It.IsAny<ProductModel.AddRequiredProductModel>(), 0, 10))
+            .Setup(s => s.PrepareProductModel(It.IsAny<ProductModel.AddRequiredProductModel>(), 1, 10))
             .ReturnsAsync((new List<ProductModel>(), 0));
 
         var model = new ProductModel.AddRequiredProductModel();
         var result = await _controller.RequiredProductAddPopupList(
-            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 0, PageSize = 10 }, model);
+            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 1, PageSize = 10 }, model);
 
         Assert.IsInstanceOfType<JsonResult>(result);
         Assert.AreEqual("store-1", model.SearchStoreId);
@@ -613,14 +685,14 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task RequiredProductAddPopupList_NoDefaultStoreId_DoesNotOverrideModelSearchStoreId()
     {
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         _productAddPopupViewModelServiceMock
-            .Setup(s => s.PrepareProductModel(It.IsAny<ProductModel.AddRequiredProductModel>(), 0, 10))
+            .Setup(s => s.PrepareProductModel(It.IsAny<ProductModel.AddRequiredProductModel>(), 1, 10))
             .ReturnsAsync((new List<ProductModel>(), 0));
 
         var model = new ProductModel.AddRequiredProductModel { SearchStoreId = "explicit" };
         var result = await _controller.RequiredProductAddPopupList(
-            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 0, PageSize = 10 }, model);
+            new Grand.Web.Common.DataSource.DataSourceRequest { Page = 1, PageSize = 10 }, model);
 
         Assert.IsInstanceOfType<JsonResult>(result);
         Assert.AreEqual("explicit", model.SearchStoreId);
@@ -761,7 +833,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1")).ReturnsAsync(product);
         _scopeMock.Setup(s => s.CanView(product)).ReturnsAsync(true);
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         var reviews = new PagedList<ProductReview>(new List<ProductReview>(), 0, int.MaxValue);
         var productReviewServiceMock = new Mock<IProductReviewService>();
         productReviewServiceMock
@@ -823,7 +895,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task ExportExcelAll_NoDefaultStoreId_DoesNotOverrideModelSearchStoreId()
     {
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         var model = new ProductListModel { SearchStoreId = "explicit" };
         _productViewModelServiceMock.Setup(s => s.PrepareProducts(model)).ReturnsAsync([]);
         var exportManagerMock = new Mock<IExportManager<Product>>();
@@ -857,7 +929,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         exportManagerMock.Setup(e => e.Export(It.Is<IEnumerable<Product>>(p => !p.Any()), It.IsAny<CancellationToken>()))
             .ReturnsAsync([9]);
 
-        var result = await _controller.ExportExcelSelected(null, exportManagerMock.Object);
+        var result = await _controller.ExportExcelSelected(null!, exportManagerMock.Object);
 
         var file = result as FileContentResult;
         Assert.IsNotNull(file);
@@ -947,7 +1019,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     {
         var importManagerMock = new Mock<IImportManager<ProductDto>>();
 
-        var result = await _controller.ImportExcel(null, importManagerMock.Object);
+        var result = await _controller.ImportExcel(null!, importManagerMock.Object);
 
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
@@ -1036,7 +1108,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task BulkEditCreate_NullProducts_DoesNotCallService()
     {
-        var result = await _controller.BulkEditCreate(null);
+        var result = await _controller.BulkEditCreate(null!);
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
         _productViewModelServiceMock.Verify(
@@ -1059,7 +1131,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task BulkEditUpdate_NullProducts_DoesNotCallService()
     {
-        var result = await _controller.BulkEditUpdate(null);
+        var result = await _controller.BulkEditUpdate(null!);
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
         _productViewModelServiceMock.Verify(
@@ -1109,7 +1181,7 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
     [TestMethod]
     public async Task BulkEditDelete_NullProducts_DoesNotCallService()
     {
-        var result = await _controller.BulkEditDelete(null);
+        var result = await _controller.BulkEditDelete(null!);
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
         _productViewModelServiceMock.Verify(

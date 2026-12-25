@@ -3,6 +3,7 @@ using Grand.Business.Catalog.Services.Inventory;
 using Grand.Business.Core.Extensions;
 using Grand.Data;
 using Grand.Business.Core.Interfaces.Catalog.Inventory;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Domain.Orders;
 using Grand.Business.Core.Interfaces.Common.Configuration;
@@ -25,8 +26,7 @@ public class InventoryDocumentServiceTests
     private IRepository<Product> _products;
     private InventoryDocumentService _service;
 
-    [TestInitialize]
-    public void Init()
+    public InventoryDocumentServiceTests()
     {
         _products = new MongoDBRepositoryTest<Product>();
         _journal = new MongoDBRepositoryTest<InventoryJournal>();
@@ -44,9 +44,9 @@ public class InventoryDocumentServiceTests
     private Mock<IMerchandiseReturnService> _merchandiseReturnService = new();
     private Mock<IOrderService> _orderService = new();
 
-    private InventoryDocumentService Service(IResourceLock resourceLock) =>
+    private InventoryDocumentService Service(IResourceLock resourceLock, StockLedger? ledger = null) =>
         new(_documents, _products, _journal, StockTestFixture.Warehouses(), resourceLock, _settingService,
-            new Mock<IMediator>().Object, StockTestFixture.Ledger(_products, _journal),
+            new Mock<IMediator>().Object, ledger ?? StockTestFixture.Ledger(_products, _journal),
             _merchandiseReturnService.Object, _orderService.Object, StockTestFixture.UnitService(products: _products),
             new Mock<IShipmentService>().Object);
 
@@ -75,6 +75,7 @@ public class InventoryDocumentServiceTests
 
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
 
+        Assert.IsNotNull(document);
         Assert.AreEqual(InventoryDocumentType.StockCount, document.DocumentTypeId);
         Assert.AreEqual(10, document.Lines.Single(x => x.ProductId == single.Id).ExpectedQuantity);
         Assert.AreEqual(4, document.Lines.Single(x => x.ProductId == multi.Id).ExpectedQuantity);
@@ -92,6 +93,7 @@ public class InventoryDocumentServiceTests
 
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
 
+        Assert.IsNotNull(document);
         Assert.AreEqual(2, document.Lines.Count);
         Assert.IsTrue(document.Lines.All(x => x.ProductId == combinations.Id));
         CollectionAssert.AreEquivalent(new int?[] { 3, 4 }, document.Lines.Select(x => x.ExpectedQuantity).ToArray());
@@ -108,6 +110,7 @@ public class InventoryDocumentServiceTests
 
         var (document, _) = await _service.CreateStockCount("w1", ["c1"], [], "staff");
 
+        Assert.IsNotNull(document);
         Assert.AreEqual(inCategory.Id, document.Lines.Single().ProductId);
     }
 
@@ -124,6 +127,63 @@ public class InventoryDocumentServiceTests
     }
 
     [TestMethod]
+    public async Task GetReturnReceipts_NothingReceived_QuantityLeftAndNoReceipts()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var result = await _service.GetReturnReceipts(merchandiseReturn.Id);
+
+        Assert.IsTrue(result.QuantityLeft);
+        Assert.AreEqual(0, result.Receipts.Count);
+    }
+
+    [TestMethod]
+    public async Task GetReturnReceipts_DraftCoversAll_NoQuantityLeftAndDraftListed()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+        var (draft, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+
+        var result = await _service.GetReturnReceipts(merchandiseReturn.Id);
+
+        Assert.IsFalse(result.QuantityLeft);
+        var receipt = result.Receipts.Single();
+        Assert.IsNotNull(draft);
+        Assert.AreEqual(draft.Id, receipt.Id);
+        Assert.AreEqual(draft.Number, receipt.Number);
+        Assert.AreEqual(InventoryDocumentStatus.Draft, receipt.Status);
+        Assert.AreEqual("w1", receipt.WarehouseId);
+    }
+
+    [TestMethod]
+    public async Task GetReturnReceipts_DraftCoversPart_QuantityLeft()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+        var (draft, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+        Assert.IsNotNull(draft);
+        draft.Lines.Single().Quantity = 1;
+        await _service.UpdateDraft(draft);
+
+        var result = await _service.GetReturnReceipts(merchandiseReturn.Id);
+
+        Assert.IsTrue(result.QuantityLeft);
+        Assert.AreEqual(1, result.Receipts.Count);
+    }
+
+    [TestMethod]
+    public async Task GetReturnReceipts_RejectedReturn_NoQuantityLeft()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product, MerchandiseReturnStatus.Rejected);
+
+        var result = await _service.GetReturnReceipts(merchandiseReturn.Id);
+
+        Assert.IsFalse(result.QuantityLeft);
+    }
+
+    [TestMethod]
     public async Task CreateReturnReceipt_PrefillsLinesAndWarehouse()
     {
         var product = await Product();
@@ -132,6 +192,7 @@ public class InventoryDocumentServiceTests
         var (document, errors) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
 
         Assert.AreEqual(0, errors.Count);
+        Assert.IsNotNull(document);
         Assert.AreEqual("w1", document.WarehouseId);
         Assert.AreEqual(merchandiseReturn.Id, document.MerchandiseReturnId);
         var line = document.Lines.Single();
@@ -152,9 +213,162 @@ public class InventoryDocumentServiceTests
 
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
 
+        Assert.IsNotNull(document);
         var line = document.Lines.Single();
         Assert.AreEqual(child.Id, line.ProductId);
         Assert.AreEqual(6, line.Quantity);
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_NoInspection_AllRestock()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+
+        Assert.IsNotNull(document);
+        var line = document.Lines.Single();
+        Assert.AreEqual(2, line.Quantity);
+        Assert.AreEqual(ReturnLineCondition.Restock, line.Condition);
+    }
+
+    private static ReturnReceiptInspection Inspection(MerchandiseReturn merchandiseReturn, Product product,
+        int scrapQuantity, string? comment = null) =>
+        new(merchandiseReturn.MerchandiseReturnItems[0].Id, product.Id, scrapQuantity, comment);
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_PartialScrap_SplitsLine()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var (document, errors) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [Inspection(merchandiseReturn, product, 1, " Broken seal ")]);
+
+        Assert.AreEqual(0, errors.Count);
+        Assert.IsNotNull(document);
+        Assert.AreEqual(2, document.Lines.Count);
+        var restock = document.Lines.Single(x => x.Condition == ReturnLineCondition.Restock);
+        var scrap = document.Lines.Single(x => x.Condition == ReturnLineCondition.Scrap);
+        Assert.AreEqual(1, restock.Quantity);
+        Assert.AreEqual(1, scrap.Quantity);
+        Assert.AreEqual("Broken seal", restock.Comment);
+        Assert.AreEqual("Broken seal", scrap.Comment);
+        Assert.AreEqual(merchandiseReturn.MerchandiseReturnItems[0].Id, scrap.MerchandiseReturnItemId);
+        Assert.AreEqual(product.Id, scrap.ProductId);
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_ScrapAll_OneScrapLine()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [Inspection(merchandiseReturn, product, 2)]);
+
+        Assert.IsNotNull(document);
+        var line = document.Lines.Single();
+        Assert.AreEqual(2, line.Quantity);
+        Assert.AreEqual(ReturnLineCondition.Scrap, line.Condition);
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_ScrapAboveLeft_Refused()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var (document, errors) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [Inspection(merchandiseReturn, product, 3)]);
+
+        Assert.IsNull(document);
+        CollectionAssert.AreEqual(new[] { InventoryDocumentErrors.InspectionQuantity }, errors.ToArray());
+        Assert.AreEqual(0, _documents.Table.Count());
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_NegativeScrap_Refused()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var (document, errors) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [Inspection(merchandiseReturn, product, -1)]);
+
+        Assert.IsNull(document);
+        CollectionAssert.AreEqual(new[] { InventoryDocumentErrors.InspectionQuantity }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_InspectionForUnknownKey_Refused()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+        var other = Return(product);
+
+        var (document, errors) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [Inspection(other, product, 1)]);
+
+        Assert.IsNull(document);
+        CollectionAssert.AreEqual(new[] { InventoryDocumentErrors.InspectionQuantity }, errors.ToArray());
+        Assert.AreEqual(0, _documents.Table.Count());
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_InspectionKeyTwice_Refused()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var (document, errors) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [Inspection(merchandiseReturn, product, 1), Inspection(merchandiseReturn, product, 1)]);
+
+        Assert.IsNull(document);
+        CollectionAssert.AreEqual(new[] { InventoryDocumentErrors.InspectionQuantity }, errors.ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetReturnReceipts_NothingReceived_AllLeftNothingInspected()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+
+        var result = await _service.GetReturnReceipts(merchandiseReturn.Id);
+
+        var left = result.Left.Single();
+        Assert.AreEqual(merchandiseReturn.MerchandiseReturnItems[0].Id, left.ReturnItemId);
+        Assert.AreEqual(product.Id, left.ProductId);
+        Assert.AreEqual(2, left.Quantity);
+        Assert.AreEqual(0, result.Inspected.Count);
+    }
+
+    [TestMethod]
+    public async Task GetReturnReceipts_LeftAndInspectedFromPostedOnly()
+    {
+        var product = await Product();
+        var merchandiseReturn = Return(product);
+        var itemId = merchandiseReturn.MerchandiseReturnItems[0].Id;
+        InventoryDocument Receipt(InventoryDocumentStatus status, ReturnLineCondition condition) => new() {
+            DocumentTypeId = InventoryDocumentType.ReturnReceipt, StatusId = status,
+            MerchandiseReturnId = merchandiseReturn.Id,
+            Lines = {
+                new InventoryDocumentLine {
+                    ProductId = product.Id, MerchandiseReturnItemId = itemId, Quantity = 1, Condition = condition
+                }
+            }
+        };
+        await _documents.InsertAsync(Receipt(InventoryDocumentStatus.Posted, ReturnLineCondition.Restock));
+        await _documents.InsertAsync(Receipt(InventoryDocumentStatus.Draft, ReturnLineCondition.Scrap));
+
+        var result = await _service.GetReturnReceipts(merchandiseReturn.Id);
+
+        var inspected = result.Inspected.Single();
+        Assert.AreEqual(itemId, inspected.ReturnItemId);
+        Assert.AreEqual(1, inspected.Restocked);
+        Assert.AreEqual(0, inspected.Scrapped);
+        Assert.AreEqual(0, result.Left.Count);
     }
 
     [TestMethod]
@@ -163,11 +377,13 @@ public class InventoryDocumentServiceTests
         var product = await Product();
         var merchandiseReturn = Return(product);
         var (first, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+        Assert.IsNotNull(first);
         first.Lines.Single().Quantity = 1;
         await _service.UpdateDraft(first);
 
         var (second, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
 
+        Assert.IsNotNull(second);
         Assert.AreEqual(1, second.Lines.Single().Quantity);
     }
 
@@ -180,6 +396,7 @@ public class InventoryDocumentServiceTests
         var (second, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
         Assert.IsNull(second);
 
+        Assert.IsNotNull(first);
         first.Lines.Single().Quantity = 3;
 
         CollectionAssert.Contains((await _service.Validate(first)).ToList(),
@@ -195,6 +412,7 @@ public class InventoryDocumentServiceTests
         //rejected after the receipt was drafted: the customer got the quantity back, so it is not received to stock
         merchandiseReturn.MerchandiseReturnStatus = MerchandiseReturnStatus.Rejected;
 
+        Assert.IsNotNull(document);
         CollectionAssert.Contains((await _service.Validate(document)).ToList(),
             InventoryDocumentErrors.ReturnNotReceivable);
     }
@@ -206,8 +424,9 @@ public class InventoryDocumentServiceTests
         var merchandiseReturn = Return(product);
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
         _merchandiseReturnService.Setup(x => x.GetMerchandiseReturnById(merchandiseReturn.Id))
-            .ReturnsAsync((MerchandiseReturn)null);
+            .ReturnsAsync((MerchandiseReturn?)null);
 
+        Assert.IsNotNull(document);
         CollectionAssert.Contains((await _service.Validate(document)).ToList(),
             InventoryDocumentErrors.ReturnNotReceivable);
     }
@@ -228,6 +447,7 @@ public class InventoryDocumentServiceTests
                 return Task.FromResult(new Mock<IAsyncDisposable>().Object);
             });
 
+        Assert.IsNotNull(document);
         var errors = await Service(resourceLock.Object).Post(document.Id, "staff");
 
         CollectionAssert.AreEqual(new[] { InventoryDocumentErrors.ReturnNotReceivable }, errors.ToArray());
@@ -248,6 +468,7 @@ public class InventoryDocumentServiceTests
             .Callback((IEnumerable<string> keys, CancellationToken _) => acquired.Add(keys.ToArray()))
             .ReturnsAsync(new Mock<IAsyncDisposable>().Object);
 
+        Assert.IsNotNull(document);
         await Service(resourceLock.Object).Post(document.Id, "staff");
 
         var orderKey = MerchandiseReturnExtensions.QuantityLockKey(merchandiseReturn.OrderId);
@@ -272,6 +493,7 @@ public class InventoryDocumentServiceTests
         var product = await Product();
         var merchandiseReturn = Return(product);
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+        Assert.IsNotNull(document);
         await _service.Post(document.Id, "staff");
 
         Assert.IsTrue(await _service.IsReturnReceived(merchandiseReturn.Id));
@@ -284,6 +506,7 @@ public class InventoryDocumentServiceTests
         var product = await Product();
         var merchandiseReturn = Return(product);
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+        Assert.IsNotNull(document);
         await _journal.InsertAsync(new InventoryJournal {
             ObjectType = nameof(InventoryDocument), ObjectId = document.Id, PositionId = document.Lines[0].Id,
             ProductId = product.Id
@@ -316,7 +539,7 @@ public class InventoryDocumentServiceTests
         if (stored.UseMultipleWarehouses)
             foreach (var row in stored.ProductWarehouseInventory)
                 Assert.AreEqual(row.StockQuantity,
-                    StockTestFixture.JournalSum(_journal, product.Id, "", row.WarehouseId), row.WarehouseId);
+                    StockTestFixture.JournalSum(_journal, product.Id, "", row.WarehouseId ?? ""), row.WarehouseId);
         else
             Assert.AreEqual(stored.StockQuantity, StockTestFixture.JournalSum(_journal, product.Id, "", ""));
     }
@@ -326,6 +549,31 @@ public class InventoryDocumentServiceTests
         //the history of a product that existed before the journal starts with its opening balance
         await StockTestFixture.Ledger(_products, _journal)
             .Reopen(Stored(product), ManageInventoryMethod.DontManageStock, false, null, "");
+    }
+
+    [TestMethod]
+    public async Task Post_ReceiptBackInStock_SubscribersToldAfterTheDocumentIsPosted()
+    {
+        var product = await Product(p =>
+        {
+            p.StockQuantity = 0;
+            p.BackorderModeId = BackorderMode.NoBackorders;
+            p.AllowOutOfStockSubscriptions = true;
+            p.Published = true;
+        });
+        await Opened(product);
+        var document = await Draft(Document(InventoryDocumentType.Receipt, Line(product, 5, 2)));
+        InventoryDocumentStatus? statusWhenSent = null;
+        var outOfStock = new Mock<IOutOfStockSubscriptionService>();
+        outOfStock.Setup(x => x.SendNotificationsToSubscribers(It.IsAny<Product>(), It.IsAny<string>()))
+            .Callback(() => statusWhenSent = _documents.Table.Single().StatusId)
+            .Returns(Task.CompletedTask);
+        var service = Service(new MongoResourceLockTest(), StockTestFixture.Ledger(_products, _journal, outOfStock.Object));
+
+        var errors = await service.Post(document.Id, "staff");
+
+        Assert.AreEqual(0, errors.Count);
+        Assert.AreEqual(InventoryDocumentStatus.Posted, statusWhenSent);
     }
 
     [TestMethod]
@@ -574,7 +822,7 @@ public class InventoryDocumentServiceTests
         AssertJournalMatchesStock(product);
     }
 
-    private async Task<Product> Product(Action<Product> setup = null)
+    private async Task<Product> Product(Action<Product>? setup = null)
     {
         var product = new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 10 };
         setup?.Invoke(product);
@@ -689,6 +937,53 @@ public class InventoryDocumentServiceTests
         var errors = await _service.Validate(Document(InventoryDocumentType.Receipt, Line(product, 2)));
 
         CollectionAssert.Contains(errors.ToList(), InventoryDocumentErrors.ProductInOtherWarehouse);
+    }
+
+    [TestMethod]
+    public async Task Validate_ReceiptIntoExternalWarehouse_Refused()
+    {
+        var product = await Product(p => p.WarehouseId = "wx");
+        var document = Document(InventoryDocumentType.Receipt, Line(product, 2));
+        document.WarehouseId = "wx";
+
+        var errors = await _service.Validate(document);
+
+        CollectionAssert.Contains(errors.ToList(), InventoryDocumentErrors.ExternalWarehouse);
+    }
+
+    [TestMethod]
+    public async Task Validate_ReceiptOfProductKeptInExternalWarehouse_Refused()
+    {
+        //a product kept in one warehouse books there whatever the document names: the document must not be the way in
+        var product = await Product(p => p.WarehouseId = "wx");
+
+        var errors = await _service.Validate(Document(InventoryDocumentType.Receipt, Line(product, 2)));
+
+        CollectionAssert.Contains(errors.ToList(), InventoryDocumentErrors.ProductInOtherWarehouse);
+    }
+
+    [TestMethod]
+    public async Task Validate_TransferIntoExternalWarehouse_Refused()
+    {
+        var product = await MultiWarehouseProduct(4);
+        var document = Document(InventoryDocumentType.Transfer, Line(product, 2));
+        document.TargetWarehouseId = "wx";
+
+        var errors = await _service.Validate(document);
+
+        CollectionAssert.Contains(errors.ToList(), InventoryDocumentErrors.ExternalWarehouse);
+    }
+
+    [TestMethod]
+    public async Task Validate_ReturnReceiptIntoExternalWarehouse_Allowed()
+    {
+        var product = await Product(p => p.WarehouseId = "wx");
+        var document = Document(InventoryDocumentType.ReturnReceipt, Line(product, 2));
+        document.WarehouseId = "wx";
+
+        var errors = await _service.Validate(document);
+
+        CollectionAssert.DoesNotContain(errors.ToList(), InventoryDocumentErrors.ExternalWarehouse);
     }
 
     [TestMethod]

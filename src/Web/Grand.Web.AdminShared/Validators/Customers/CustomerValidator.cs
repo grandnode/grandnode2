@@ -27,9 +27,6 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
         IAdminDataScope<Customer> scope)
         : base(validators)
     {
-        //when per-store customer identity is enabled, uniqueness is scoped to the customer's store
-        string StoreScope(CustomerModel m) => customerConfig.RegisterCustomersPerStore ? m.StoreId : "";
-
         CustomerCreateValidator();
         CustomerEditValidator();
 
@@ -207,7 +204,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
 
         //sub-accounts are one level deep: an owner is never a sub-account itself and a customer with
         //sub-accounts never becomes one, so the owner's access to their orders cannot chain further
-        async Task ValidateOwner(CustomerModel x, Customer customer, ValidationContext<CustomerModel> context)
+        async Task ValidateOwner(CustomerModel x, Customer? customer, ValidationContext<CustomerModel> context)
         {
             if (string.IsNullOrWhiteSpace(x.Owner))
                 return;
@@ -237,7 +234,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                 return;
             }
 
-            var owner = await customerService.GetCustomerByEmail(ownerEmail, StoreScope(x));
+            var owner = await customerService.GetCustomerByEmail(ownerEmail, x.StoreId);
             if (owner == null || owner.Deleted)
             {
                 context.AddFailure(nameof(x.Owner),
@@ -276,7 +273,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                             context.AddFailure(
                                 translationService.GetResource("Account.EmailUsernameErrors.EmailTooLong"));
 
-                        var customerByEmail = await customerService.GetCustomerByEmail(x.Email, StoreScope(x));
+                        var customerByEmail = await customerService.GetCustomerByEmail(x.Email, x.StoreId);
                         if (customerByEmail != null)
                             context.AddFailure("Email is already registered");
                     }
@@ -285,7 +282,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
 
                     if (!string.IsNullOrWhiteSpace(x.Username) && customerSettings.UsernamesEnabled)
                     {
-                        var customerByUsername = await customerService.GetCustomerByUsername(x.Username, StoreScope(x));
+                        var customerByUsername = await customerService.GetCustomerByUsername(x.Username, x.StoreId);
                         if (customerByUsername != null)
                             context.AddFailure("Username is already registered");
 
@@ -320,6 +317,13 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                     var customer = await customerService.GetCustomerById(x.Id);
                     await ValidateOwner(x, customer, context);
 
+                    //only administrators manage an administrator: taking the role away would let anyone else
+                    //change the account, its password included
+                    if (customer != null && newCustomerGroups.All(g => g.SystemName != SystemCustomerGroupNames.Administrators) &&
+                        await groupService.IsAdmin(customer) &&
+                        !await groupService.IsAdmin(contextAccessor.WorkContext.CurrentCustomer))
+                        context.AddFailure("Only administrators can remove role 'Administrators'");
+
                     if (await groupService.IsSalesManager(contextAccessor.WorkContext.CurrentCustomer) &&
                         customer?.Id == contextAccessor.WorkContext.CurrentCustomer.Id)
                         context.AddFailure("You can't edit own data from admin panel");
@@ -335,7 +339,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                             context.AddFailure(
                                 translationService.GetResource("Account.EmailUsernameErrors.EmailTooLong"));
 
-                        var customer2 = await customerService.GetCustomerByEmail(x.Email, StoreScope(x));
+                        var customer2 = await customerService.GetCustomerByEmail(x.Email, x.StoreId);
                         if (customer2 != null && customer.Id != customer2.Id)
                             context.AddFailure(
                                 translationService.GetResource("Account.EmailUsernameErrors.EmailAlreadyExists"));
@@ -346,7 +350,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                         if (x.Username.Length > 100)
                             context.AddFailure("Username is too long");
 
-                        var user2 = await customerService.GetCustomerByUsername(x.Username, StoreScope(x));
+                        var user2 = await customerService.GetCustomerByUsername(x.Username, x.StoreId);
                         if (user2 != null && customer.Id != user2.Id)
                             context.AddFailure("The username is already in use");
                     }

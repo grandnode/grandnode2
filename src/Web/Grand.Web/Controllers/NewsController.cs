@@ -9,6 +9,7 @@ using Grand.Web.Commands.Models.News;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
+using Grand.Web.Common.Startup;
 using Grand.Web.Events;
 using Grand.Web.Features.Models.News;
 using Grand.Web.Models.News;
@@ -16,6 +17,7 @@ using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Grand.SharedKernel.Attributes;
 using Grand.Web.Common.Localization;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Grand.Web.Controllers;
 
@@ -30,7 +32,9 @@ public class NewsController : BasePublicController
         IAclService aclService,
         IRequestPermissionService permissionService,
         IMediator mediator,
-        NewsSettings newsSettings)
+        NewsSettings newsSettings,
+        IDateTimeService dateTimeService,
+        CustomerSettings customerSettings)
     {
         _newsService = newsService;
         _contextAccessor = contextAccessor;
@@ -39,6 +43,8 @@ public class NewsController : BasePublicController
         _permissionService = permissionService;
         _mediator = mediator;
         _newsSettings = newsSettings;
+        _dateTimeService = dateTimeService;
+        _customerSettings = customerSettings;
     }
 
     #endregion
@@ -52,6 +58,8 @@ public class NewsController : BasePublicController
     private readonly IRequestPermissionService _permissionService;
     private readonly IMediator _mediator;
     private readonly NewsSettings _newsSettings;
+    private readonly IDateTimeService _dateTimeService;
+    private readonly CustomerSettings _customerSettings;
 
     #endregion
 
@@ -97,6 +105,7 @@ public class NewsController : BasePublicController
         return View(model);
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [DenySystemAccount]
     public virtual async Task<IActionResult> NewsCommentAdd(AddNewsCommentModel model)
@@ -125,10 +134,8 @@ public class NewsController : BasePublicController
                 model = new {
                     newsComment.CommentText,
                     newsComment.CommentTitle,
-                    CreatedOn = HttpContext.RequestServices.GetService<IDateTimeService>()
-                        .ConvertToUserTime(newsComment.CreatedOnUtc, DateTimeKind.Utc),
-                    CustomerName = _contextAccessor.WorkContext.CurrentCustomer.FormatUserName(HttpContext.RequestServices
-                        .GetService<CustomerSettings>().CustomerNameFormat)
+                    CreatedOn = _dateTimeService.ConvertToUserTime(newsComment.CreatedOnUtc, DateTimeKind.Utc),
+                    CustomerName = _contextAccessor.WorkContext.CurrentCustomer.FormatUserName(_customerSettings.CustomerNameFormat)
                 }
             });
         }

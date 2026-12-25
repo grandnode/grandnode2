@@ -3,6 +3,7 @@ using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Domain.Directory;
+using Grand.Domain.Permissions;
 using Grand.Domain.Tax;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Plugins;
@@ -18,6 +19,7 @@ using Grand.Web.Common.Extensions;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Helpers;
 using Grand.Web.Common.Localization;
+using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 
@@ -68,13 +70,12 @@ public class TaxController(
             var tmp = tax.ToModel();
             var url = tax.ConfigurationUrl;
             if (string.IsNullOrEmpty(url))
-                url = PluginManager.ReferencedPlugins.FirstOrDefault(x =>
-                        x.SystemName.Equals(tax.SystemName, StringComparison.OrdinalIgnoreCase))
+                url = PluginManager.ReferencedPlugins?.FirstOrDefault(x =>
+                        string.Equals(x.SystemName, tax.SystemName, StringComparison.OrdinalIgnoreCase))
                     ?.Instance<IPlugin>(serviceProvider)?.ConfigurationUrl();
             tmp.ConfigurationUrl = url;
 
-            tmp.IsPrimaryTaxProvider = tmp.SystemName.Equals(taxProviderSettings.ActiveTaxProviderSystemName,
-                StringComparison.OrdinalIgnoreCase);
+            tmp.IsPrimaryTaxProvider = string.Equals(tmp.SystemName, taxProviderSettings.ActiveTaxProviderSystemName, StringComparison.OrdinalIgnoreCase);
             taxProvidersModel.Add(tmp);
         }
 
@@ -86,6 +87,8 @@ public class TaxController(
         return Json(gridModel);
     }
 
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> MarkAsPrimaryProvider(string systemName)
     {
         var storeScope = await GetActiveStore();
@@ -154,7 +157,7 @@ public class TaxController(
         if (states?.Count > 0)
             foreach (var s in states)
                 model.DefaultTaxAddress.AvailableStates.Add(new SelectListItem
-                    { Text = s.Name, Value = s.Id, Selected = s.Id == defaultAddress.StateProvinceId });
+                    { Text = s.Name, Value = s.Id, Selected = s.Id == defaultAddress?.StateProvinceId });
 
         model.DefaultTaxAddress.CountryEnabled = true;
         model.DefaultTaxAddress.StateProvinceEnabled = true;

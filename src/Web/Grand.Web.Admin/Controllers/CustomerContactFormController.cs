@@ -25,6 +25,8 @@ public class CustomerContactFormController(
     [HttpPost]
     public async Task<IActionResult> ContactFormList(DataSourceRequest command, string customerId)
     {
+        if ((await LoadAuthorizedCustomer(customerId)).IsDenied) return Json(new DataSourceResult { Data = null, Total = 0 });
+
         var (contactFormModels, totalCount) =
             await customerContactFormViewModelService.PrepareContactFormModel(customerId, command.Page, command.PageSize);
         var gridModel = new DataSourceResult { Data = contactFormModels.ToList(), Total = totalCount };

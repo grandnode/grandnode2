@@ -5,11 +5,15 @@ using Grand.Mediator;
 
 namespace Grand.Web.Commands.Models.Customers;
 
+/// <summary>
+///     Returns whether a newsletter activation e-mail was sent
+/// </summary>
 public class CustomerRegisteredCommand : IRequest<bool>
 {
-    public Customer Customer { get; set; }
-    public Domain.Stores.Store Store { get; set; }
-    public Domain.Stores.DomainHost Host { get; set; }
-    public RegisterModel Model { get; set; }
-    public IList<CustomAttribute> CustomerAttributes { get; set; }
+    public required Customer Customer { get; set; }
+    public required Domain.Stores.Store Store { get; set; }
+    public required Domain.Stores.DomainHost Host { get; set; }
+    public required Domain.Localization.Language Language { get; set; }
+    public required RegisterModel Model { get; set; }
+    public required IList<CustomAttribute> CustomerAttributes { get; set; }
 }

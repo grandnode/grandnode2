@@ -4,6 +4,7 @@ using Grand.Domain;
 using Grand.Domain.Shipping;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using Grand.SharedKernel;
 
 namespace Grand.Business.Checkout.Services.Shipping;
 
@@ -32,6 +33,11 @@ public class ShipmentService : IShipmentService
 
     #region Fields
 
+    /// <summary>
+    ///     How many times a shipment insert is retried when another insert took the same shipment number
+    /// </summary>
+    private const int ShipmentNumberAttempts = 5;
+
     private readonly IRepository<Shipment> _shipmentRepository;
     private readonly IRepository<ShipmentNote> _shipmentNoteRepository;
     private readonly IMediator _mediator;
@@ -59,12 +65,12 @@ public class ShipmentService : IShipmentService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <returns>Shipments</returns>
-    public virtual async Task<IPagedList<Shipment>> GetAllShipments(string storeId = "", string vendorId = "",
-        string warehouseId = "",
-        string shippingCountryId = "",
+    public virtual async Task<IPagedList<Shipment>> GetAllShipments(string? storeId = "", string? vendorId = "",
+        string? warehouseId = "",
+        string? shippingCountryId = "",
         int shippingStateId = 0,
-        string shippingCity = null,
-        string trackingNumber = null,
+        string? shippingCity = null,
+        string? trackingNumber = null,
         bool loadNotShipped = false,
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         int pageIndex = 0, int pageSize = int.MaxValue)
@@ -75,7 +81,7 @@ public class ShipmentService : IShipmentService
         if (!string.IsNullOrEmpty(storeId)) query = query.Where(x => x.StoreId == storeId);
         if (!string.IsNullOrEmpty(vendorId)) query = query.Where(x => x.VendorId == vendorId);
         if (!string.IsNullOrEmpty(trackingNumber))
-            query = query.Where(s => s.TrackingNumber.Contains(trackingNumber));
+            query = query.Where(s => s.TrackingNumber != null && s.TrackingNumber.Contains(trackingNumber));
 
         if (loadNotShipped)
             query = query.Where(s => !s.ShippedDateUtc.HasValue);
@@ -117,7 +123,7 @@ public class ShipmentService : IShipmentService
     /// </summary>
     /// <param name="shipmentId">Shipment identifier</param>
     /// <returns>Shipment</returns>
-    public virtual Task<Shipment> GetShipmentById(string shipmentId)
+    public virtual Task<Shipment?> GetShipmentById(string? shipmentId)
     {
         return _shipmentRepository.GetByIdAsync(shipmentId);
     }
@@ -129,9 +135,24 @@ public class ShipmentService : IShipmentService
     public virtual async Task InsertShipment(Shipment shipment)
     {
         ArgumentNullException.ThrowIfNull(shipment);
-        var shipmentExists = _shipmentRepository.Table.FirstOrDefault();
-        shipment.ShipmentNumber = shipmentExists != null ? _shipmentRepository.Table.Max(x => x.ShipmentNumber) + 1 : 1;
-        await _shipmentRepository.InsertAsync(shipment);
+
+        //the shipment number is taken from the collection itself, so two concurrent inserts can read the same
+        //value - the unique index on ShipmentNumber rejects the loser and the number is read again
+        var query = _shipmentRepository.Table.OrderByDescending(x => x.ShipmentNumber).Select(x => x.ShipmentNumber);
+        for (var attempt = 1;; attempt++)
+        {
+            var lastShipmentNumber = await _shipmentRepository.FirstOrDefaultAsync(query);
+            shipment.ShipmentNumber = lastShipmentNumber + 1;
+
+            try
+            {
+                await _shipmentRepository.InsertAsync(shipment);
+                break;
+            }
+            catch (DuplicateKeyGrandException) when (attempt < ShipmentNumberAttempts)
+            {
+            }
+        }
 
         //event notification
         await _mediator.EntityInserted(shipment);
@@ -210,7 +231,7 @@ public class ShipmentService : IShipmentService
     /// </summary>
     /// <param name="shipmentNoteId">Shipment note identifier</param>
     /// <returns>shipmentNote</returns>
-    public virtual async Task<ShipmentNote> GetShipmentNote(string shipmentNoteId)
+    public virtual async Task<ShipmentNote?> GetShipmentNote(string shipmentNoteId)
     {
         return await _shipmentNoteRepository.FirstOrDefaultAsync(
             _shipmentNoteRepository.Table.Where(x => x.Id == shipmentNoteId));

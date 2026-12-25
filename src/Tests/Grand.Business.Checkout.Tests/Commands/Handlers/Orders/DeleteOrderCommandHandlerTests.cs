@@ -26,8 +26,7 @@ public class DeleteOrderCommandHandlerTests
     private Mock<IProductService> _productServiceMock;
     private Mock<IShipmentService> _shipmentServiceMock;
 
-    [TestInitialize]
-    public void Init()
+    public DeleteOrderCommandHandlerTests()
     {
         _mediatorMock = new Mock<IMediator>();
         _orderServiceMock = new Mock<IOrderService>();
@@ -55,6 +54,26 @@ public class DeleteOrderCommandHandlerTests
         //Act
         var result = await _handler.Handle(command, CancellationToken.None);
         //Assert
+        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(), CancellationToken.None),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_CancelledOrder_StillReturnsGiftVouchers()
+    {
+        //Arrange - a status change to Cancelled skips the cancel, so the gift vouchers may still be redeemed
+        var command = new DeleteOrderCommand { Order = new Order { OrderStatusId = (int)OrderStatusSystem.Cancelled } };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder(It.IsAny<string>())).ReturnsAsync(new List<Shipment>());
+        //Act
+        await _handler.Handle(command, CancellationToken.None);
+        //Assert
+        _mediatorMock.Verify(
+            c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _mediatorMock.Verify(
+            c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
         _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
     }
 }

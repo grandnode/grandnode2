@@ -7,6 +7,7 @@ using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using Grand.SharedKernel;
 
 namespace Grand.Business.Checkout.Services.Orders;
 
@@ -45,7 +46,10 @@ public class MerchandiseReturnService : IMerchandiseReturnService
 
     #region Fields
 
-    private static readonly Lock Locker = new();
+    /// <summary>
+    ///     How many times a merchandise return insert is retried when another insert took the same return number
+    /// </summary>
+    private const int ReturnNumberAttempts = 5;
 
     private readonly IRepository<MerchandiseReturn> _merchandiseReturnRepository;
     private readonly IRepository<MerchandiseReturnAction> _merchandiseReturnActionRepository;
@@ -63,7 +67,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     /// </summary>
     /// <param name="merchandiseReturnId">Merchandise return identifier</param>
     /// <returns>Merchandise return</returns>
-    public virtual Task<MerchandiseReturn> GetMerchandiseReturnById(string merchandiseReturnId)
+    public virtual Task<MerchandiseReturn?> GetMerchandiseReturnById(string? merchandiseReturnId)
     {
         return _merchandiseReturnRepository.GetByIdAsync(merchandiseReturnId);
     }
@@ -73,7 +77,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     /// </summary>
     /// <param name="id">Merchandise return identifier</param>
     /// <returns>Merchandise return</returns>
-    public virtual async Task<MerchandiseReturn> GetMerchandiseReturnById(int id)
+    public virtual async Task<MerchandiseReturn?> GetMerchandiseReturnById(int id)
     {
         return await _merchandiseReturnRepository.FirstOrDefaultAsync(
             _merchandiseReturnRepository.Table.Where(x => x.ReturnNumber == id));
@@ -96,7 +100,9 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     public virtual async Task<IPagedList<MerchandiseReturn>> SearchMerchandiseReturns(string storeId = "",
         string customerId = "",
         string orderItemId = "", string vendorId = "", string ownerId = "", MerchandiseReturnStatus? rs = null,
-        int pageIndex = 0, int pageSize = int.MaxValue, DateTime? createdFromUtc = null, DateTime? createdToUtc = null)
+        int pageIndex = 0, int pageSize = int.MaxValue, DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
+        string orderId = "", string returnShippingProvider = "", string reasonId = "", bool openOnly = false,
+        string salesEmployeeId = "", bool contractWithdrawalOnly = false)
     {
         var model = new GetMerchandiseReturnQuery {
             CreatedFromUtc = createdFromUtc,
@@ -108,7 +114,13 @@ public class MerchandiseReturnService : IMerchandiseReturnService
             OwnerId = ownerId,
             StoreId = storeId,
             OrderItemId = orderItemId,
-            Rs = rs
+            Rs = rs,
+            OrderId = orderId,
+            ReturnShippingProvider = returnShippingProvider,
+            ReasonId = reasonId,
+            OpenOnly = openOnly,
+            SalesEmployeeId = salesEmployeeId,
+            ContractWithdrawalOnly = contractWithdrawalOnly
         };
 
         return await _mediator.Send(model);
@@ -119,7 +131,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     /// </summary>
     /// <param name="storeId">Store identifier; empty to load all entries</param>
     /// <returns>Merchandise return actions</returns>
-    public virtual async Task<IList<MerchandiseReturnAction>> GetAllMerchandiseReturnActions(string storeId = "")
+    public virtual async Task<IList<MerchandiseReturnAction>> GetAllMerchandiseReturnActions(string? storeId = "")
     {
         var key = string.Format(CacheKey.MERCHANDISE_RETURN_ACTIONS_ALL_KEY, storeId);
         return await _cacheBase.GetAsync(key, async () =>
@@ -139,7 +151,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     /// </summary>
     /// <param name="merchandiseReturnActionId">Merchandise return action identifier</param>
     /// <returns>Merchandise return action</returns>
-    public virtual Task<MerchandiseReturnAction> GetMerchandiseReturnActionById(string merchandiseReturnActionId)
+    public virtual Task<MerchandiseReturnAction?> GetMerchandiseReturnActionById(string? merchandiseReturnActionId)
     {
         return _merchandiseReturnActionRepository.GetByIdAsync(merchandiseReturnActionId);
     }
@@ -152,16 +164,24 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     {
         ArgumentNullException.ThrowIfNull(merchandiseReturn);
 
-        lock (Locker)
+        //the return number is taken from the collection itself, so two concurrent inserts can read the same
+        //value - the unique index on ReturnNumber rejects the loser and the number is read again
+        var query = _merchandiseReturnRepository.Table.OrderByDescending(x => x.ReturnNumber)
+            .Select(x => x.ReturnNumber);
+        for (var attempt = 1;; attempt++)
         {
-            var requestExists = _merchandiseReturnRepository.Table.FirstOrDefault();
-            var requestNumber = requestExists != null
-                ? _merchandiseReturnRepository.Table.Max(x => x.ReturnNumber) + 1
-                : 1;
-            merchandiseReturn.ReturnNumber = requestNumber;
-        }
+            var lastReturnNumber = await _merchandiseReturnRepository.FirstOrDefaultAsync(query);
+            merchandiseReturn.ReturnNumber = lastReturnNumber + 1;
 
-        await _merchandiseReturnRepository.InsertAsync(merchandiseReturn);
+            try
+            {
+                await _merchandiseReturnRepository.InsertAsync(merchandiseReturn);
+                break;
+            }
+            catch (DuplicateKeyGrandException) when (attempt < ReturnNumberAttempts)
+            {
+            }
+        }
 
         //event notification
         await _mediator.EntityInserted(merchandiseReturn);
@@ -175,6 +195,21 @@ public class MerchandiseReturnService : IMerchandiseReturnService
         ArgumentNullException.ThrowIfNull(merchandiseReturn);
 
         await _merchandiseReturnRepository.UpdateAsync(merchandiseReturn);
+
+        //event notification
+        await _mediator.EntityUpdated(merchandiseReturn);
+    }
+
+    /// <summary>
+    ///     Saves only the return shipping of the merchandise return
+    /// </summary>
+    /// <param name="merchandiseReturn">Merchandise return</param>
+    public virtual async Task UpdateMerchandiseReturnShipping(MerchandiseReturn merchandiseReturn)
+    {
+        ArgumentNullException.ThrowIfNull(merchandiseReturn);
+
+        await _merchandiseReturnRepository.UpdateField(merchandiseReturn.Id, x => x.ReturnShipping,
+            merchandiseReturn.ReturnShipping);
 
         //event notification
         await _mediator.EntityUpdated(merchandiseReturn);
@@ -255,7 +290,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     /// </summary>
     /// <param name="storeId">Store identifier; empty to load all entries</param>
     /// <returns>Merchandise return reasons</returns>
-    public virtual async Task<IList<MerchandiseReturnReason>> GetAllMerchandiseReturnReasons(string storeId = "")
+    public virtual async Task<IList<MerchandiseReturnReason>> GetAllMerchandiseReturnReasons(string? storeId = "")
     {
         var key = string.Format(CacheKey.MERCHANDISE_RETURN_REASONS_ALL_KEY, storeId);
         return await _cacheBase.GetAsync(key, async () =>
@@ -275,7 +310,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     /// </summary>
     /// <param name="merchandiseReturnReasonId">Merchandise return reasons identifier</param>
     /// <returns>Merchandise return reasons</returns>
-    public virtual Task<MerchandiseReturnReason> GetMerchandiseReturnReasonById(string merchandiseReturnReasonId)
+    public virtual Task<MerchandiseReturnReason?> GetMerchandiseReturnReasonById(string? merchandiseReturnReasonId)
     {
         return _merchandiseReturnReasonRepository.GetByIdAsync(merchandiseReturnReasonId);
     }
@@ -358,7 +393,7 @@ public class MerchandiseReturnService : IMerchandiseReturnService
     /// </summary>
     /// <param name="merchandiseReturnNoteId">The merchandise return note identifier</param>
     /// <returns>MerchandiseReturnNote</returns>
-    public virtual async Task<MerchandiseReturnNote> GetMerchandiseReturnNote(string merchandiseReturnNoteId)
+    public virtual async Task<MerchandiseReturnNote?> GetMerchandiseReturnNote(string merchandiseReturnNoteId)
     {
         return await _merchandiseReturnNoteRepository.FirstOrDefaultAsync(
             _merchandiseReturnNoteRepository.Table.Where(x => x.Id == merchandiseReturnNoteId));

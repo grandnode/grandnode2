@@ -1,6 +1,8 @@
-﻿using Grand.Business.Core.Queries.Checkout.Orders;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Data;
 using Grand.Domain;
+using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Mediator;
 
@@ -9,11 +11,14 @@ namespace Grand.Business.Checkout.Queries.Handlers.Orders;
 public class
     GetPaymentTransactionQueryHandler : IRequestHandler<GetPaymentTransactionQuery, IPagedList<PaymentTransaction>>
 {
+    private readonly IRepository<Order> _orderRepository;
     private readonly IRepository<PaymentTransaction> _paymentTransactionRepository;
 
-    public GetPaymentTransactionQueryHandler(IRepository<PaymentTransaction> paymentTransactionRepository)
+    public GetPaymentTransactionQueryHandler(IRepository<PaymentTransaction> paymentTransactionRepository,
+        IRepository<Order> orderRepository)
     {
         _paymentTransactionRepository = paymentTransactionRepository;
+        _orderRepository = orderRepository;
     }
 
     public async Task<IPagedList<PaymentTransaction>> Handle(GetPaymentTransactionQuery request,
@@ -40,8 +45,45 @@ public class
         if (request.CreatedToUtc.HasValue)
             query = query.Where(rr => request.CreatedToUtc.Value >= rr.CreatedOnUtc);
 
+        if (!request.IncludeTemp)
+            query = query.Where(rr => !rr.Temp);
+
+        if (!string.IsNullOrEmpty(request.PaymentMethodSystemName))
+            query = query.Where(rr => rr.PaymentMethodSystemName == request.PaymentMethodSystemName);
+
+        if (!string.IsNullOrWhiteSpace(request.PurchaseOrderNumber) || request.OverdueOnly ||
+            !string.IsNullOrEmpty(request.SalesEmployeeId))
+        {
+            var orderGuids = await MatchingOrderGuids(request, cancellationToken);
+            query = query.Where(rr => orderGuids.Contains(rr.OrderGuid));
+        }
+
         query = query.OrderByDescending(rr => rr.CreatedOnUtc);
 
         return await _paymentTransactionRepository.PagedAsync(query, request.PageIndex, request.PageSize, cancellationToken);
+    }
+
+    /// <summary>
+    ///     The purchase order number, the due date and the sales employee live on the order, so the orders matching them
+    ///     are found first
+    /// </summary>
+    private Task<IList<Guid>> MatchingOrderGuids(GetPaymentTransactionQuery request,
+        CancellationToken cancellationToken)
+    {
+        var orders = _orderRepository.Table.Where(o => !o.Deleted);
+
+        if (!string.IsNullOrEmpty(request.StoreId))
+            orders = orders.Where(o => o.StoreId == request.StoreId);
+
+        if (!string.IsNullOrWhiteSpace(request.PurchaseOrderNumber))
+            orders = orders.WherePurchaseOrderNumber(request.PurchaseOrderNumber);
+
+        if (request.OverdueOnly)
+            orders = orders.WherePaymentOverdue(DateTime.UtcNow);
+
+        if (!string.IsNullOrEmpty(request.SalesEmployeeId))
+            orders = orders.Where(o => o.SeId == request.SalesEmployeeId);
+
+        return _orderRepository.ToListAsync(orders.Select(o => o.OrderGuid), cancellationToken);
     }
 }

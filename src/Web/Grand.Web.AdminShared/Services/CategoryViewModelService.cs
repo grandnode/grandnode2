@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Categories;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -7,6 +8,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Discounts;
 using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
@@ -61,7 +63,7 @@ public class CategoryViewModelService : ICategoryViewModelService
         _enumTranslationService = enumTranslationService;
     }
 
-    public virtual async Task<CategoryListModel> PrepareCategoryListModel(string storeId)
+    public virtual async Task<CategoryListModel> PrepareCategoryListModel(string? storeId)
     {
         var model = new CategoryListModel();
         model.AvailableStores.Add(new SelectListItem
@@ -93,7 +95,7 @@ public class CategoryViewModelService : ICategoryViewModelService
         return (categoryListModel, categories.TotalCount);
     }
 
-    public virtual async Task<CategoryModel> PrepareCategoryModel(string storeId)
+    public virtual async Task<CategoryModel> PrepareCategoryModel(string? storeId)
     {
         var model = new CategoryModel();
         //sort options
@@ -112,8 +114,8 @@ public class CategoryViewModelService : ICategoryViewModelService
         return model;
     }
 
-    public virtual async Task<CategoryModel> PrepareCategoryModel(CategoryModel model, Category category,
-        string storeId)
+    public virtual async Task<CategoryModel> PrepareCategoryModel(CategoryModel model, Category? category,
+        string? storeId)
     {
         //sort options
         PrepareSortOptionsModel(model);
@@ -127,6 +129,8 @@ public class CategoryViewModelService : ICategoryViewModelService
     public async Task<Category> InsertCategoryModel(CategoryModel model)
     {
         var category = model.ToEntity();
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        category.PictureId = "";
         var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCategories);
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
@@ -139,9 +143,6 @@ public class CategoryViewModelService : ICategoryViewModelService
         await _categoryService.InsertCategory(category);
         await _seNameService.SaveSeName(category);
 
-        //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(category.PictureId, category.Name);
-
         return category;
     }
 
@@ -149,6 +150,8 @@ public class CategoryViewModelService : ICategoryViewModelService
     {
         var prevPictureId = category.PictureId;
         category = model.ToEntity(category);
+        category.PictureId = await _pictureService.AcceptPictureId(category.PictureId, prevPictureId, Reference.Category,
+            category.Id);
 
         category.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, category, x => x.Name);
         category.SeName = await _seNameService.ValidateSeName(category, model.SeName, category.Name, true);
@@ -175,15 +178,10 @@ public class CategoryViewModelService : ICategoryViewModelService
         await _seNameService.SaveSeName(category);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != category.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, category.PictureId, Reference.Category, category.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(category.PictureId, category.Name);
+        await _pictureService.UpdatePictureSeoName(category.PictureId, Reference.Category, category.Id, category.Name);
 
         return category;
     }
@@ -219,7 +217,8 @@ public class CategoryViewModelService : ICategoryViewModelService
 
     public virtual async Task<ProductCategory> UpdateProductCategoryModel(CategoryModel.CategoryProductModel model)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _productService.GetProductById(model.ProductId)
+                      ?? throw new ArgumentException("No product found with the specified id");
         var productCategory = product.ProductCategories.FirstOrDefault(x => x.Id == model.Id);
         if (productCategory == null)
             throw new ArgumentException("No product category mapping found with the specified id");
@@ -230,7 +229,7 @@ public class CategoryViewModelService : ICategoryViewModelService
         return productCategory;
     }
 
-    public virtual async Task DeleteProductCategoryModel(string id, string productId)
+    public virtual async Task DeleteProductCategoryModel(string? id, string? productId)
     {
         var product = await _productService.GetProductById(productId);
         if (product == null)
@@ -242,7 +241,7 @@ public class CategoryViewModelService : ICategoryViewModelService
         await _productCategoryService.DeleteProductCategory(productCategory, product.Id);
     }
 
-    public virtual async Task<CategoryModel.AddCategoryProductModel> PrepareAddCategoryProductModel(string storeId)
+    public virtual async Task<CategoryModel.AddCategoryProductModel> PrepareAddCategoryProductModel(string? storeId)
     {
         var model = new CategoryModel.AddCategoryProductModel();
         //stores
@@ -267,6 +266,8 @@ public class CategoryViewModelService : ICategoryViewModelService
 
     public virtual async Task InsertCategoryProductModel(CategoryModel.AddCategoryProductModel model)
     {
+        //the controller loaded the category by this id
+        ArgumentException.ThrowIfNullOrEmpty(model.CategoryId);
         foreach (var id in model.SelectedProductIds)
         {
             var product = await _productService.GetProductById(id);
@@ -302,7 +303,7 @@ public class CategoryViewModelService : ICategoryViewModelService
             });
     }
 
-    protected virtual async Task PrepareDiscountModel(CategoryModel model, Category category, bool excludeProperties, string storeId)
+    protected virtual async Task PrepareDiscountModel(CategoryModel model, Category? category, bool excludeProperties, string? storeId)
     {
         ArgumentNullException.ThrowIfNull(model);
 

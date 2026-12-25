@@ -28,8 +28,7 @@ public class BasePictureControllerTests
     private Mock<IMediaFileStore> _mediaFileStoreMock = null!;
     private MediaSettings _mediaSettings = null!;
 
-    [TestInitialize]
-    public void Setup()
+    public BasePictureControllerTests()
     {
         _pictureServiceMock = new Mock<IPictureService>();
         _permissionServiceMock = new Mock<IRequestPermissionService>();
@@ -69,7 +68,7 @@ public class BasePictureControllerTests
     {
         var controller = CreateController();
 
-        var result = await controller.AsyncUpload(null);
+        var result = await controller.AsyncUpload(null!);
 
         Assert.IsFalse(GetValue<bool>(result, "success"));
         Assert.AreEqual("No file uploaded", GetValue<string>(result, "message"));
@@ -128,6 +127,26 @@ public class BasePictureControllerTests
     }
 
     [TestMethod]
+    public async Task AsyncUpload_ContentTypeFollowsFileExtension()
+    {
+        var controller = CreateController();
+        var file = CreateFormFile("picture.png", "text/html");
+        using var fileStream = new MemoryStream([1, 2, 3]);
+        file.Setup(f => f.OpenReadStream()).Returns(fileStream);
+        var insertedPicture = new Picture { Id = "pic-1" };
+        _pictureServiceMock
+            .Setup(p => p.InsertPicture(It.IsAny<byte[]>(), It.IsAny<string>(), null,
+                null, null, true, Reference.None, "", false))
+            .ReturnsAsync(insertedPicture);
+
+        var result = await controller.AsyncUpload(file.Object);
+
+        Assert.IsTrue(GetValue<bool>(result, "success"));
+        _pictureServiceMock.Verify(p => p.InsertPicture(It.IsAny<byte[]>(), "image/png", null,
+            null, null, true, Reference.None, "", false), Times.Once);
+    }
+
+    [TestMethod]
     public async Task AsyncLogoUpload_PermissionDenied_ReturnsAccessDenied()
     {
         _permissionServiceMock.Setup(p => p.Authorize(StandardPermission.ManageSettings)).ReturnsAsync(false);
@@ -147,7 +166,7 @@ public class BasePictureControllerTests
         _permissionServiceMock.Setup(p => p.Authorize(StandardPermission.ManageSettings)).ReturnsAsync(true);
         var controller = CreateController();
 
-        var result = await controller.AsyncLogoUpload(null);
+        var result = await controller.AsyncLogoUpload(null!);
 
         Assert.IsFalse(GetValue<bool>(result, "success"));
         Assert.AreEqual("No file uploaded", GetValue<string>(result, "message"));
@@ -166,4 +185,33 @@ public class BasePictureControllerTests
         Assert.AreEqual("File no allowed", GetValue<string>(result, "message"));
         _mediaFileStoreMock.Verify(m => m.GetFileInfo(It.IsAny<string>()), Times.Never);
     }
+
+    [TestMethod]
+    public async Task AsyncLogoUpload_NameTaken_KeepsTheExistingFile_AndSavesUnderAFreeName()
+    {
+        _permissionServiceMock.Setup(p => p.Authorize(StandardPermission.ManageSettings)).ReturnsAsync(true);
+        var folder = Directory.CreateDirectory(Path.Join(Path.GetTempPath(), "grand-logo-" + Guid.NewGuid())).FullName;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Join(folder, "logo.png"), "another store's logo");
+            var root = new Mock<IFileStoreEntry>();
+            root.Setup(r => r.PhysicalPath).Returns(folder);
+            _mediaFileStoreMock.Setup(m => m.GetDirectoryInfo("")).Returns(root.Object);
+            var file = CreateFormFile("logo.png", "image/png");
+            file.Setup(f => f.CopyToAsync(It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+                .Returns((Stream target, CancellationToken _) => target.WriteAsync("new"u8.ToArray()).AsTask());
+
+            var result = await CreateController().AsyncLogoUpload(file.Object);
+
+            Assert.IsTrue(GetValue<bool>(result, "success"));
+            Assert.AreEqual("logo-1.png", GetValue<string>(result, "imageUrl"));
+            Assert.AreEqual("another store's logo", await File.ReadAllTextAsync(Path.Join(folder, "logo.png")));
+            Assert.AreEqual("new", await File.ReadAllTextAsync(Path.Join(folder, "logo-1.png")));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
 }
+

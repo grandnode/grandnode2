@@ -172,6 +172,18 @@ public class EndpointProvider : IEndpointProvider
             pattern + "orderapproval/decide",
             new { controller = "OrderApproval", action = "Decide" });
 
+        endpointRouteBuilder.MapControllerRoute("CustomerReservations",
+            pattern + "account/reservations",
+            new { controller = "Reservation", action = "List" });
+
+        endpointRouteBuilder.MapControllerRoute("CustomerRecurringPayments",
+            pattern + "account/recurringpayments",
+            new { controller = "RecurringPayment", action = "List" });
+
+        endpointRouteBuilder.MapControllerRoute("RecurringPaymentCancel",
+            pattern + "recurringpayment/cancel",
+            new { controller = "RecurringPayment", action = "Cancel" });
+
         endpointRouteBuilder.MapControllerRoute("OrderApprovalWithdraw",
             pattern + "orderapproval/withdraw",
             new { controller = "OrderApproval", action = "Withdraw" });
@@ -699,6 +711,15 @@ public class EndpointProvider : IEndpointProvider
             pattern + "merchandisereturn/history",
             new { controller = "MerchandiseReturn", action = "CustomerMerchandiseReturns" });
 
+        //a guest who ordered without an account asks for the link to the order, then opens it
+        endpointRouteBuilder.MapControllerRoute("GuestOrder",
+            pattern + "guestorder",
+            new { controller = "Order", action = "GuestOrder" });
+
+        endpointRouteBuilder.MapControllerRoute("GuestOrderAccess",
+            pattern + "guestorder/access",
+            new { controller = "Order", action = "GuestOrderAccess" });
+
         endpointRouteBuilder.MapControllerRoute("MerchandiseReturn",
             pattern + "merchandisereturn/{orderId}",
             new { controller = "MerchandiseReturn", action = "MerchandiseReturn" });
@@ -706,6 +727,55 @@ public class EndpointProvider : IEndpointProvider
         endpointRouteBuilder.MapControllerRoute("MerchandiseReturnDetails",
             pattern + "merchandisereturndetails/{merchandiseReturnId}",
             new { controller = "MerchandiseReturn", action = "MerchandiseReturnDetails" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnShippingOffers",
+            pattern + "merchandisereturnshippingoffers/{orderId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnShippingOffers" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnEstimate",
+            pattern + "merchandisereturnestimate/{orderId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnEstimate" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnLabel",
+            pattern + "merchandisereturnlabel/{merchandiseReturnId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnLabel" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnTrackingNumber",
+            pattern + "merchandisereturntrackingnumber/{merchandiseReturnId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnTrackingNumber" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnRetryLabel",
+            pattern + "merchandisereturnretrylabel/{merchandiseReturnId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnRetryLabel" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnCancel",
+            pattern + "merchandisereturncancel/{merchandiseReturnId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnCancel" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnAddNote",
+            pattern + "merchandisereturnaddnote/{merchandiseReturnId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnAddNote" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnPdf",
+            pattern + "merchandisereturnpdf/{merchandiseReturnId}",
+            new { controller = "MerchandiseReturn", action = "MerchandiseReturnPdf" });
+
+        endpointRouteBuilder.MapControllerRoute("MerchandiseReturnInStorePoints",
+            pattern + "merchandisereturninstorepoints",
+            new { controller = "MerchandiseReturn", action = "InStoreReturnPoints" });
+
+        //the withdrawal from the contract, open to every visitor: the form, then the summary to confirm
+        endpointRouteBuilder.MapControllerRoute("ContractWithdrawal",
+            pattern + "withdrawal",
+            new { controller = "MerchandiseReturn", action = "ContractWithdrawal" });
+
+        endpointRouteBuilder.MapControllerRoute("ContractWithdrawalConfirm",
+            pattern + "withdrawal/confirm",
+            new { controller = "MerchandiseReturn", action = "ContractWithdrawalConfirm" });
+
+        endpointRouteBuilder.MapControllerRoute("ContractWithdrawalDone",
+            pattern + "withdrawal/done",
+            new { controller = "MerchandiseReturn", action = "ContractWithdrawalDone" });
     }
 
     private void RegisterDownloadRoute(IEndpointRouteBuilder endpointRouteBuilder, string pattern)

@@ -12,8 +12,7 @@ public class CatalogProductMappingTests : VerifyBase
 {
     private IMapper _mapper;
 
-    [TestInitialize]
-    public void Setup()
+    public CatalogProductMappingTests()
     {
         var config = new MapperConfiguration(cfg => {
             cfg.AddProfile<ProductProfile>();
@@ -39,6 +38,7 @@ public class CatalogProductMappingTests : VerifyBase
             Name = "Laptop Pro",
             ShortDescription = "High-performance laptop",
             FullDescription = "A full description of the laptop",
+            SafetyInformation = "Do not cover the vents.",
             AdminComment = "Internal note",
             ProductLayoutId = "pl-001",
             BrandId = "brand-001",
@@ -77,6 +77,7 @@ public class CatalogProductMappingTests : VerifyBase
             Name = "Laptop Pro",
             ShortDescription = "High-performance laptop",
             FullDescription = "Full description",
+            SafetyInformation = "Do not cover the vents.",
             Published = true,
             VisibleIndividually = true,
             Price = 999.99,
@@ -100,7 +101,9 @@ public class CatalogProductMappingTests : VerifyBase
             Id = "prod-002",
             Name = "Calendar Product",
             Sku = "CAL-001",
-            IncBothDate = true
+            IncBothDate = true,
+            Interval = 2,
+            IntervalUnitId = IntervalUnit.Hour
         };
         return Verify(_mapper.Map<ProductModel>(source));
     }
@@ -111,9 +114,9 @@ public class CatalogProductMappingTests : VerifyBase
         var model = new ProductModel {
             Name = "Calendar Product",
             Sku = "CAL-001",
-            CalendarModel = new ProductModel.GenerateCalendarModel {
-                IncBothDate = true
-            }
+            IncBothDate = true,
+            Interval = 2,
+            IntervalUnitId = (int)IntervalUnit.Hour
         };
         return Verify(_mapper.Map<Product>(model));
     }
@@ -320,15 +323,26 @@ public class CatalogProductMappingTests : VerifyBase
     public Task ProductReviewModel_ToDomain()
     {
         var model = new ProductReviewModel {
-            CustomerId = "cust-001",
-            ProductId = "prod-001",
             IsApproved = true,
             Title = "Great product",
             ReviewText = "Really impressed!",
-            ReplyText = "Thank you!",
-            Rating = 5
+            ReplyText = "Thank you!"
         };
         return Verify(_mapper.Map<ProductReview>(model));
+    }
+
+    [TestMethod]
+    public void ProductReviewModel_ToDomain_KeepsStoredFacts()
+    {
+        var review = new ProductReview { ProductId = "prod-001", CustomerId = "cust-001", Rating = 4 };
+        var model = new ProductReviewModel { ProductId = "prod-002", CustomerId = "cust-002", Rating = 1, Title = "Edited" };
+
+        _mapper.Map(model, review);
+
+        Assert.AreEqual("prod-001", review.ProductId);
+        Assert.AreEqual("cust-001", review.CustomerId);
+        Assert.AreEqual(4, review.Rating);
+        Assert.AreEqual("Edited", review.Title);
     }
 
     // ── SpecificationAttribute ────────────────────────────────────────────────

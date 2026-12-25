@@ -23,8 +23,7 @@ public class PersistGuestCustomerAttributeTests
     private readonly List<string> _order = [];
     private Mock<IGuestCustomerPersistence> _persistence;
 
-    [TestInitialize]
-    public void Setup()
+    public PersistGuestCustomerAttributeTests()
     {
         //the test App_Data/Settings.cfg has a connection string, so the filters see an installed database
         DataSettingsManager.Initialize(Path.Combine("", CommonPath.AppData, CommonPath.SettingsFile));
@@ -40,11 +39,11 @@ public class PersistGuestCustomerAttributeTests
         httpContext.Request.QueryString = new QueryString(query);
         var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
         var executing = new ActionExecutingContext(actionContext, new List<IFilterMetadata>(),
-            new Dictionary<string, object>(), null);
+            new Dictionary<string, object?>(), new object());
         return (executing, () =>
         {
             onAction();
-            return Task.FromResult(new ActionExecutedContext(actionContext, new List<IFilterMetadata>(), null));
+            return Task.FromResult(new ActionExecutedContext(actionContext, new List<IFilterMetadata>(), new object()));
         });
     }
 
@@ -60,18 +59,19 @@ public class PersistGuestCustomerAttributeTests
     }
 
     [TestMethod]
-    public async Task Affiliate_LandingWithAffiliateId_PersistsThenWrites()
+    public async Task Affiliate_LandingWithAffiliateId_PersistsAndWritesBeforeTheAction()
     {
         var customer = new Customer { Id = "g1" };
         var (filter, customerService) = AffiliateFilter(customer,
             new Affiliate { Id = "aff", Active = true });
         customerService.Setup(c => c.UpdateCustomerField("g1", It.IsAny<Expression<Func<Customer, string>>>(), "aff"))
             .Callback(() => _order.Add("write")).Returns(Task.CompletedTask);
-        var (executing, next) = Context("?affiliateid=aff", () => { });
+        var (executing, next) = Context("?affiliateid=aff", () => _order.Add("action"));
 
         await filter.OnActionExecutionAsync(executing, next);
 
-        CollectionAssert.AreEqual(new[] { "persist", "write" }, _order);
+        //the guest is saved as it came in, not with whatever the action changed on it
+        CollectionAssert.AreEqual(new[] { "persist", "write", "action" }, _order);
     }
 
     [TestMethod]

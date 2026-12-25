@@ -21,6 +21,7 @@ using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
 using Grand.Web.AdminShared.Extensions;
+using Grand.Web.Common.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Extensions.Mapping.Settings;
 using Grand.Web.AdminShared.Models.Settings;
@@ -53,7 +54,7 @@ public class SettingController(
         await cacheBase.Clear();
     }
 
-    private string GetStoreScope() => contextAccessor.WorkContext.CurrentCustomer.StaffStoreId;
+    private string GetStoreScope() => contextAccessor.WorkContext.PanelStoreId();
 
     /// <summary>
     /// Returns true if the store owner is allowed to access (edit/delete) the given store-linked item.
@@ -63,7 +64,7 @@ public class SettingController(
     /// editable/deletable by a single store owner - editing/deleting would silently affect every
     /// other store the item is also assigned to.
     /// </summary>
-    private static bool IsStoreOwnerAccessAllowed(string storeId, bool limitedToStores, ICollection<string> stores)
+    private static bool IsStoreOwnerAccessAllowed(string? storeId, bool limitedToStores, ICollection<string> stores)
         => string.IsNullOrEmpty(storeId) || (limitedToStores && stores.Count == 1 && stores.Contains(storeId));
 
     #endregion
@@ -149,11 +150,12 @@ public class SettingController(
 
         var captchaSettings = await settingService.LoadSetting<CaptchaSettings>(storeScope);
         captchaSettings = model.SecuritySettings.ToEntity(captchaSettings);
-        await settingService.SaveSetting(captchaSettings, storeScope);
         if (captchaSettings.Enabled &&
             (string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPublicKey) ||
              string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPrivateKey)))
             Error("Captcha is enabled but the appropriate keys are not entered");
+        else
+            await settingService.SaveSetting(captchaSettings, storeScope);
 
         var pdfSettings = await settingService.LoadSetting<PdfSettings>(storeScope);
         pdfSettings = model.PdfSettings.ToEntity(pdfSettings);

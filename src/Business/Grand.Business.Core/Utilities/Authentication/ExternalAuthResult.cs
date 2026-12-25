@@ -22,6 +22,15 @@ public enum ExternalAuthStatus
     /// <summary>The external account is unknown and registration of new customers is disabled</summary>
     RegistrationDisabled,
 
+    /// <summary>
+    ///     The external account is unknown and its e-mail belongs to an existing customer, who signs in and connects
+    ///     the account instead
+    /// </summary>
+    EmailAlreadyExists,
+
+    /// <summary>The external account is unknown and shares no e-mail, which a new customer needs</summary>
+    EmailRequired,
+
     /// <summary>The authentication failed; <see cref="ExternalAuthResult.Errors" /> says why</summary>
     Error
 }
@@ -32,7 +41,7 @@ public enum ExternalAuthStatus
 /// </summary>
 public class ExternalAuthResult
 {
-    private ExternalAuthResult(ExternalAuthStatus status, Customer customer, IReadOnlyList<string> errors)
+    private ExternalAuthResult(ExternalAuthStatus status, Customer? customer, IReadOnlyList<string> errors)
     {
         Status = status;
         Customer = customer;
@@ -42,7 +51,7 @@ public class ExternalAuthResult
     public ExternalAuthStatus Status { get; }
 
     /// <summary>The customer to sign in (LoggedIn, Registered) or the one the account was associated with</summary>
-    public Customer Customer { get; }
+    public Customer? Customer { get; }
 
     /// <summary>Technical reasons of an Error result; empty for every other status</summary>
     public IReadOnlyList<string> Errors { get; }
@@ -59,6 +68,12 @@ public class ExternalAuthResult
 
     public static ExternalAuthResult RegistrationDisabled() =>
         new(ExternalAuthStatus.RegistrationDisabled, null, []);
+
+    public static ExternalAuthResult EmailAlreadyExists() =>
+        new(ExternalAuthStatus.EmailAlreadyExists, null, []);
+
+    public static ExternalAuthResult EmailRequired() =>
+        new(ExternalAuthStatus.EmailRequired, null, []);
 
     public static ExternalAuthResult Error(string error) => new(ExternalAuthStatus.Error, null, [error]);
 }

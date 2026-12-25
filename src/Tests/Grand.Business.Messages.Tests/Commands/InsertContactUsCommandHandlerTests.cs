@@ -14,8 +14,7 @@ public class InsertContactUsCommandHandlerTests
     private InsertContactUsCommandHandler _handler;
     private Mock<IRepository<ContactUs>> _repositoryMock;
 
-    [TestInitialize]
-    public void Init()
+    public InsertContactUsCommandHandlerTests()
     {
         _repositoryMock = new Mock<IRepository<ContactUs>>();
         _handler = new InsertContactUsCommandHandler(_repositoryMock.Object);
@@ -27,6 +26,8 @@ public class InsertContactUsCommandHandlerTests
         var command = new InsertContactUsCommand {
             ContactAttributeDescription = "d",
             Email = "grand@gmail.com",
+            FullName = "John Doe",
+            Enquiry = "Question",
             ContactAttributes = new List<CustomAttribute>()
         };
 

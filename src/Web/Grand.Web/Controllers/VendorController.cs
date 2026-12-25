@@ -15,12 +15,14 @@ using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
 using Grand.Web.Common.Security.Captcha;
+using Grand.Web.Common.Startup;
 using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Common;
 using Grand.Web.Models.Vendors;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Grand.Web.Common.Localization;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Grand.Web.Controllers;
 
@@ -126,6 +128,7 @@ public class VendorController : BasePublicController
         return View(model);
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [ActionName("ApplyVendor")]
     [DenySystemAccount]
@@ -135,8 +138,18 @@ public class VendorController : BasePublicController
         if (!_vendorSettings.AllowCustomersToApplyForVendorAccount)
             return RedirectToRoute("HomePage");
 
+        if (!string.IsNullOrEmpty(_contextAccessor.WorkContext.CurrentCustomer.VendorId))
+            //already applied for vendor account
+            return View(new ApplyVendorModel {
+                DisableFormInput = true,
+                Result = _translationService.GetResource("Vendors.ApplyAccount.AlreadyApplied")
+            });
+
         if (ModelState.IsValid)
         {
+            //the validator requires them
+            ArgumentException.ThrowIfNullOrEmpty(model.Name);
+            ArgumentException.ThrowIfNullOrEmpty(model.Email);
             var description = FormatText.ConvertText(model.Description);
             //disabled by default
             var vendor = new Domain.Vendors.Vendor {
@@ -194,6 +207,7 @@ public class VendorController : BasePublicController
         return View(model);
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [DenySystemAccount]
     public virtual async Task<IActionResult> ContactVendor(ContactVendorModel model)

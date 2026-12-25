@@ -26,12 +26,22 @@ public sealed class StockLedger(
     StockUnits stockUnits)
 {
     /// <summary>
-    ///     Applies the changes to the product, which the caller read under the product's lock
+    ///     Applies the changes to the product, which the caller read under the product's lock. A product back in stock
+    ///     queues its subscribers' notifications: the caller sends them with <see cref="SendNotifications" /> once it
+    ///     has released the lock
     /// </summary>
     /// <returns>The keys of the errors; nothing is written when there is one</returns>
     public Task<IList<string>> Apply(Product product, IReadOnlyList<StockChange> changes)
     {
         return Run(product, changes, true);
+    }
+
+    /// <summary>
+    ///     Sends the back-in-stock notifications queued by the changes applied so far; never under the product's lock
+    /// </summary>
+    public Task SendNotifications()
+    {
+        return stockSideEffects.SendNotifications();
     }
 
     /// <summary>
@@ -92,12 +102,23 @@ public sealed class StockLedger(
         var costChanged = false;
         //the product's physical stock before each change, for the average cost of a receipt
         var onHand = product.StockQuantity;
+        var appliedKeys = await AppliedKeys(product, changes);
         foreach (var change in changes)
         {
+            //a retried integration line with a key already booked is not applied again; the endpoint treats this as
+            //a distinct "already applied" outcome, not a failure
+            if (!string.IsNullOrEmpty(change.IdempotencyKey) && appliedKeys.Contains(change.IdempotencyKey))
+            {
+                errors.Add(StockErrors.AlreadyApplied);
+                continue;
+            }
+
             var bucket = Locate(product, null, change.Attributes, change.WarehouseId, out var error);
             if (bucket == null)
             {
-                errors.Add(error);
+                //Locate names the error of every change it finds no bucket for
+                if (error != null)
+                    errors.Add(error);
                 continue;
             }
 
@@ -138,7 +159,9 @@ public sealed class StockLedger(
                 entries.Add(entry);
                 unitEntries.Add((change, entry));
             }
-            else if (delta != 0)
+            //a keyed line always writes exactly one entry, even for a zero difference: a retried "set to 37" after a
+            //shipment must not set 37 again and undo it
+            else if (delta != 0 || !string.IsNullOrEmpty(change.IdempotencyKey))
             {
                 if (change is { MovementType: InventoryMovementType.Receipt, UnitCost: { } unitCost } && delta > 0)
                 {
@@ -150,8 +173,12 @@ public sealed class StockLedger(
                 Move(bucket, delta, change.MovementType);
                 var entry = Entry(product, bucket, delta, change.MovementType, change.Source,
                     units != null ? change : null);
+                entry.IdempotencyKey = change.IdempotencyKey;
                 entries.Add(entry);
                 unitEntries.Add((change, entry));
+                //a key written in this same call is already applied for a later change that reuses it
+                if (!string.IsNullOrEmpty(change.IdempotencyKey))
+                    appliedKeys.Add(change.IdempotencyKey);
             }
 
             if (change.ReservedQuantity is { } reserved && reserved != bucket.Reserved)
@@ -196,7 +223,7 @@ public sealed class StockLedger(
     ///     of the current one starts again with its stored stock
     /// </summary>
     public async Task Reopen(Product product, ManageInventoryMethod previousMethod, bool previousMultipleWarehouses,
-        string previousWarehouseId, string customerId)
+        string? previousWarehouseId, string customerId)
     {
         ArgumentNullException.ThrowIfNull(product);
 
@@ -283,7 +310,7 @@ public sealed class StockLedger(
     ///     Applies the entries whose product write was lost, with their units, to the product and the units read
     /// </summary>
     /// <returns>Whether an entry was applied, and the units read for a product tracking them, or null</returns>
-    private async Task<(bool Repaired, UnitSet Units)> RepairWithUnits(Product product,
+    private async Task<(bool Repaired, UnitSet? Units)> RepairWithUnits(Product product,
         IReadOnlyList<StockChange> changes)
     {
         var pending = await Pending(product);
@@ -304,6 +331,23 @@ public sealed class StockLedger(
         return await inventoryJournalRepository.ToListAsync(inventoryJournalRepository.Table
             .Where(x => x.ProductId == product.Id && x.StockRevision > product.StockRevision)
             .OrderBy(x => x.StockRevision));
+    }
+
+    /// <summary>
+    ///     The idempotency keys of this product already booked, for the changes that carry one. The lookup runs under the
+    ///     product's lock, so a key is race-free without a unique index
+    /// </summary>
+    private async Task<HashSet<string>> AppliedKeys(Product product, IReadOnlyList<StockChange> changes)
+    {
+        var keys = changes.Where(x => !string.IsNullOrEmpty(x.IdempotencyKey)).Select(x => x.IdempotencyKey)
+            .ToList();
+        if (keys.Count == 0)
+            return [];
+
+        return (await inventoryJournalRepository.ToListAsync(inventoryJournalRepository.Table
+                .Where(x => x.ProductId == product.Id && keys.Contains(x.IdempotencyKey))
+                .Select(x => x.IdempotencyKey)))
+            .OfType<string>().ToHashSet();
     }
 
     /// <summary>
@@ -342,8 +386,8 @@ public sealed class StockLedger(
     /// <summary>
     ///     The bucket a change applies to, by the product's inventory method; a missing warehouse row is created
     /// </summary>
-    private static Bucket Locate(Product product, string combinationId, IList<CustomAttribute> attributes,
-        string warehouseId, out string error)
+    private static Bucket? Locate(Product product, string? combinationId, IList<CustomAttribute> attributes,
+        string? warehouseId, out string? error)
     {
         error = null;
         if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock)
@@ -408,7 +452,7 @@ public sealed class StockLedger(
     ///     Every bucket the product has under the given inventory method, warehouse mode and warehouse
     /// </summary>
     private static IEnumerable<Bucket> Buckets(Product product, ManageInventoryMethod method, bool multipleWarehouses,
-        string warehouseId)
+        string? warehouseId)
     {
         switch (method)
         {
@@ -417,7 +461,7 @@ public sealed class StockLedger(
                 break;
             case ManageInventoryMethod.ManageStock:
                 foreach (var row in product.ProductWarehouseInventory)
-                    yield return new Bucket(row, null, row.WarehouseId, row.WarehouseId);
+                    yield return new Bucket(row, null, row.WarehouseId ?? "", row.WarehouseId ?? "");
                 break;
             case ManageInventoryMethod.ManageStockByAttributes:
                 foreach (var combination in product.ProductAttributeCombinations)
@@ -425,7 +469,7 @@ public sealed class StockLedger(
                         yield return new Bucket(combination, combination, "", warehouseId ?? "");
                     else
                         foreach (var row in combination.WarehouseInventory)
-                            yield return new Bucket(row, combination, row.WarehouseId, row.WarehouseId);
+                            yield return new Bucket(row, combination, row.WarehouseId ?? "", row.WarehouseId ?? "");
                 break;
         }
     }
@@ -458,7 +502,7 @@ public sealed class StockLedger(
 
     /// <param name="units">The change whose units the entry names; null for a product tracking none</param>
     private static InventoryJournal Entry(Product product, Bucket bucket, int delta,
-        InventoryMovementType movementType, StockSource source, StockChange units = null)
+        InventoryMovementType movementType, StockSource source, StockChange? units = null)
     {
         return new InventoryJournal {
             BatchNumber = string.IsNullOrWhiteSpace(units?.BatchNumber) ? null : units.BatchNumber.Trim(),
@@ -487,12 +531,13 @@ public sealed class StockLedger(
         var warehouseStores = new Dictionary<string, string>();
         foreach (var entry in entries)
         {
-            if (!warehouseStores.TryGetValue(entry.WarehouseId, out var storeId))
+            var warehouseId = entry.WarehouseId ?? "";
+            if (!warehouseStores.TryGetValue(warehouseId, out var storeId))
             {
-                storeId = string.IsNullOrEmpty(entry.WarehouseId)
+                storeId = warehouseId == ""
                     ? ""
-                    : (await warehouseService.GetWarehouseById(entry.WarehouseId))?.StoreId ?? "";
-                warehouseStores[entry.WarehouseId] = storeId;
+                    : (await warehouseService.GetWarehouseById(warehouseId))?.StoreId ?? "";
+                warehouseStores[warehouseId] = storeId;
             }
 
             entry.StoreId = storeId;
@@ -540,12 +585,12 @@ public sealed class StockLedger(
             [("", "")] = product.StockQuantity - product.ReservedQuantity
         };
         foreach (var row in product.ProductWarehouseInventory)
-            available[("", row.WarehouseId)] = row.StockQuantity - row.ReservedQuantity;
+            available[("", row.WarehouseId ?? "")] = row.StockQuantity - row.ReservedQuantity;
         foreach (var combination in product.ProductAttributeCombinations)
         {
             available[(combination.Id, "")] = combination.StockQuantity - combination.ReservedQuantity;
             foreach (var row in combination.WarehouseInventory)
-                available[(combination.Id, row.WarehouseId)] = row.StockQuantity - row.ReservedQuantity;
+                available[(combination.Id, row.WarehouseId ?? "")] = row.StockQuantity - row.ReservedQuantity;
         }
 
         return available;
@@ -583,7 +628,7 @@ public sealed class StockLedger(
     /// <param name="combination">the combination, for a product stocked by attributes</param>
     /// <param name="rowWarehouseId">the warehouse of a row; empty for a product or combination</param>
     /// <param name="warehouseId">the warehouse the journal entry names</param>
-    private sealed class Bucket(object target, ProductAttributeCombination combination, string rowWarehouseId,
+    private sealed class Bucket(object target, ProductAttributeCombination? combination, string rowWarehouseId,
         string warehouseId)
     {
         public (string, string) Key => (CombinationId, rowWarehouseId);

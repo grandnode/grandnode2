@@ -1,19 +1,15 @@
 ﻿using FluentValidation;
-using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
-using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
-using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Models;
 using Grand.Infrastructure.Validators;
 using Grand.SharedKernel.Captcha;
 using Grand.Web.Common.Validators;
 using Grand.Web.Models.Customer;
-using Grand.Mediator;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.Validators.Customer;
@@ -23,16 +19,15 @@ public class LoginValidator : BaseGrandValidator<LoginModel>
     public LoginValidator(
         IEnumerable<IValidatorConsumer<LoginModel>> validators,
         IEnumerable<IValidatorConsumer<ICaptchaValidModel>> validatorsCaptcha,
-        ICustomerService customerService, IGroupService groupService, IEncryptionService encryptionService,
+        ICustomerService customerService, IGroupService groupService,
+        ICustomerLoginAttemptService customerLoginAttemptService,
         IRequestTranslationService translationService, CustomerSettings customerSettings, CaptchaSettings captchaSettings,
         IHttpContextAccessor contextAccessor, IGoogleReCaptchaValidator googleReCaptchaValidator,
-        IContextAccessor workContextAccessor, CustomerConfig customerConfig,
+        IContextAccessor workContextAccessor,
         IExternalSignInPolicy externalSignInPolicy)
         : base(validators)
     {
-        var storeId = customerConfig.RegisterCustomersPerStore
-            ? workContextAccessor.StoreContext.CurrentStore.Id
-            : "";
+        var storeId = workContextAccessor.StoreContext.CurrentStore.Id;
 
         if (!customerSettings.UsernamesEnabled)
         {
@@ -56,20 +51,15 @@ public class LoginValidator : BaseGrandValidator<LoginModel>
                 ? await customerService.GetCustomerByUsername(x.Username, storeId)
                 : await customerService.GetCustomerByEmail(x.Email, storeId);
 
+            //an address without an account answers as a wrong password, so the form does not tell which addresses
+            //have one; whether an account is active is told only to someone who knows its password
             switch (customer)
             {
-                case null:
-                    context.AddFailure(
-                        translationService.GetResource("Account.Login.WrongCredentials.CustomerNotExist"));
-                    break;
-                case { Deleted: true }:
-                    context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials.Deleted"));
-                    break;
-                case { Active: false }:
-                    context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials.NotActive"));
+                case null or { Deleted: true }:
+                    context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials"));
                     break;
                 case not null when !await groupService.IsRegistered(customer):
-                    context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials.NotRegistered"));
+                    context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials"));
                     break;
                 case { CannotLoginUntilDateUtc: not null }
                     when customer!.CannotLoginUntilDateUtc.Value > DateTime.UtcNow:
@@ -77,13 +67,19 @@ public class LoginValidator : BaseGrandValidator<LoginModel>
                     break;
                 case not null:
                     {
-                        var isValid = encryptionService.VerifyPassword(x.Password, customer.PasswordFormatId,
-                            customer.Password, customer.PasswordSalt, customerSettings.HashedPasswordFormat);
-                        if (!isValid)
+                        //a parallel guess may have locked the account since it was read above
+                        var result = await customerLoginAttemptService.CheckPassword(customer, x.Password);
+                        if (result == CustomerLoginResults.LockedOut)
+                        {
+                            context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials.LockedOut"));
+                        }
+                        else if (result != CustomerLoginResults.Successful)
                         {
                             context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials"));
-                            await contextAccessor.HttpContext!.RequestServices.GetRequiredService<IMediator>()
-                                .Publish(new CustomerLoginFailedEvent(customer, "wrong credentials"), _);
+                        }
+                        else if (!customer.Active)
+                        {
+                            context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials.NotActive"));
                         }
                         else if (await externalSignInPolicy.PasswordSignIn(customer, SignInSurface.Storefront) is { Allowed: false } decision)
                         {

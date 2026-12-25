@@ -17,8 +17,7 @@ public class CustomerMappingTests : VerifyBase
 {
     private IMapper _mapper;
 
-    [TestInitialize]
-    public void Setup()
+    public CustomerMappingTests()
     {
         var config = new MapperConfiguration(cfg => {
             cfg.AddProfile<CustomerGroupProfile>();
@@ -64,6 +63,25 @@ public class CustomerMappingTests : VerifyBase
             SystemName = "vip"
         };
         return Verify(_mapper.Map<CustomerGroup>(model));
+    }
+
+    [TestMethod]
+    public void CustomerGroupModel_ToDomain_KeepsStoredIsSystem()
+    {
+        var group = new CustomerGroup { Id = "cg-001", Name = "Administrators", SystemName = "Administrators", IsSystem = true };
+        var model = new CustomerGroupModel { Id = "cg-001", Name = "Administrators", SystemName = "Administrators", IsSystem = false };
+
+        _mapper.Map(model, group);
+
+        Assert.IsTrue(group.IsSystem);
+    }
+
+    [TestMethod]
+    public void CustomerGroupModel_ToDomain_NewGroupIsNotSystem()
+    {
+        var model = new CustomerGroupModel { Name = "VIP Customers", SystemName = "vip", IsSystem = true };
+
+        Assert.IsFalse(_mapper.Map<CustomerGroup>(model).IsSystem);
     }
 
     // ── CustomerAttribute ─────────────────────────────────────────────────────

@@ -5,12 +5,12 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
-using Grand.Infrastructure.Configuration;
 using Grand.Mediator;
 using Grand.Web.Commands.Models.Customers;
 using Grand.Web.Common.Localization;
 using Grand.Web.Common.Security.Authentication;
 using Grand.Web.Controllers;
+using Grand.Web.Services;
 using Grand.Web.Features.Models.Customers;
 using Grand.Web.Models.Customer;
 using Microsoft.AspNetCore.Http;
@@ -30,8 +30,7 @@ public class AccountControllerSubAccountsTests
     private Mock<IMediator> _mediator;
     private AccountController _controller;
 
-    [TestInitialize]
-    public void Init()
+    public AccountControllerSubAccountsTests()
     {
         _currentCustomer = new Customer { Id = "owner" };
         var work = new Mock<IWorkContext>();
@@ -53,7 +52,8 @@ public class AccountControllerSubAccountsTests
             new Mock<IRequestTranslationService>().Object, context.Object, new Mock<ICustomerService>().Object,
             groups.Object, new Mock<ICustomerManagerService>().Object, new Mock<ICountryService>().Object,
             _mediator.Object, new Mock<ICustomerMessageProviderService>().Object, new CaptchaSettings(),
-            _customerSettings, new CustomerConfig());
+            _customerSettings,
+            new Mock<IGuestOrderGrantService>().Object);
         _controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         _controller.TempData = new TempDataDictionary(_controller.HttpContext, new Mock<ITempDataProvider>().Object);
         var url = new Mock<IUrlHelper>();
@@ -67,7 +67,7 @@ public class AccountControllerSubAccountsTests
         Assert.AreEqual(routeName, ((RedirectToRouteResult)result).RouteName);
     }
 
-    private static object JsonValue(IActionResult result, string property)
+    private static object? JsonValue(IActionResult result, string property)
     {
         var value = ((JsonResult)result).Value!;
         return value.GetType().GetProperty(property)!.GetValue(value);
@@ -144,7 +144,7 @@ public class AccountControllerSubAccountsTests
     public async Task SubAccountEditGet_SomeoneElsesAccount_RedirectsToList()
     {
         _mediator.Setup(m => m.Send(It.IsAny<GetSubAccount>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((SubAccountEditModel)null);
+            .ReturnsAsync((SubAccountEditModel?)null);
 
         var result = await _controller.SubAccountEdit("foreign");
 

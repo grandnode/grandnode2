@@ -2,7 +2,9 @@
 using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Common;
+using Grand.Domain.Customers;
 using Grand.Domain.Documents;
+using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
 
@@ -10,13 +12,16 @@ namespace Grand.Business.Marketing.Services.Documents;
 
 public class DocumentService : IDocumentService
 {
+    private readonly AccessControlConfig _accessControlConfig;
     private readonly IRepository<Document> _documentRepository;
     private readonly IMediator _mediator;
 
-    public DocumentService(IRepository<Document> documentRepository, IMediator mediator)
+    public DocumentService(IRepository<Document> documentRepository, IMediator mediator,
+        AccessControlConfig accessControlConfig)
     {
         _documentRepository = documentRepository;
         _mediator = mediator;
+        _accessControlConfig = accessControlConfig;
     }
 
     public virtual async Task Delete(Document document)
@@ -29,9 +34,9 @@ public class DocumentService : IDocumentService
         await _mediator.EntityDeleted(document);
     }
 
-    public virtual async Task<IPagedList<Document>> GetAll(string name = "", string number = "", string email = "",
-        string username = "",
-        Reference reference = Reference.None, string objectId = "", string seId = "", int status = -1,
+    public virtual async Task<IPagedList<Document>> GetAll(string? name = "", string? number = "", string? email = "",
+        string? customerId = "", string username = "",
+        Reference reference = Reference.None, string? objectId = "", string seId = "", int status = -1,
         int pageIndex = 0, int pageSize = int.MaxValue)
     {
         var query = from d in _documentRepository.Table
@@ -45,6 +50,9 @@ public class DocumentService : IDocumentService
 
         if (!string.IsNullOrWhiteSpace(email))
             query = query.Where(m => m.CustomerEmail == email.ToLower());
+
+        if (!string.IsNullOrWhiteSpace(customerId))
+            query = query.Where(m => m.CustomerId == customerId);
 
         if (!string.IsNullOrWhiteSpace(username))
             query = query.Where(m => m.Username == username);
@@ -65,7 +73,7 @@ public class DocumentService : IDocumentService
     }
 
 
-    public virtual Task<Document> GetById(string id)
+    public virtual Task<Document?> GetById(string? id)
     {
         return _documentRepository.GetByIdAsync(id);
     }
@@ -88,5 +96,33 @@ public class DocumentService : IDocumentService
 
         //event notification
         await _mediator.EntityUpdated(document);
+    }
+
+    public virtual async Task<IPagedList<Document>> GetByCustomer(Customer customer, string storeId,
+        int pageIndex = 0, int pageSize = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(customer);
+        ArgumentException.ThrowIfNullOrEmpty(customer.Id);
+
+        var query = from d in _documentRepository.Table
+            where d.CustomerId == customer.Id && d.Published
+            select d;
+
+        if (!_accessControlConfig.IgnoreAcl)
+        {
+            var allowedCustomerGroupsIds = customer.GetCustomerGroupIds();
+            query = from d in query
+                where !d.LimitedToGroups || allowedCustomerGroupsIds.Any(x => d.CustomerGroups.Contains(x))
+                select d;
+        }
+
+        //Store acl
+        if (!string.IsNullOrEmpty(storeId) && !_accessControlConfig.IgnoreStoreLimitations)
+            query = from d in query
+                where !d.LimitedToStores || d.Stores.Contains(storeId)
+                select d;
+
+        query = query.OrderBy(d => d.DisplayOrder).ThenBy(d => d.Id);
+        return await _documentRepository.PagedAsync(query, pageIndex, pageSize);
     }
 }

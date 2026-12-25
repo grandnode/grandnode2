@@ -16,6 +16,7 @@ using Grand.Web.Common.Extensions;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.AdminShared.Controllers;
@@ -32,7 +33,8 @@ public abstract class BaseShipmentController(
     IDateTimeService dateTimeService,
     IMediator mediator,
     IAdminDataScope<Shipment> scope,
-    IAdminDataScope<Order> orderScope)
+    IAdminDataScope<Order> orderScope,
+    ILogger<BaseShipmentController> logger)
     : BaseController
 {
     // Exposed for host-specific concrete subclasses (Admin's EditUserFields action needs these
@@ -53,12 +55,12 @@ public abstract class BaseShipmentController(
     /// not authorized" pattern found in all 3 original controllers. Not a behavior change — every
     /// call site below still individually returns RedirectToAction("List") exactly as the
     /// originals did.</summary>
-    protected async Task<(Shipment shipment, IActionResult denied)> LoadAuthorizedShipment(string id)
+    protected async Task<Access<Shipment>> LoadAuthorizedShipment(string id)
     {
         var shipment = await shipmentService.GetShipmentById(id);
-        if (shipment == null) return (null, RedirectToAction("List"));
-        if (!await scope.HasAccess(shipment)) return (null, RedirectToAction("List"));
-        return (shipment, null);
+        if (shipment == null) return Access<Shipment>.Deny(RedirectToAction("List"));
+        if (!await scope.HasAccess(shipment)) return Access<Shipment>.Deny(RedirectToAction("List"));
+        return Access<Shipment>.Allow(shipment);
     }
 
     #region Shipments
@@ -156,7 +158,7 @@ public abstract class BaseShipmentController(
     ///     An order awaiting approval may still be rejected or withdrawn, and a shipment would block the cancel
     ///     that both run; nothing ships before the approver decides
     /// </summary>
-    private IActionResult RefuseOrderAwaitingApproval(Order order)
+    private IActionResult? RefuseOrderAwaitingApproval(Order order)
     {
         if (order.OrderStatusId != (int)OrderStatusSystem.AwaitingApproval)
             return null;
@@ -242,8 +244,7 @@ public abstract class BaseShipmentController(
     [PermissionAuthorizeAction(PermissionActionName.Preview)]
     public async Task<IActionResult> ShipmentDetails(string id)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(id)).TryGet(out var shipment, out var denied)) return denied;
 
         var order = await orderService.GetOrderById(shipment.OrderId);
         if (order == null)
@@ -258,8 +259,7 @@ public abstract class BaseShipmentController(
     [HttpPost]
     public async Task<IActionResult> DeleteShipment(string id)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(id)).TryGet(out var shipment, out var denied)) return denied;
 
         var order = await orderService.GetOrderById(shipment.OrderId);
         if (order == null)
@@ -284,8 +284,7 @@ public abstract class BaseShipmentController(
     [HttpPost]
     public async Task<IActionResult> SetTrackingNumber(ShipmentTrackingModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(model.Id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(model.Id)).TryGet(out var shipment, out var denied)) return denied;
 
         shipment.TrackingNumber = model.TrackingNumber;
         await shipmentService.UpdateShipment(shipment);
@@ -297,8 +296,7 @@ public abstract class BaseShipmentController(
     [HttpPost]
     public async Task<IActionResult> SetShipmentAdminComment(ShipmentAdminCommentModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(model.Id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(model.Id)).TryGet(out var shipment, out var denied)) return denied;
 
         shipment.AdminComment = model.AdminComment;
         await shipmentService.UpdateShipment(shipment);
@@ -314,8 +312,7 @@ public abstract class BaseShipmentController(
     [HttpPost]
     public async Task<IActionResult> SaveShipmentInfo(ShipmentInfoModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(model.Id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(model.Id)).TryGet(out var shipment, out var denied)) return denied;
 
         try
         {
@@ -351,8 +348,7 @@ public abstract class BaseShipmentController(
     /// before a shipment is shipped - is the date to stamp. An empty one means now.</summary>
     public async Task<IActionResult> SetAsShipped(ShipmentInfoModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(model.Id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(model.Id)).TryGet(out var shipment, out var denied)) return denied;
 
         try
         {
@@ -373,8 +369,7 @@ public abstract class BaseShipmentController(
     [HttpPost]
     public async Task<IActionResult> EditShippedDate(ShipmentShippedDateModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(model.Id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(model.Id)).TryGet(out var shipment, out var denied)) return denied;
 
         try
         {
@@ -397,8 +392,7 @@ public abstract class BaseShipmentController(
     /// and an empty one means now.</summary>
     public async Task<IActionResult> SetAsDelivered(ShipmentInfoModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(model.Id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(model.Id)).TryGet(out var shipment, out var denied)) return denied;
 
         try
         {
@@ -419,8 +413,7 @@ public abstract class BaseShipmentController(
     [HttpPost]
     public async Task<IActionResult> EditDeliveryDate(ShipmentDeliveryDateModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(model.Id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(model.Id)).TryGet(out var shipment, out var denied)) return denied;
 
         try
         {
@@ -443,8 +436,7 @@ public abstract class BaseShipmentController(
     [HttpPost]
     public async Task<IActionResult> EditUserFields(string id, ShipmentModel model)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(id)).TryGet(out var shipment, out var denied)) return denied;
 
         shipment.UserFields = model.UserFields;
         await shipmentService.UpdateShipment(shipment);
@@ -463,8 +455,7 @@ public abstract class BaseShipmentController(
     [AuditExport("Shipment")]
     public async Task<IActionResult> PdfPackagingSlip(string shipmentId)
     {
-        var (shipment, denied) = await LoadAuthorizedShipment(shipmentId);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedShipment(shipmentId)).TryGet(out var shipment, out var denied)) return denied;
 
         var order = await orderService.GetOrderById(shipment.OrderId);
         if (order == null)
@@ -556,52 +547,50 @@ public abstract class BaseShipmentController(
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> SetAsShippedSelected(ICollection<string> selectedIds)
+    public Task<IActionResult> SetAsShippedSelected(ICollection<string> selectedIds)
     {
-        var shipments = new List<Shipment>();
-        if (selectedIds != null) shipments.AddRange(await shipmentService.GetShipmentsByIds(selectedIds.ToArray()));
-
-        var accessibleShipments = new List<Shipment>();
-        foreach (var s in shipments)
-            if (await scope.HasAccess(s))
-                accessibleShipments.Add(s);
-
-        foreach (var shipment in accessibleShipments)
-            try
-            {
-                await mediator.Send(new ShipCommand { Shipment = shipment, NotifyCustomer = true });
-            }
-            catch
-            {
-                //ignore any exception
-            }
-
-        return Json(new { Result = true });
+        return UpdateSelected(selectedIds, s => !s.ShippedDateUtc.HasValue,
+            s => mediator.Send(new ShipCommand { Shipment = s, NotifyCustomer = true }), "shipped");
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> SetAsDeliveredSelected(ICollection<string> selectedIds)
+    public Task<IActionResult> SetAsDeliveredSelected(ICollection<string> selectedIds)
+    {
+        return UpdateSelected(selectedIds, s => s.ShippedDateUtc.HasValue && !s.DeliveryDateUtc.HasValue,
+            s => mediator.Send(new DeliveryCommand { Shipment = s, NotifyCustomer = true }), "delivered");
+    }
+
+    //a shipment already in that state is left out, as the command refuses it; one that fails is logged and listed
+    //for the admin with the reason, as the command may have stopped halfway
+    private async Task<IActionResult> UpdateSelected(ICollection<string> selectedIds, Func<Shipment, bool> pending,
+        Func<Shipment, Task> update, string done)
     {
         var shipments = new List<Shipment>();
         if (selectedIds != null) shipments.AddRange(await shipmentService.GetShipmentsByIds(selectedIds.ToArray()));
 
-        var accessibleShipments = new List<Shipment>();
-        foreach (var s in shipments)
-            if (await scope.HasAccess(s))
-                accessibleShipments.Add(s);
-
-        foreach (var shipment in accessibleShipments)
+        var errors = new List<string>();
+        foreach (var shipment in shipments)
+        {
+            if (!pending(shipment) || !await scope.HasAccess(shipment))
+                continue;
             try
             {
-                await mediator.Send(new DeliveryCommand { Shipment = shipment, NotifyCustomer = true });
+                await update(shipment);
             }
-            catch
+            catch (Exception exc) when (!IsRequestAborted(exc))
             {
-                //ignore any exception
+                logger.LogError(exc, "Shipment {ShipmentId} could not be set as {Done}", shipment.Id, done);
+                errors.Add($"{shipment.ShipmentNumber} ({exc.Message})");
             }
+        }
 
-        return Json(new { Result = true });
+        if (errors.Count == 0)
+            return Json(new { Result = true });
+
+        return ErrorForKendoGridJson(string.Format(
+            translationService.GetResource($"{scope.ResourceKeyPrefix}.Orders.Shipments.SelectedNotUpdated"),
+            string.Join(", ", errors)));
     }
 
     #endregion
@@ -634,7 +623,11 @@ public abstract class BaseShipmentController(
         if (shipment == null || !await scope.HasAccess(shipment))
             return Json(new { Result = false });
 
-        await shipmentViewModelService.InsertShipmentNote(shipment, downloadId, displayToCustomer, message);
+        if (!await shipmentViewModelService.InsertShipmentNote(shipment, downloadId, displayToCustomer, message))
+            return Json(new {
+                Result = false,
+                Message = translationService.GetResource("Admin.Orders.Shipments.ShipmentNotes.DownloadNotOfShipment")
+            });
 
         return Json(new { Result = true });
     }

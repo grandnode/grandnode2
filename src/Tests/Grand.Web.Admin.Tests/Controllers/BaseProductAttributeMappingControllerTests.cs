@@ -32,6 +32,15 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
         IAdminDataScope<Product> scope)
         : BaseProductAttributeMappingController(productAddPopupViewModelService, productAttributeMappingViewModelService, productService, languageService, translationService, scope);
 
+    private readonly Mock<IProductAttributeService> _productAttributeServiceMock = AttributeService();
+
+    private static Mock<IProductAttributeService> AttributeService()
+    {
+        var mock = new Mock<IProductAttributeService>();
+        mock.Setup(x => x.GetProductAttributeById("pa1")).ReturnsAsync(new ProductAttribute { Id = "pa1" });
+        return mock;
+    }
+
     protected override TestProductAttributeMappingController CreateController() => new(
         _productAddPopupViewModelServiceMock.Object,
         _productAttributeMappingViewModelServiceMock.Object,
@@ -106,7 +115,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
         _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
 
-        var result = await _controller.ProductAttributeMappingPopup("p1", null);
+        var result = await _controller.ProductAttributeMappingPopup("p1", "");
 
         var content = result as ContentResult;
         Assert.IsNotNull(content);
@@ -124,7 +133,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
         _productAttributeMappingViewModelServiceMock.Setup(s => s.PrepareProductAttributeMappingModel(product))
             .ReturnsAsync(new ProductModel.ProductAttributeMappingModel());
 
-        var result = await _controller.ProductAttributeMappingPopup("p1", null);
+        var result = await _controller.ProductAttributeMappingPopup("p1", null!);
 
         Assert.IsInstanceOfType<ViewResult>(result);
         _productAttributeMappingViewModelServiceMock.Verify(s => s.PrepareProductAttributeMappingModel(product), Times.Once);
@@ -156,9 +165,9 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(false);
-        var model = new ProductModel.ProductAttributeMappingModel { ProductId = "p1" };
+        var model = new ProductModel.ProductAttributeMappingModel { ProductAttributeId = "pa1", ProductId = "p1" };
 
-        var result = await _controller.ProductAttributeMappingPopup(model);
+        var result = await _controller.ProductAttributeMappingPopup(model, _productAttributeServiceMock.Object);
 
         var content = result as ContentResult;
         Assert.IsNotNull(content);
@@ -177,9 +186,9 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
-        var model = new ProductModel.ProductAttributeMappingModel { ProductId = "p1" };
+        var model = new ProductModel.ProductAttributeMappingModel { ProductAttributeId = "pa1", ProductId = "p1" };
 
-        var result = await _controller.ProductAttributeMappingPopup(model);
+        var result = await _controller.ProductAttributeMappingPopup(model, _productAttributeServiceMock.Object);
 
         Assert.IsInstanceOfType<ContentResult>(result);
         _productAttributeMappingViewModelServiceMock.Verify(s => s.InsertProductAttributeMappingModel(model), Times.Once);
@@ -194,9 +203,9 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
         var product = new Product { Id = "p1" };
         _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
         _scopeMock.Setup(s => s.HasAccess(product)).ReturnsAsync(true);
-        var model = new ProductModel.ProductAttributeMappingModel { Id = "pam1", ProductId = "p1" };
+        var model = new ProductModel.ProductAttributeMappingModel { Id = "pam1", ProductAttributeId = "pa1", ProductId = "p1" };
 
-        var result = await _controller.ProductAttributeMappingPopup(model);
+        var result = await _controller.ProductAttributeMappingPopup(model, _productAttributeServiceMock.Object);
 
         Assert.IsInstanceOfType<ContentResult>(result);
         _productAttributeMappingViewModelServiceMock.Verify(s => s.UpdateProductAttributeMappingModel(model), Times.Once);
@@ -205,24 +214,40 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task ProductAttributeMappingPopup_Post_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
-        var model = new ProductModel.ProductAttributeMappingModel { ProductId = "missing" };
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
+        var model = new ProductModel.ProductAttributeMappingModel { ProductAttributeId = "pa1", ProductId = "missing" };
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => _controller.ProductAttributeMappingPopup(model));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => _controller.ProductAttributeMappingPopup(model, _productAttributeServiceMock.Object));
     }
 
     [TestMethod]
     public async Task ProductAttributeMappingPopup_Post_InvalidModelState_ReturnsView_DoesNotCheckAccess()
     {
         _controller.ModelState.AddModelError("x", "err");
-        var model = new ProductModel.ProductAttributeMappingModel { ProductId = "p1" };
+        var model = new ProductModel.ProductAttributeMappingModel { ProductAttributeId = "pa1", ProductId = "p1" };
         _productAttributeMappingViewModelServiceMock.Setup(s => s.PrepareProductAttributeMappingModel(model)).ReturnsAsync(model);
 
-        var result = await _controller.ProductAttributeMappingPopup(model);
+        var result = await _controller.ProductAttributeMappingPopup(model, _productAttributeServiceMock.Object);
 
         Assert.IsInstanceOfType<ViewResult>(result);
         _productServiceMock.Verify(p => p.GetProductById(It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
         _scopeMock.Verify(s => s.HasAccess(It.IsAny<Product>()), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("missing")]
+    public async Task ProductAttributeMappingPopup_Post_NoSuchAttribute_ReturnsView_DoesNotInsert(string attributeId)
+    {
+        var model = new ProductModel.ProductAttributeMappingModel { ProductAttributeId = attributeId, ProductId = "p1" };
+        _productAttributeMappingViewModelServiceMock.Setup(s => s.PrepareProductAttributeMappingModel(model)).ReturnsAsync(model);
+
+        var result = await _controller.ProductAttributeMappingPopup(model, _productAttributeServiceMock.Object);
+
+        Assert.IsInstanceOfType<ViewResult>(result);
+        Assert.IsTrue(_controller.ModelState.ContainsKey(nameof(model.ProductAttributeId)));
+        _productAttributeMappingViewModelServiceMock.Verify(
+            s => s.InsertProductAttributeMappingModel(It.IsAny<ProductModel.ProductAttributeMappingModel>()), Times.Never);
     }
 
     // --- ProductAttributeMappingDelete -----------------------------------------------------------
@@ -230,7 +255,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task ProductAttributeMappingDelete_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var attrServiceMock = new Mock<IProductAttributeService>();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -338,7 +363,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task ProductAttributeValidationRulesPopup_Post_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var model = new ProductModel.ProductAttributeMappingModel { ProductId = "missing" };
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -493,7 +518,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task ProductAttributeConditionPopup_Post_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var model = new ProductAttributeConditionModel { ProductId = "missing" };
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => _controller.ProductAttributeConditionPopup(model));
@@ -557,7 +582,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task EditAttributeValues_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var attrServiceMock = new Mock<IProductAttributeService>();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -723,7 +748,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task ProductAttributeValueCreatePopup_Post_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var model = new ProductModel.ProductAttributeValueModel { ProductId = "missing" };
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -897,7 +922,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task ProductAttributeValueEditPopup_Post_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var model = new ProductModel.ProductAttributeValueModel();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -984,7 +1009,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task ProductAttributeValueDelete_MissingProduct_Throws()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var attrServiceMock = new Mock<IProductAttributeService>();
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -1113,7 +1138,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
     [TestMethod]
     public async Task AssociateProductToAttributeValuePopup_Post_AssociatedProductMissing_ReturnsContent()
     {
-        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product)null);
+        _productServiceMock.Setup(p => p.GetProductById("missing", false)).ReturnsAsync((Product?)null);
         var model = new ProductModel.ProductAttributeValueModel.AssociateProductToAttributeValueModel
             { AssociatedToProductId = "missing" };
 
@@ -1154,6 +1179,7 @@ public class BaseProductAttributeMappingControllerTests : ProductControllerTests
 
         Assert.IsInstanceOfType<ContentResult>(result);
         var content = result as ContentResult;
+        Assert.IsNotNull(content);
         Assert.AreEqual("", content.Content);
     }
 }

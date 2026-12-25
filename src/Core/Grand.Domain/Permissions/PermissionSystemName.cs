@@ -35,7 +35,6 @@ public static class PermissionSystemName
     public const string MerchandiseReturns = "ManageMerchandiseReturns";
     public const string PaymentTransactions = "PaymentTransactions";
     public const string Affiliates = "ManageAffiliates";
-    public const string PushNotifications = "ManagePushNotifications";
     public const string Campaigns = "ManageCampaigns";
     public const string Discounts = "ManageDiscounts";
     public const string NewsletterSubscribers = "ManageNewsletterSubscribers";
@@ -70,6 +69,7 @@ public static class PermissionSystemName
     public const string ScheduleTasks = "ManageScheduleTasks";
     public const string AuditLog = "ManageAuditLog";
     public const string InventoryDocuments = "ManageInventoryDocuments";
+    public const string StockIntegration = "ManageStockIntegration";
 
     public const string AllowUseApi = "AllowUseApi";
 

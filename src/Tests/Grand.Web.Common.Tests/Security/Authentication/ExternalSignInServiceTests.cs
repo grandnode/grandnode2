@@ -20,8 +20,7 @@ public class ExternalSignInServiceTests
     private Mock<ITranslationService> _translationServiceMock;
     private ExternalSignInService _service;
 
-    [TestInitialize]
-    public void Init()
+    public ExternalSignInServiceTests()
     {
         _externalAuthenticationServiceMock = new Mock<IExternalAuthenticationService>();
         _authenticationServiceMock = new Mock<IGrandAuthenticationService>();
@@ -32,13 +31,14 @@ public class ExternalSignInServiceTests
             _authenticationServiceMock.Object, _translationServiceMock.Object);
     }
 
-    private Task<IActionResult> Authenticate(ExternalAuthResult result, string returnUrl = null)
+    private Task<IActionResult> Authenticate(ExternalAuthResult result, string? returnUrl = null)
     {
         _externalAuthenticationServiceMock
             .Setup(s => s.Authenticate(It.IsAny<ExternalAuthParam>(), It.IsAny<Customer>(), It.IsAny<Store>(),
                 It.IsAny<Language>()))
             .ReturnsAsync(result);
-        return _service.Authenticate(new ExternalAuthParam(), new Customer(), new Store(), new Language { Id = "lang1" },
+        return _service.Authenticate(new ExternalAuthParam { ProviderSystemName = "provider", Identifier = "1" },
+            new Customer(), new Store(), new Language { Id = "lang1" },
             returnUrl);
     }
 
@@ -119,7 +119,7 @@ public class ExternalSignInServiceTests
         Assert.AreEqual("ExternalAuthenticationError", result.ActionName);
         Assert.AreEqual("Common", result.ControllerName);
         CollectionAssert.AreEqual(new[] { "Account.AssociatedExternalAuth.AlreadyAssigned@lang1" },
-            ((IEnumerable<string>)result.RouteValues!["Errors"]).ToArray());
+            Assert.IsInstanceOfType<IEnumerable<string>>(result.RouteValues!["Errors"]).ToArray());
         _authenticationServiceMock.Verify(a => a.SignIn(It.IsAny<Customer>(), It.IsAny<bool>()), Times.Never);
     }
 
@@ -130,7 +130,29 @@ public class ExternalSignInServiceTests
 
         Assert.AreEqual("ExternalAuthenticationError", result.ActionName);
         CollectionAssert.AreEqual(new[] { "Account.AssociatedExternalAuth.RegistrationDisabled@lang1" },
-            ((IEnumerable<string>)result.RouteValues!["Errors"]).ToArray());
+            Assert.IsInstanceOfType<IEnumerable<string>>(result.RouteValues!["Errors"]).ToArray());
+        _authenticationServiceMock.Verify(a => a.SignIn(It.IsAny<Customer>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task EmailAlreadyExists_ShowsTranslatedErrorWithoutSignIn()
+    {
+        var result = (RedirectToActionResult)await Authenticate(ExternalAuthResult.EmailAlreadyExists());
+
+        Assert.AreEqual("ExternalAuthenticationError", result.ActionName);
+        CollectionAssert.AreEqual(new[] { "Account.AssociatedExternalAuth.EmailAlreadyExists@lang1" },
+            Assert.IsInstanceOfType<IEnumerable<string>>(result.RouteValues!["Errors"]).ToArray());
+        _authenticationServiceMock.Verify(a => a.SignIn(It.IsAny<Customer>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task EmailRequired_ShowsTranslatedErrorWithoutSignIn()
+    {
+        var result = (RedirectToActionResult)await Authenticate(ExternalAuthResult.EmailRequired());
+
+        Assert.AreEqual("ExternalAuthenticationError", result.ActionName);
+        CollectionAssert.AreEqual(new[] { "Account.AssociatedExternalAuth.EmailRequired@lang1" },
+            Assert.IsInstanceOfType<IEnumerable<string>>(result.RouteValues!["Errors"]).ToArray());
         _authenticationServiceMock.Verify(a => a.SignIn(It.IsAny<Customer>(), It.IsAny<bool>()), Times.Never);
     }
 

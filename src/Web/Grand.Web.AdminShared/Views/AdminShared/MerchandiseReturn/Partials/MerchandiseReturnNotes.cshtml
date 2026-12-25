@@ -78,7 +78,7 @@
         $('#addMerchandiseReturnNote').click(function () {
             var merchandisereturnNoteMessage = $("#@Html.IdFor(model => model.AddMerchandiseReturnNoteMessage)").val();
             if (merchandisereturnNoteMessage.length == 0) {
-                alert('Message text is required');
+                alert('@Loc["Admin.Orders.MerchandiseReturns.MerchandiseReturnNotes.MessageRequired"]');
                 return;
             }
             var merchandisereturnNoteDownloadId = '';
@@ -101,12 +101,17 @@
                 url: "@(Url.Action("MerchandiseReturnNoteAdd", "MerchandiseReturn", new { area = area }))",
                 data: postData,
                 success: function (data) {
+                    if (!data.Result) {
+                        alert(data.Message || '@Loc["Admin.Orders.MerchandiseReturns.MerchandiseReturnNotes.AddFailed"]');
+                        $('#addMerchandiseReturnNote').attr('disabled', false);
+                        return;
+                    }
                     var grid = GrandAdmin.grids.get("#merchandisereturnnotes-grid");
                     grid.dataSource.read();
                     $('#addMerchandiseReturnNote').attr('disabled', false);
                 },
                 error:function (xhr, ajaxOptions, thrownError){
-                    alert('Failed to add merchandise return note.');
+                    alert('@Loc["Admin.Orders.MerchandiseReturns.MerchandiseReturnNotes.AddFailed"]');
                     $('#addMerchandiseReturnNote').attr('disabled', false);
                 }
             });

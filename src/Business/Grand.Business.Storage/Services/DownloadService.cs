@@ -45,16 +45,43 @@ public class DownloadService : IDownloadService
     /// </summary>
     /// <param name="downloadId">Download identifier</param>
     /// <returns>Download</returns>
-    public virtual async Task<Download> GetDownloadById(string downloadId)
+    public virtual Task<Download?> GetDownloadById(string? downloadId)
+    {
+        return GetDownloadById(downloadId, true);
+    }
+
+    /// <summary>
+    ///     Gets a download, reading its stored file only when asked to
+    /// </summary>
+    /// <param name="downloadId">Download identifier</param>
+    /// <param name="loadBinary">Whether DownloadBinary is filled from file storage</param>
+    /// <returns>Download</returns>
+    public virtual async Task<Download?> GetDownloadById(string? downloadId, bool loadBinary)
     {
         if (string.IsNullOrEmpty(downloadId))
             return null;
 
         var download = await _downloadRepository.GetByIdAsync(downloadId);
-        if (download is { UseDownloadUrl: false })
+        //a download kept in the database without a stored file has no binary to read
+        if (loadBinary && download is { UseDownloadUrl: false, DownloadObjectId: not null })
             download.DownloadBinary = await DownloadAsBytes(download.DownloadObjectId);
 
         return download;
+    }
+
+    /// <summary>
+    ///     Opens the stored file of a download for reading, without loading it into memory
+    /// </summary>
+    /// <param name="download">Download</param>
+    /// <returns>The file, or null for a download kept as a URL or in the download record itself, or whose file is gone</returns>
+    public virtual async Task<Stream?> OpenDownloadStream(Download download)
+    {
+        ArgumentNullException.ThrowIfNull(download);
+
+        if (download.UseDownloadUrl || string.IsNullOrEmpty(download.DownloadObjectId))
+            return null;
+
+        return await _storeFilesContext.BucketOpenDownloadStream(download.DownloadObjectId);
     }
 
     protected virtual async Task<byte[]> DownloadAsBytes(string objectId)
@@ -68,7 +95,7 @@ public class DownloadService : IDownloadService
     /// </summary>
     /// <param name="downloadGuid">Download GUID</param>
     /// <returns>Download</returns>
-    public virtual async Task<Download> GetDownloadByGuid(Guid downloadGuid)
+    public virtual async Task<Download?> GetDownloadByGuid(Guid downloadGuid)
     {
         if (downloadGuid == Guid.Empty)
             return null;
@@ -78,7 +105,7 @@ public class DownloadService : IDownloadService
             select o;
 
         var order = query.FirstOrDefault();
-        if (order is { UseDownloadUrl: false })
+        if (order is { UseDownloadUrl: false, DownloadObjectId: not null })
             order.DownloadBinary = await DownloadAsBytes(order.DownloadObjectId);
 
         return await Task.FromResult(order);
@@ -93,7 +120,7 @@ public class DownloadService : IDownloadService
         ArgumentNullException.ThrowIfNull(download);
         if (!download.UseDownloadUrl)
             download.DownloadObjectId =
-                await _storeFilesContext.BucketUploadFromBytes(download.Filename, download.DownloadBinary);
+                await _storeFilesContext.BucketUploadFromBytes(download.Filename ?? string.Empty, download.DownloadBinary ?? []);
 
         download.DownloadBinary = null;
         await _downloadRepository.InsertAsync(download);
@@ -135,7 +162,7 @@ public class DownloadService : IDownloadService
     ///     Deletes a download by identifier, without loading its file. Does nothing when it no longer exists
     /// </summary>
     /// <param name="downloadId">Download identifier</param>
-    public virtual async Task DeleteDownloadById(string downloadId)
+    public virtual async Task DeleteDownloadById(string? downloadId)
     {
         if (string.IsNullOrEmpty(downloadId))
             return;

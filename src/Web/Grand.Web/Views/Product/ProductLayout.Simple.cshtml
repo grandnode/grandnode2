@@ -72,7 +72,7 @@
                                 </div>
                             }
                             <partial name="Partials/Unavailable" model="Model"/>
-                            <h1 class="generalTitle" itemprop="name">
+                            <h1 class="generalTitle" itemprop="name" v-pre>
                                 @Model.Name
                             </h1>
                             <!--product reviews-->
@@ -200,6 +200,12 @@
                             {
                                 <gn-tab title="@Loc["Products.Specs"]">
                                     <partial name="Partials/ProductSpecifications" model="Model.ProductSpecifications"/>
+                                </gn-tab>
+                            }
+                            @if (Model.ProductSafety != null)
+                            {
+                                <gn-tab title="@Loc["Products.ProductSafety"]">
+                                    <partial name="Partials/ProductSafety" model="Model.ProductSafety"/>
                                 </gn-tab>
                             }
                             @if (Model.ProductReviewOverview.AllowCustomerReviews)

@@ -33,6 +33,11 @@ public class CaptchaSettings : ISettings
     public bool ShowOnContactUsPage { get; set; }
 
     /// <summary>
+    ///     A value indicating whether CAPTCHA should be displayed on the page where guests ask for the link to their order
+    /// </summary>
+    public bool ShowOnGuestOrderPage { get; set; }
+
+    /// <summary>
     ///     A value indicating whether CAPTCHA should be displayed on the wishlist page
     /// </summary>
     public bool ShowOnEmailWishlistToFriendPage { get; set; }
@@ -80,17 +85,17 @@ public class CaptchaSettings : ISettings
     /// <summary>
     ///     reCAPTCHA public key
     /// </summary>
-    public string ReCaptchaPublicKey { get; set; }
+    public string? ReCaptchaPublicKey { get; set; }
 
     /// <summary>
     ///     reCAPTCHA private key
     /// </summary>
-    public string ReCaptchaPrivateKey { get; set; }
+    public string? ReCaptchaPrivateKey { get; set; }
 
     /// <summary>
     ///     reCAPTCHA theme
     /// </summary>
-    public string ReCaptchaTheme { get; set; }
+    public string? ReCaptchaTheme { get; set; }
 
     /// <summary>
     ///     reCAPTCHA score
@@ -105,7 +110,7 @@ public class CaptchaSettings : ISettings
     /// <summary>
     ///     reCAPTCHA language
     /// </summary>
-    public string ReCaptchaLanguage { get; set; }
+    public string? ReCaptchaLanguage { get; set; }
 }
 
 /// <summary>

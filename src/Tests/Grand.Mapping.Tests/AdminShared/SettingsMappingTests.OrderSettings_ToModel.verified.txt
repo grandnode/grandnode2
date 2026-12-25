@@ -19,5 +19,10 @@
   UserCanCancelUnpaidOrder: false,
   AllowCustomerToAddOrderNote: false,
   MerchandiseReturns_PickupDateRequired: false,
-  UnpublishAuctionProduct: false
+  MerchandiseReturns_HideRequestedAction: false,
+  MerchandiseReturns_AllowToUploadFiles: false,
+  ContractWithdrawalEnabled: false,
+  AllowGuestOrderAccess: false,
+  UnpublishAuctionProduct: false,
+  PaymentReminderDaysBefore: 3
 }

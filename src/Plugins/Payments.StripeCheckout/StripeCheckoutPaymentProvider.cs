@@ -4,7 +4,7 @@ using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
-using Microsoft.AspNetCore.Http;
+using Grand.Infrastructure;
 using Payments.StripeCheckout.Services;
 using Grand.Web.Common.Localization;
 
@@ -12,8 +12,9 @@ namespace Payments.StripeCheckout;
 
 public class StripeCheckoutPaymentProvider : IPaymentProvider
 {
-    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IContextAccessor _contextAccessor;
     private readonly IOrderService _orderService;
+    private readonly IRecurringPaymentService _recurringPaymentService;
     private readonly StripeCheckoutPaymentSettings _stripeCheckoutPaymentSettings;
     private readonly IStripeCheckoutService _stripeCheckoutService;
     private readonly IRequestTranslationService _translationService;
@@ -21,14 +22,16 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     #region Ctor
 
     public StripeCheckoutPaymentProvider(
-        IHttpContextAccessor httpContextAccessor,
         IRequestTranslationService translationService,
         IOrderService orderService,
-        StripeCheckoutPaymentSettings stripeCheckoutPaymentSettings, IStripeCheckoutService stripeCheckoutService)
+        IRecurringPaymentService recurringPaymentService,
+        StripeCheckoutPaymentSettings stripeCheckoutPaymentSettings, IStripeCheckoutService stripeCheckoutService,
+        IContextAccessor contextAccessor)
     {
-        _httpContextAccessor = httpContextAccessor;
+        _contextAccessor = contextAccessor;
         _translationService = translationService;
         _orderService = orderService;
+        _recurringPaymentService = recurringPaymentService;
         _stripeCheckoutPaymentSettings = stripeCheckoutPaymentSettings;
         _stripeCheckoutService = stripeCheckoutService;
     }
@@ -56,9 +59,9 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     ///     Init a process a payment transaction
     /// </summary>
     /// <returns>Payment transaction</returns>
-    public async Task<PaymentTransaction> InitPaymentTransaction()
+    public async Task<PaymentTransaction?> InitPaymentTransaction()
     {
-        return await Task.FromResult<PaymentTransaction>(null);
+        return await Task.FromResult<PaymentTransaction?>(null);
     }
 
     /// <summary>
@@ -84,7 +87,8 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// <param name="paymentTransaction"></param>
     public async Task<string> PostRedirectPayment(PaymentTransaction paymentTransaction)
     {
-        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid)
+                    ?? throw new InvalidOperationException("The order of the payment transaction does not exist");
         return await _stripeCheckoutService.CreateRedirectUrl(order);
     }
 
@@ -93,12 +97,10 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// </summary>
     /// <param name="cart">Shopping cart</param>
     /// <returns>true - hide; false - display.</returns>
-    public async Task<bool> HidePaymentMethod(IList<ShoppingCartItem> cart)
+    public Task<bool> HidePaymentMethod(IList<ShoppingCartItem> cart)
     {
-        //you can put any logic here
-        //for example, hide this payment method if all products in the cart are downloadable
-        //or hide this payment method if current customer is from certain country
-        return await Task.FromResult(false);
+        //the order is placed in the customer's currency, which Stripe may take in a unit the plugin does not convert
+        return Task.FromResult(!StripeAmount.IsSupported(_contextAccessor.WorkContext.WorkingCurrency.CurrencyCode));
     }
 
     /// <summary>
@@ -129,9 +131,20 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// <returns>Result</returns>
     public async Task<RefundPaymentResult> Refund(RefundPaymentRequest refundPaymentRequest)
     {
-        var result = new RefundPaymentResult();
-        result.AddError("Refund method not supported");
-        return await Task.FromResult(result);
+        var result = new RefundPaymentResult {
+            //a partial refund leaves the status to the handler, which compares the refunded amount with the paid amount
+            NewTransactionStatus = refundPaymentRequest.IsPartialRefund
+                ? TransactionStatus.Pending
+                : TransactionStatus.Refunded
+        };
+        //a full refund leaves the amount to Stripe: the paid amount recorded here is the order total, which
+        //may round a cent away from what Stripe charged, and Stripe refuses a refund above the charge
+        var errors = await _stripeCheckoutService.Refund(refundPaymentRequest.PaymentTransaction,
+            refundPaymentRequest.IsPartialRefund ? refundPaymentRequest.AmountToRefund : null);
+        foreach (var error in errors)
+            result.AddError(error);
+
+        return result;
     }
 
     /// <summary>
@@ -166,7 +179,15 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
         if ((DateTime.UtcNow - paymentTransaction.CreatedOnUtc).TotalMinutes < 1)
             return false;
 
-        return await Task.FromResult(true);
+        //the customer completed the checkout and Stripe runs the subscription, whose first invoice is still to be
+        //reported: paying again would start a second subscription charging every cycle twice
+        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+        if (order != null &&
+            await _recurringPaymentService.GetRecurringPaymentByInitialOrderId(order.Id) is { } recurringPayment &&
+            !string.IsNullOrEmpty(recurringPayment.ProviderReference))
+            return false;
+
+        return true;
     }
 
     /// <summary>
@@ -184,9 +205,9 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// </summary>
     /// <param name="model"></param>
     /// <returns>Payment info holder</returns>
-    public async Task<PaymentTransaction> SavePaymentInfo(IDictionary<string, string> model)
+    public async Task<PaymentTransaction?> SavePaymentInfo(IDictionary<string, string> model)
     {
-        return await Task.FromResult<PaymentTransaction>(null);
+        return await Task.FromResult<PaymentTransaction?>(null);
     }
 
 
@@ -203,7 +224,7 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// </summary>
     public async Task<bool> SupportPartiallyRefund()
     {
-        return await Task.FromResult(false);
+        return await Task.FromResult(true);
     }
 
     /// <summary>
@@ -211,7 +232,7 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// </summary>
     public async Task<bool> SupportRefund()
     {
-        return await Task.FromResult(false);
+        return await Task.FromResult(true);
     }
 
     /// <summary>
@@ -220,6 +241,27 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     public async Task<bool> SupportVoid()
     {
         return await Task.FromResult(false);
+    }
+
+    /// <summary>
+    ///     Gets a value indicating whether recurring payments are supported: a recurring order is paid with a Stripe
+    ///     subscription, whose invoices report every cycle
+    /// </summary>
+    public Task<bool> SupportRecurringPayment()
+    {
+        return Task.FromResult(true);
+    }
+
+    /// <summary>
+    ///     Cancels the Stripe subscription of a recurring payment
+    /// </summary>
+    public async Task<CancelRecurringPaymentResult> CancelRecurringPayment(RecurringPayment recurringPayment)
+    {
+        var result = new CancelRecurringPaymentResult();
+        foreach (var error in await _stripeCheckoutService.CancelSubscription(recurringPayment))
+            result.AddError(error);
+
+        return result;
     }
 
     /// <summary>

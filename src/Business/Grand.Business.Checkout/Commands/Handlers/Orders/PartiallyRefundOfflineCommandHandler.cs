@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.Orders;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Messages;
@@ -18,13 +19,15 @@ public class PartiallyRefundOfflineCommandHandler : IRequestHandler<PartiallyRef
     private readonly IOrderMessageProviderService _orderMessageProviderService;
     private readonly IOrderService _orderService;
     private readonly IPaymentTransactionService _paymentTransactionService;
+    private readonly IPaymentTransactionHistoryService _paymentTransactionHistoryService;
 
     public PartiallyRefundOfflineCommandHandler(
         IOrderService orderService,
         IPaymentTransactionService paymentTransactionService,
         IMediator mediator,
         IOrderMessageProviderService orderMessageProviderService,
-        LanguageSettings languageSettings)
+        LanguageSettings languageSettings,
+        IPaymentTransactionHistoryService paymentTransactionHistoryService)
     {
         _orderService = orderService;
         _paymentTransactionService = paymentTransactionService;
@@ -32,6 +35,7 @@ public class PartiallyRefundOfflineCommandHandler : IRequestHandler<PartiallyRef
         _orderMessageProviderService = orderMessageProviderService;
         _languageSettings = languageSettings;
         _orderService = orderService;
+        _paymentTransactionHistoryService = paymentTransactionHistoryService;
     }
 
     public async Task<bool> Handle(PartiallyRefundOfflineCommand command, CancellationToken cancellationToken)
@@ -49,23 +53,18 @@ public class PartiallyRefundOfflineCommandHandler : IRequestHandler<PartiallyRef
             throw new GrandException("You can't partially refund (offline) this order");
 
         paymentTransaction.RefundedAmount += amountToRefund;
-        paymentTransaction.TransactionStatus = paymentTransaction.RefundedAmount >= paymentTransaction.TransactionAmount
-            ? TransactionStatus.Refunded
-            : TransactionStatus.PartiallyRefunded;
+        paymentTransaction.TransactionStatus = paymentTransaction.TransactionStatusAfterRefund();
         await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
 
         var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
         ArgumentNullException.ThrowIfNull(order);
 
-        //total amount refunded
-        var totalAmountRefunded = order.RefundedAmount + amountToRefund;
-
         //update order info
-        order.RefundedAmount = totalAmountRefunded;
-        order.PaymentStatusId = order.RefundedAmount >= order.OrderTotal
-            ? PaymentStatus.Refunded
-            : PaymentStatus.PartiallyRefunded;
+        order.RefundedAmount += amountToRefund;
+        order.PaymentStatusId = paymentTransaction.PaymentStatusAfterRefund();
         await _orderService.UpdateOrder(order);
+        await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Refund,
+            amountToRefund, command.CreatedBy, command.Reference, command.Note);
 
 
         //check order status

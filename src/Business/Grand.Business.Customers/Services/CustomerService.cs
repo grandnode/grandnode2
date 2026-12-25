@@ -1,4 +1,6 @@
-﻿using Grand.Business.Core.Interfaces.Customers;
+﻿using Grand.Business.Core.Events.Customers;
+using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Queries.Customers;
 using Grand.Data;
 using Grand.Domain;
@@ -28,10 +30,12 @@ public class CustomerService : ICustomerService
         IRepository<Customer> customerRepository,
         IMediator mediator,
         ICacheBase cacheBase,
+        IGroupService groupService,
         CustomerConfig customerConfig)
     {
         _customerRepository = customerRepository;
         _mediator = mediator;
+        _groupService = groupService;
         _cacheBase = cacheBase;
         _customerConfig = customerConfig;
     }
@@ -43,6 +47,7 @@ public class CustomerService : ICustomerService
     private readonly IRepository<Customer> _customerRepository;
     private readonly IMediator _mediator;
     private readonly ICacheBase _cacheBase;
+    private readonly IGroupService _groupService;
     private readonly CustomerConfig _customerConfig;
 
     #endregion
@@ -85,13 +90,13 @@ public class CustomerService : ICustomerService
     public virtual async Task<IPagedList<Customer>> GetAllCustomers(DateTime? createdFromUtc = null,
         DateTime? createdToUtc = null, string affiliateId = "", string vendorId = "", string storeId = "",
         string ownerId = "",
-        string salesEmployeeId = "", string[] customerGroupIds = null, string[] customerTagIds = null,
-        string email = null, string username = null,
-        string firstName = null, string lastName = null,
-        string company = null, string phone = null, string zipPostalCode = null,
+        string? salesEmployeeId = "", string[]? customerGroupIds = null, string[]? customerTagIds = null,
+        string? email = null, string? username = null,
+        string? firstName = null, string? lastName = null,
+        string? company = null, string? phone = null, string? zipPostalCode = null,
         bool loadOnlyWithShoppingCart = false, ShoppingCartType? sct = null,
-        int pageIndex = 0, int pageSize = 2147483647, Expression<Func<Customer, object>> orderBySelector = null,
-        string[] excludedCustomerGroupIds = null, bool excludeVendorAndStaffAccounts = false)
+        int pageIndex = 0, int pageSize = 2147483647, Expression<Func<Customer, object?>>? orderBySelector = null,
+        string[]? excludedCustomerGroupIds = null, bool excludeVendorAndStaffAccounts = false)
     {
         var queryModel = new GetCustomerQuery {
             CreatedFromUtc = createdFromUtc,
@@ -100,7 +105,7 @@ public class CustomerService : ICustomerService
             VendorId = vendorId,
             StoreId = storeId,
             OwnerId = ownerId,
-            SalesEmployeeId = salesEmployeeId,
+            SalesEmployeeId = salesEmployeeId ?? "",
             CustomerGroupIds = customerGroupIds,
             CustomerTagIds = customerTagIds,
             Email = email,
@@ -135,7 +140,7 @@ public class CustomerService : ICustomerService
     /// <param name="pageSize">Page size</param>
     /// <returns>Customers</returns>
     public virtual async Task<IPagedList<Customer>> GetOnlineCustomers(DateTime lastActivityFromUtc,
-        string[] customerGroupIds, string storeId = "", string salesEmployeeId = "", int pageIndex = 0,
+        string[]? customerGroupIds, string? storeId = "", string? salesEmployeeId = "", int pageIndex = 0,
         int pageSize = int.MaxValue)
     {
         var query = from p in _customerRepository.Table
@@ -164,8 +169,8 @@ public class CustomerService : ICustomerService
     /// <param name="storeId">Store ident</param>
     /// <param name="salesEmployeeId">Sales employee ident</param>
     /// <returns>Int</returns>
-    public virtual async Task<int> GetCountOnlineShoppingCart(DateTime lastActivityFromUtc, string storeId = "",
-        string salesEmployeeId = "")
+    public virtual async Task<int> GetCountOnlineShoppingCart(DateTime lastActivityFromUtc, string? storeId = "",
+        string? salesEmployeeId = "")
     {
         var query = from p in _customerRepository.Table
             select p;
@@ -188,10 +193,10 @@ public class CustomerService : ICustomerService
     /// </summary>
     /// <param name="customerId">Customer identifier</param>
     /// <returns>A customer</returns>
-    public virtual Task<Customer> GetCustomerById(string customerId)
+    public virtual Task<Customer?> GetCustomerById(string? customerId)
     {
         return string.IsNullOrWhiteSpace(customerId)
-            ? Task.FromResult<Customer>(null)
+            ? Task.FromResult<Customer?>(null)
             : _customerRepository.GetByIdAsync(customerId);
     }
 
@@ -211,7 +216,7 @@ public class CustomerService : ICustomerService
         var customers = query.ToList();
         //sort by passed identifiers
         var sortedCustomers = customerIds.Select(id => customers.FirstOrDefault(customer => customer.Id == id))
-            .Where(customer => customer != null)
+            .OfType<Customer>()
             .ToList();
         
         return await Task.FromResult(sortedCustomers);
@@ -222,7 +227,7 @@ public class CustomerService : ICustomerService
     /// </summary>
     /// <param name="customerGuid">Customer GUID</param>
     /// <returns>A customer</returns>
-    public virtual async Task<Customer> GetCustomerByGuid(Guid customerGuid)
+    public virtual async Task<Customer?> GetCustomerByGuid(Guid customerGuid)
     {
         return await _customerRepository.GetOneAsync(x => x.CustomerGuid == customerGuid);
     }
@@ -232,20 +237,18 @@ public class CustomerService : ICustomerService
     /// </summary>
     /// <param name="email">Email</param>
     /// <returns>Customer</returns>
-    public virtual async Task<Customer> GetCustomerByEmail(string email, string storeId = "")
+    public virtual async Task<Customer?> GetCustomerByEmail(string? email, string? storeId = "")
     {
         if (string.IsNullOrWhiteSpace(email))
             return null;
 
         var loweredEmail = email.ToLowerInvariant();
-        if (!string.IsNullOrEmpty(storeId))
+        //without per-store identity the e-mail is unique across stores, so the store does not narrow the lookup
+        if (_customerConfig.RegisterCustomersPerStore && !string.IsNullOrEmpty(storeId))
         {
             var inStore = await _customerRepository.GetOneAsync(x => x.Email == loweredEmail && x.StoreId == storeId);
             if (inStore != null)
                 return inStore;
-
-            if (!_customerConfig.RegisterCustomersPerStore)
-                return null;
 
             return await _customerRepository.GetOneAsync(x =>
                 x.Email == loweredEmail && (x.StoreId == null || x.StoreId == ""));
@@ -270,10 +273,10 @@ public class CustomerService : ICustomerService
     /// </summary>
     /// <param name="systemName">System name</param>
     /// <returns>Customer</returns>
-    public virtual Task<Customer> GetCustomerBySystemName(string systemName)
+    public virtual Task<Customer?> GetCustomerBySystemName(string systemName)
     {
         if (string.IsNullOrWhiteSpace(systemName))
-            return Task.FromResult<Customer>(null);
+            return Task.FromResult<Customer?>(null);
 
         var key = string.Format(CacheKey.CUSTOMER_BY_SYSTEMNAME_BY_KEY, systemName);
 
@@ -285,23 +288,20 @@ public class CustomerService : ICustomerService
     /// </summary>
     /// <param name="username">Username</param>
     /// <returns>Customer</returns>
-    public virtual async Task<Customer> GetCustomerByUsername(string username, string storeId = "")
+    public virtual async Task<Customer?> GetCustomerByUsername(string? username, string? storeId = "")
     {
         if (string.IsNullOrWhiteSpace(username))
             return null;
 
         var loweredUsername = username.ToLowerInvariant();
-        if (!string.IsNullOrEmpty(storeId))
+        //without per-store identity the username is unique across stores (see GetCustomerByEmail)
+        if (_customerConfig.RegisterCustomersPerStore && !string.IsNullOrEmpty(storeId))
         {
             var inStore = await _customerRepository.GetOneAsync(x => x.Username == loweredUsername && x.StoreId == storeId);
             if (inStore != null)
                 return inStore;
 
-            //no customer for this store: without per-store identity there is no fallback; with it, a
-            //store-scoped lookup must still reach the store-independent system/back-office account
-            if (!_customerConfig.RegisterCustomersPerStore)
-                return null;
-
+            //no customer for this store: the lookup must still reach the store-independent system/back-office account
             return await _customerRepository.GetOneAsync(x =>
                 x.Username == loweredUsername && (x.StoreId == null || x.StoreId == ""));
         }
@@ -327,8 +327,7 @@ public class CustomerService : ICustomerService
         ArgumentNullException.ThrowIfNull(customer);
 
         //add to 'Guests' group
-        var guestGroup = await _mediator.Send(new GetGroupBySystemNameQuery
-            { SystemName = SystemCustomerGroupNames.Guests });
+        var guestGroup = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests);
         if (guestGroup == null)
             throw new GrandException("'Guests' group could not be loaded");
         if (!customer.Groups.Contains(guestGroup.Id))
@@ -382,7 +381,7 @@ public class CustomerService : ICustomerService
     /// <param name="customerId">Customer ident</param>
     /// <param name="expression">Expression</param>
     /// <param name="value">value</param>
-    public virtual async Task UpdateCustomerField<T>(string customerId,
+    public virtual async Task UpdateCustomerField<T>(string? customerId,
         Expression<Func<Customer, T>> expression, T value)
     {
         ArgumentNullException.ThrowIfNullOrEmpty(customerId);
@@ -427,14 +426,14 @@ public class CustomerService : ICustomerService
     /// <param name="key">Key</param>
     /// <param name="value">Value</param>
     /// <param name="storeId">Store identifier; pass "" if this attribute will be available for all stores</param>
-    public virtual async Task UpdateUserField<TPropType>(Customer customer, string key, TPropType value, string storeId = "")
+    public virtual async Task UpdateUserField<TPropType>(Customer customer, string key, TPropType? value, string? storeId = "")
     {
         ArgumentNullException.ThrowIfNull(customer);
         ArgumentNullException.ThrowIfNull(key);
 
         var props = customer.UserFields.Where(x => string.IsNullOrEmpty(storeId) || x.StoreId == storeId);
 
-        var prop = props.FirstOrDefault(ga => ga.Key.Equals(key, StringComparison.OrdinalIgnoreCase)); //should be culture invariant
+        var prop = props.FirstOrDefault(ga => string.Equals(ga.Key, key, StringComparison.OrdinalIgnoreCase)); //should be culture invariant
 
         var valueStr = CommonHelper.To<string>(value);
 
@@ -481,10 +480,22 @@ public class CustomerService : ICustomerService
             throw new GrandException(
                 $"System customer account ({(string.IsNullOrEmpty(customer.SystemName) ? customer.Email : customer.SystemName)}) could not be deleted");
 
+        //the e-mail the account had, for the handlers that erase data kept under it
+        var email = customer.Email;
+
         customer.Deleted = true;
         customer.Email = $"DELETED_@{DateTime.UtcNow.Ticks}.COM";
         customer.Username = customer.Email;
 
+        //erase the personal data the account holds
+        customer.Password = null;
+        customer.PasswordSalt = null;
+        customer.PasswordFormatId = PasswordFormat.Clear;
+        customer.AdminComment = null;
+        customer.LastIpAddress = null;
+        customer.LastVisitedPage = null;
+        customer.Coordinates = null;
+        customer.Attributes.Clear();
         //delete address
         customer.Addresses.Clear();
         customer.BillingAddress = null;
@@ -505,6 +516,7 @@ public class CustomerService : ICustomerService
 
         //event notification
         await _mediator.EntityDeleted(customer);
+        await _mediator.Publish(new CustomerDeletedEvent(customer, email));
     }
 
     /// <summary>
@@ -628,7 +640,7 @@ public class CustomerService : ICustomerService
     /// <param name="clearLoyaltyPoints">A value indicating whether to clear "Use loyalty points" flag</param>
     /// <param name="clearShipping">A value indicating whether to clear selected shipping method</param>
     /// <param name="clearPayment">A value indicating whether to clear selected payment method</param>
-    public virtual async Task ResetCheckoutData(Customer customer, string storeId,
+    public virtual async Task ResetCheckoutData(Customer customer, string? storeId,
         bool clearCouponCodes = false, bool clearCheckoutAttributes = false,
         bool clearLoyaltyPoints = true, bool clearShipping = true, bool clearPayment = true)
     {
@@ -678,29 +690,28 @@ public class CustomerService : ICustomerService
     public virtual async Task<int> DeleteGuestCustomers(DateTime? createdFromUtc, DateTime? createdToUtc,
         bool onlyWithoutShoppingCart)
     {
-        var guestGroup = await _mediator.Send(new GetGroupBySystemNameQuery
-            { SystemName = SystemCustomerGroupNames.Guests });
+        var guestGroup = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests);
         if (guestGroup == null)
             throw new GrandException("Guests group could not be loaded");
 
-        var query = from p in _customerRepository.Table
-            select p;
+        var guestGroupId = guestGroup.Id;
+        var createdFrom = createdFromUtc ?? DateTime.MinValue;
+        var createdTo = createdToUtc ?? DateTime.MaxValue;
 
-        query = query.Where(x => x.Groups.Contains(guestGroup.Id));
+        Expression<Func<Customer, bool>> guests = x =>
+            x.Groups.Contains(guestGroupId)
+            && (!createdFromUtc.HasValue || x.LastActivityDateUtc > createdFrom)
+            && (!createdToUtc.HasValue || x.LastActivityDateUtc < createdTo)
+            && (!onlyWithoutShoppingCart || !x.ShoppingCartItems.Any())
+            && !x.HasContributions
+            && !x.IsSystemAccount;
 
-        if (createdFromUtc.HasValue)
-            query = query.Where(x => x.LastActivityDateUtc > createdFromUtc.Value);
-        if (createdToUtc.HasValue)
-            query = query.Where(x => x.LastActivityDateUtc < createdToUtc.Value);
-        if (onlyWithoutShoppingCart)
-            query = query.Where(x => !x.ShoppingCartItems.Any());
-
-        query = query.Where(x => !x.HasContributions);
-
-        query = query.Where(x => !x.IsSystemAccount);
-
+        var query = _customerRepository.Table.Where(guests);
         var count = query.Count();
-        await _customerRepository.DeleteAsync(query);
+
+        //one filtered delete: the guest conditions are checked on each customer as it is deleted, so a guest
+        //who registers or adds to the cart meanwhile is kept
+        await _customerRepository.DeleteManyAsync(guests);
         return count;
     }
 

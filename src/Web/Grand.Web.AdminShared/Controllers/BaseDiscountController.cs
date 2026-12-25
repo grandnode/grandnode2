@@ -171,7 +171,7 @@ public abstract class BaseDiscountController(
     [AcceptVerbs("GET")]
     [PermissionAuthorizeAction(PermissionActionName.Preview)]
     public async Task<IActionResult> GetDiscountRequirementConfigurationUrl(string rulesystemName,
-        string discountId, string discountRequirementId = null)
+        string discountId, string? discountRequirementId = null)
     {
         ArgumentNullException.ThrowIfNullOrEmpty(rulesystemName);
 
@@ -186,7 +186,8 @@ public abstract class BaseDiscountController(
             return Json(new { Result = false, Error = "Access denied" });
 
         var singleRequirement = discountPlugin.GetRequirementRules().FirstOrDefault(x =>
-            x.SystemName.Equals(rulesystemName, StringComparison.OrdinalIgnoreCase));
+                                    x.SystemName.Equals(rulesystemName, StringComparison.OrdinalIgnoreCase))
+                                ?? throw new ArgumentException("Discount requirement rule could not be loaded");
         var url = discountViewModelService.GetRequirementUrlInternal(singleRequirement, discount,
             discountRequirementId ?? string.Empty);
         return Json(new { url });
@@ -262,6 +263,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CouponCodeDelete(string discountId, string id)
     {
         var discount = await discountService.GetDiscountById(discountId);
@@ -285,6 +287,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CouponCodeInsert(string discountId, string couponCode)
     {
         if (string.IsNullOrEmpty(couponCode))
@@ -331,6 +334,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ProductDelete(string discountId, string productId,
         [FromServices] IProductService productService)
     {
@@ -421,6 +425,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CategoryDelete(string discountId, string categoryId,
         [FromServices] ICategoryService categoryService)
     {
@@ -515,6 +520,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> BrandDelete(string discountId, string brandId,
         [FromServices] IBrandService brandService)
     {
@@ -601,6 +607,7 @@ public abstract class BaseDiscountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> CollectionDelete(string discountId, string collectionId,
         [FromServices] ICollectionService collectionService)
     {

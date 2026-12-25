@@ -66,6 +66,12 @@
 	<Resource Name="Account.AssociatedExternalAuth.RegistrationDisabled" Area="Front">
 		<Value>Registration of new customers is disabled, so this external account cannot be used to create one.</Value>
 	</Resource>
+	<Resource Name="Account.AssociatedExternalAuth.EmailAlreadyExists" Area="Front">
+		<Value>An account with this e-mail address already exists. Sign in to it (recover the password if you never set one), then sign in with this external account again to connect it.</Value>
+	</Resource>
+	<Resource Name="Account.AssociatedExternalAuth.EmailRequired" Area="Front">
+		<Value>This external account did not share an e-mail address, which a new customer account needs. Allow access to your e-mail address and try again, or register with the form.</Value>
+	</Resource>
 	<Resource Name="Admin.Plugins.ExternalAuthenticationMethods.Oidc.Authority" Area="Admin">
 		<Value>Identity provider (Authority)</Value>
 	</Resource>
@@ -333,6 +339,9 @@
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.AwaitingApproval" Area="Admin">
 		<Value>This order awaits approval: approve or reject it in the storefront, or cancel it.</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.Cancelled" Area="Admin">
+		<Value>A cancelled order cannot be reopened. Cancelling gave back its stock, loyalty points and gift vouchers, so place a new order instead.</Value>
+	</Resource>
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.ToAwaitingApproval" Area="Admin">
 		<Value>The status Awaiting approval cannot be set by hand. The checkout sets it for an order that needs an approval.</Value>
 	</Resource>
@@ -347,6 +356,9 @@
 	</Resource>
 	<Resource Name="Checkout.OrderApproval.SendButton" Area="Front">
 		<Value>Send for approval</Value>
+	</Resource>
+	<Resource Name="Checkout.PaidWithoutOrder" Area="Front">
+		<Value>Your payment has been accepted, but the order could not be saved. Please contact the store and quote the code {0}.</Value>
 	</Resource>
 	<Resource Name="Enums.Grand.Domain.Customers.SubAccountRole.Approver" Area="Common">
 		<Value>Approver</Value>
@@ -1086,6 +1098,9 @@
 	<Resource Name="Admin.Inventory.Documents.NoLines" Area="Admin">
 		<Value>No lines yet: add a product above.</Value>
 	</Resource>
+	<Resource Name="Admin.Inventory.Documents.Lines.KeptInOtherWarehouse" Area="Admin">
+		<Value>Kept in warehouse {0}: the document cannot be posted with this line. Remove it, or change the product's warehouse.</Value>
+	</Resource>
 	<Resource Name="Admin.Inventory.Documents.ReceiveToStock" Area="Admin">
 		<Value>Receive to stock</Value>
 	</Resource>
@@ -1650,6 +1665,9 @@
 	<Resource Name="Admin.Orders.MerchandiseReturns.StatusChangeNotAllowed" Area="Admin">
 		<Value>This status change is not allowed.</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnReceipts" Area="Admin">
+		<Value>Return receipts</Value>
+	</Resource>
 	<Resource Name="Vendor.Orders.MerchandiseReturns.StatusChangeNotAllowed" Area="Vendor">
 		<Value>This status change is not allowed.</Value>
 	</Resource>
@@ -1664,6 +1682,18 @@
 	</Resource>
 	<Resource Name="Vendor.Orders.MerchandiseReturns.NotFound" Area="Vendor">
 		<Value>The merchandise return was not found.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.LabelNotAllowed" Area="Admin">
+		<Value>A label cannot be created for this return.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ShippingChangeNotAllowed" Area="Admin">
+		<Value>The return was changed in the meantime, so this change was not saved.</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.LabelNotAllowed" Area="Vendor">
+		<Value>A label cannot be created for this return.</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ShippingChangeNotAllowed" Area="Vendor">
+		<Value>The return was changed in the meantime, so this change was not saved.</Value>
 	</Resource>
 	<Resource Name="Admin.Orders.MerchandiseReturns.ChangeStatus.Pending" Area="Admin">
 		<Value>Reopen</Value>
@@ -1727,5 +1757,1589 @@
 	</Resource>
 	<Resource Name="Vendor.Orders.MerchandiseReturns.AlreadyReceived" Area="Vendor">
 		<Value>The merchandise return has not been changed: its goods were already received, so it cannot be rejected, cancelled or deleted.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.Choose" Area="Front">
+		<Value>Choose how you send the items back.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.InStore" Area="Front">
+		<Value>Return in store</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.InStore.ChoosePoint" Area="Front">
+		<Value>Choose the pickup point where you leave the items.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.InStore.Instructions" Area="Front">
+		<Value>Bring the items with return number {1} to {0}.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.SendYourself" Area="Front">
+		<Value>Send it yourself</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.SendYourself.Instructions" Area="Front">
+		<Value>Send the parcel to: {0}. Write return number {1} on it.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.Title" Area="Front">
+		<Value>How will you send the items back?</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.Free" Area="Front">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.From" Area="Front">
+		<Value>from {0}</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.Parcels" Area="Front">
+		<Value>× {0} parcels</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.Cost" Area="Front">
+		<Value>Return cost</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.DownloadLabel" Area="Front">
+		<Value>Download label</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.ReturnCode" Area="Front">
+		<Value>Return code</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.TrackingNumber" Area="Front">
+		<Value>Tracking number</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.SaveTrackingNumber" Area="Front">
+		<Value>Save</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.LabelPending" Area="Front">
+		<Value>Your label is being prepared.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.RetryLabel" Area="Front">
+		<Value>Try again</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnShipping.DropOffPoint" Area="Front">
+		<Value>Drop-off point</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.LabelNotAllowed" Area="Front">
+		<Value>A label cannot be created for this return.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ShippingChangeNotAllowed" Area="Front">
+		<Value>The return was changed in the meantime, so this change was not saved.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.NotFound" Area="Front">
+		<Value>The merchandise return was not found.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.Title" Area="Admin">
+		<Value>Return method</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.Cost" Area="Admin">
+		<Value>Cost</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.Free" Area="Admin">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.DropOffPoint" Area="Admin">
+		<Value>Drop-off point</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.TrackingNumber" Area="Admin">
+		<Value>Tracking number</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.ReturnCode" Area="Admin">
+		<Value>Return code</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.Instructions" Area="Admin">
+		<Value>Instructions</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.Label" Area="Admin">
+		<Value>Download label</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.LabelStatus" Area="Admin">
+		<Value>Label</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.LabelError" Area="Admin">
+		<Value>Label error</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.RetryLabel" Area="Admin">
+		<Value>Create label again</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.NotRequired" Area="Admin">
+		<Value>Not required</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Pending" Area="Admin">
+		<Value>Pending</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Created" Area="Admin">
+		<Value>Created</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Failed" Area="Admin">
+		<Value>Failed</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Cancelled" Area="Admin">
+		<Value>Cancelled</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.Title" Area="Vendor">
+		<Value>Return method</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.Cost" Area="Vendor">
+		<Value>Cost</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.Free" Area="Vendor">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.DropOffPoint" Area="Vendor">
+		<Value>Drop-off point</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.ReturnCode" Area="Vendor">
+		<Value>Return code</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.Instructions" Area="Vendor">
+		<Value>Instructions</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.Label" Area="Vendor">
+		<Value>Download label</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.LabelStatus" Area="Vendor">
+		<Value>Label</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.LabelError" Area="Vendor">
+		<Value>Label error</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.RetryLabel" Area="Vendor">
+		<Value>Create label again</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.NotRequired" Area="Vendor">
+		<Value>Not required</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Pending" Area="Vendor">
+		<Value>Pending</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Created" Area="Vendor">
+		<Value>Created</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Failed" Area="Vendor">
+		<Value>Failed</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.ReturnShipping.LabelStatus.Cancelled" Area="Vendor">
+		<Value>Cancelled</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods" Area="Admin">
+		<Value>Return methods</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.Fields.FriendlyName" Area="Admin">
+		<Value>Friendly name</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.Fields.SystemName" Area="Admin">
+		<Value>System name</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.Fields.DisplayOrder" Area="Admin">
+		<Value>Display order</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.Fields.IsActive" Area="Admin">
+		<Value>Is active</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.ReturnAddress" Area="Admin">
+		<Value>Return address</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.ReturnAddress.Hint" Area="Admin">
+		<Value>Where customers send returned parcels. Without a street address the shipping origin is used; the items of a vendor with an address of their own go to that vendor.</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.SendYourselfCost" Area="Admin">
+		<Value>Send it yourself cost</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.SendYourselfCost.Hint" Area="Admin">
+		<Value>What a customer pays for a return they send back with a carrier of their own, in the primary store currency. It is not charged when the return fees in the order settings are &quot;Free return&quot;, or when a returned item has a reason with free return shipping.</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.ReturnMethods.SendYourselfCost.Negative" Area="Admin">
+		<Value>The cost cannot be negative.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturnReasons.FreeReturnShipping" Area="Admin">
+		<Value>Free return shipping</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturnReasons.FreeReturnShipping.Hint" Area="Admin">
+		<Value>The store pays for sending back the items returned for this reason, e.g. a wrong or faulty product.</Value>
+	</Resource>
+	<Resource Name="Shipping.ShippingPoint.Return.FriendlyName" Area="Front">
+		<Value>Shipping Point returns</Value>
+	</Resource>
+	<Resource Name="Shipping.ShippingPoint.Return.OptionName" Area="Front">
+		<Value>Drop off at a pickup point</Value>
+	</Resource>
+	<Resource Name="Shipping.ShippingPoint.Return.ChoosePoint" Area="Front">
+		<Value>Choose a point.</Value>
+	</Resource>
+	<Resource Name="Shipping.ShippingPoint.Return.Instructions" Area="Front">
+		<Value>Bring the parcel with code {0} to {1}.</Value>
+	</Resource>
+	<Resource Name="Shipping.ShippingPoint.Fields.AcceptsReturns" Area="Admin">
+		<Value>Accepts returns</Value>
+	</Resource>
+	<Resource Name="Shipping.ShippingPoint.Fields.ReturnFee" Area="Admin">
+		<Value>Return fee</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnReason.Select" Area="Front">
+		<Value>Select a reason</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.ReturnAction.Select" Area="Front">
+		<Value>Select an action</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturns_HideRequestedAction" Area="Admin">
+		<Value>Hide the requested action</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturns_HideRequestedAction.Hint" Area="Admin">
+		<Value>The return form does not ask the customer what they want instead (a refund, a repair, a replacement), and no action is saved with the return.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Title" Area="Admin">
+		<Value>Refund</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.ItemsAmount" Area="Admin">
+		<Value>Items</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.ReturnShippingCost" Area="Admin">
+		<Value>Return shipping deducted</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Amount" Area="Admin">
+		<Value>Amount</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Method" Area="Admin">
+		<Value>Refunded</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Online" Area="Admin">
+		<Value>Through the payment provider</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Offline" Area="Admin">
+		<Value>Offline</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.RefundedOn" Area="Admin">
+		<Value>Refunded on</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.UnderWay" Area="Admin">
+		<Value>Under way</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.RefundedBy" Area="Admin">
+		<Value>Refunded by</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.InProgress" Area="Admin">
+		<Value>A refund of this return is under way, or waits for its payment to be checked.</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.Title" Area="Vendor">
+		<Value>Refund</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.ItemsAmount" Area="Vendor">
+		<Value>Items</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.ReturnShippingCost" Area="Vendor">
+		<Value>Return shipping deducted</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.Amount" Area="Vendor">
+		<Value>Amount</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.Method" Area="Vendor">
+		<Value>Refunded</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.Online" Area="Vendor">
+		<Value>Through the payment provider</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.Offline" Area="Vendor">
+		<Value>Offline</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.RefundedOn" Area="Vendor">
+		<Value>Refunded on</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.UnderWay" Area="Vendor">
+		<Value>Under way</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.RefundedBy" Area="Vendor">
+		<Value>Refunded by</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Refund.InProgress" Area="Vendor">
+		<Value>A refund of this return is under way, or waits for its payment to be checked.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.AmountToRefund" Area="Admin">
+		<Value>Amount to refund</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.AmountToRefund.Hint" Area="Admin">
+		<Value>At most {0}. Lower it to deduct something, e.g. for damage.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.RefundOnline" Area="Admin">
+		<Value>Refund</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.RefundOffline" Area="Admin">
+		<Value>Refund offline</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.ConfirmOnline" Area="Admin">
+		<Value>Give the money back through the payment provider of the order? The return is completed.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.ConfirmOffline" Area="Admin">
+		<Value>Record the money as given back outside the payment provider, e.g. by a bank transfer? The return is completed.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Refunded" Area="Admin">
+		<Value>The money has been given back and the return completed.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.NotAllowed" Area="Admin">
+		<Value>This return cannot be refunded through the payment of its order.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.AmountNotAllowed" Area="Admin">
+		<Value>The amount to refund must be above zero and at most what the return comes to.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.NothingToRefund" Area="Admin">
+		<Value>Nothing is left to refund: the return shipping cost takes the whole amount, or the payment of the order has been refunded already.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.AlreadyRefunded" Area="Admin">
+		<Value>This return has been refunded already.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Unconfirmed" Area="Admin">
+		<Value>The payment answered with an error, so it is not known whether the money went back. Check the payment, then say on the return whether it did; the error is in the notes of the return.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Check" Area="Admin">
+		<Value>Whether the money of this refund went back is not known: the payment answered with an error, or the refund stopped before its result was saved. Check the payment with the provider and on the payment transaction of the order, then say whether the money went back. When the payment transaction does not count it, record it there as well.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.WentBack" Area="Admin">
+		<Value>The money went back</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.DidNotGoBack" Area="Admin">
+		<Value>The money did not go back</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.ConfirmWentBack" Area="Admin">
+		<Value>Record the refund as made? The return is completed.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.ConfirmDidNotGoBack" Area="Admin">
+		<Value>Record that the money did not go back? The return can be refunded again.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Refund.Cleared" Area="Admin">
+		<Value>The refund has been cleared; the return can be refunded again.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturnReasons.PhotoRequired" Area="Admin">
+		<Value>Photo required</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturnReasons.PhotoRequired.Hint" Area="Admin">
+		<Value>The customer adds at least one photo of each item returned for this reason.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.From.You" Area="Front">
+		<Value>You</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.From.Store" Area="Front">
+		<Value>Store</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Photos" Area="Front">
+		<Value>Photos</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Photos.Hint" Area="Front">
+		<Value>Images, at most 4 MB each, up to 3 per item.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Photos.Required" Area="Front">
+		<Value>Add a photo of each item whose reason asks for one.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Photos.Invalid" Area="Front">
+		<Value>Photos must be images of at most 4 MB, at most 3 per item and 10 in all.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Estimate.Title" Area="Front">
+		<Value>Estimated refund</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Estimate.ItemsAmount" Area="Front">
+		<Value>Items</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Estimate.ReturnShippingCost" Area="Front">
+		<Value>Return shipping</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Estimate.Note" Area="Front">
+		<Value>The final amount is set when we receive the items.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Estimate.Destination" Area="Front">
+		<Value>The money goes back to the payment method of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Cancel" Area="Front">
+		<Value>Cancel return</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Cancel.Confirm" Area="Front">
+		<Value>Cancel this return? You can submit a new one later.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Cancel.Done" Area="Front">
+		<Value>The return was cancelled.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Cancel.NotAllowed" Area="Front">
+		<Value>This return can no longer be cancelled.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.Add" Area="Front">
+		<Value>Send a message</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.Message" Area="Front">
+		<Value>Message</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.Attachment" Area="Front">
+		<Value>Image (optional)</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.Send" Area="Front">
+		<Value>Send</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.Added" Area="Front">
+		<Value>Your message was sent.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.Closed" Area="Front">
+		<Value>This return is closed. Messages can no longer be sent.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.Required" Area="Front">
+		<Value>Write a message.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.TooLong" Area="Front">
+		<Value>A message has at most 2000 characters.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Timeline" Area="Front">
+		<Value>Status history</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Timeline.Submitted" Area="Front">
+		<Value>Submitted</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Timeline.Refunded" Area="Front">
+		<Value>Refunded {0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Title" Area="Front">
+		<Value>Merchandise return #{0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Order" Area="Front">
+		<Value>Order #{0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Date" Area="Front">
+		<Value>Date: {0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.ProductName" Area="Front">
+		<Value>Product</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Quantity" Area="Front">
+		<Value>Qty</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Reason" Area="Front">
+		<Value>Reason</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Method" Area="Front">
+		<Value>Return method: {0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.SendTo" Area="Front">
+		<Value>Send to</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.DropOffPoint" Area="Front">
+		<Value>Drop-off point</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.ReturnCode" Area="Front">
+		<Value>Return code: {0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Company" Area="Front">
+		<Value>Company: {0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Name" Area="Front">
+		<Value>Name: {0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Phone" Area="Front">
+		<Value>Phone: {0}</Value>
+	</Resource>
+	<Resource Name="PDFMerchandiseReturn.Address" Area="Front">
+		<Value>Address: {0}</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Pdf" Area="Front">
+		<Value>Return document</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Wizard.Items" Area="Front">
+		<Value>Items</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Wizard.Method" Area="Front">
+		<Value>Return method</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Wizard.Summary" Area="Front">
+		<Value>Summary</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Wizard.Next" Area="Front">
+		<Value>Next</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Wizard.Back" Area="Front">
+		<Value>Back</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.TooSoon" Area="Front">
+		<Value>Your previous message was sent a moment ago. Wait a little before you send another.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Notes.TooMany" Area="Front">
+		<Value>This return has reached the most messages it can take. The store will answer those you sent.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturns_AllowToUploadFiles" Area="Admin">
+		<Value>Allow customers to upload photos</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.MerchandiseReturns_AllowToUploadFiles.Hint" Area="Admin">
+		<Value>Customers add photos of the items they return, and an image to their messages about a return. Off, the store takes no files with returns and no reason asks for a photo.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.AllowGuestOrderAccess" Area="Admin">
+		<Value>Guests can open their order by a link</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.AllowGuestOrderAccess.Hint" Area="Admin">
+		<Value>Check to let a guest who ordered without an account ask for a link, sent to the order's e-mail, that opens the order and its returns.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled" Area="Admin">
+		<Value>Offer the withdrawal from the contract</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled.Hint" Area="Admin">
+		<Value>Check to show the 'Withdraw from contract' link in the footer and on orders, and the form that withdraws from an order without a reason. Works whether merchandise returns are enabled or not; the return period and products that cannot be returned still apply. An order nothing of which has been shipped yet is cancelled instead.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.GeneralCommon.CaptchaShowOnGuestOrderPage" Area="Admin">
+		<Value>Show on the guest order page</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.GeneralCommon.CaptchaShowOnGuestOrderPage.Hint" Area="Admin">
+		<Value>Check to show CAPTCHA on the page where guests ask for the link to their order.</Value>
+	</Resource>
+	<Resource Name="Order.Guest.OrderNumberOrCode.Required" Area="Front">
+		<Value>Enter the order number or code.</Value>
+	</Resource>
+	<Resource Name="Order.Guest.Email.Required" Area="Front">
+		<Value>Enter the e-mail address.</Value>
+	</Resource>
+	<Resource Name="Order.Guest.Title" Area="Front">
+		<Value>Your order without an account</Value>
+	</Resource>
+	<Resource Name="Order.Guest.Intro" Area="Front">
+		<Value>Enter the number or the code of your order and the e-mail address you placed it with. You will find them in the e-mail that confirmed the order. We will send a link to the order.</Value>
+	</Resource>
+	<Resource Name="Order.Guest.OrderNumberOrCode" Area="Front">
+		<Value>Order number or code</Value>
+	</Resource>
+	<Resource Name="Order.Guest.Email" Area="Front">
+		<Value>E-mail</Value>
+	</Resource>
+	<Resource Name="Order.Guest.Send" Area="Front">
+		<Value>Send the link</Value>
+	</Resource>
+	<Resource Name="Order.Guest.Sent" Area="Front">
+		<Value>If the details match an order placed without an account, we have sent a link to its e-mail address. The link is valid for 24 hours.</Value>
+	</Resource>
+	<Resource Name="Order.Guest.InvalidLink" Area="Front">
+		<Value>The link has expired or is not valid. Ask for a new one.</Value>
+	</Resource>
+	<Resource Name="Order.Guest.Returns" Area="Front">
+		<Value>Returns of this order</Value>
+	</Resource>
+	<Resource Name="Order.Guest.LoggedIn" Area="Front">
+		<Value>You are logged in to an account. Log out, then open the link again to see an order placed without an account.</Value>
+	</Resource>
+	<Resource Name="Account.Login.GuestOrder" Area="Front">
+		<Value>Ordered without an account? View your order</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Inspection.Warehouse" Area="Admin">
+		<Value>Warehouse</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Inspection.WarehouseAsSold" Area="Admin">
+		<Value>Warehouse the items were sold from</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Inspection.QuantityLeft" Area="Admin">
+		<Value>To receive</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Inspection.ScrapQuantity" Area="Admin">
+		<Value>Scrap</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Inspection.Comment" Area="Admin">
+		<Value>Comment</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Inspection.Create" Area="Admin">
+		<Value>Create return receipt</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.Restocked" Area="Admin">
+		<Value>Restocked</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.Scrapped" Area="Admin">
+		<Value>Scrapped</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.Restocked" Area="Vendor">
+		<Value>Restocked</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.Scrapped" Area="Vendor">
+		<Value>Scrapped</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Documents.Errors.InspectionQuantity" Area="Admin">
+		<Value>The scrap quantity of each item must be between 0 and the quantity left to receive.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.SearchOrderNumber" Area="Admin">
+		<Value>Order #</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.SearchVendorId" Area="Admin">
+		<Value>Vendor</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.SearchReturnShippingProvider" Area="Admin">
+		<Value>Return method</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.SearchReasonId" Area="Admin">
+		<Value>Return reason</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.OpenLongerThanDays" Area="Admin">
+		<Value>Open longer than (days)</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.ContractWithdrawalOnly" Area="Admin">
+		<Value>Withdrawals from contract only</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.DaysOpen" Area="Admin">
+		<Value>Days open</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal" Area="Admin">
+		<Value>Withdrawal from contract</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal.Value" Area="Admin">
+		<Value>Declared online by the customer. The refund is due within 14 days of the date it was received.</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.DaysOpen" Area="Vendor">
+		<Value>Days open</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.ContractWithdrawal" Area="Vendor">
+		<Value>Withdrawal from contract</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns" Area="Admin">
+		<Value>Merchandise returns</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns" Area="Vendor">
+		<Value>Merchandise returns</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.GroupBy.Reason" Area="Admin">
+		<Value>By reason</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.GroupBy.Reason" Area="Vendor">
+		<Value>By reason</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.GroupBy.Product" Area="Admin">
+		<Value>By product</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.GroupBy.Product" Area="Vendor">
+		<Value>By product</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.Fields.Name" Area="Admin">
+		<Value>Name</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.Fields.Name" Area="Vendor">
+		<Value>Name</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.Fields.ReturnCount" Area="Admin">
+		<Value>Returns</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.Fields.ReturnCount" Area="Vendor">
+		<Value>Returns</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.Fields.Quantity" Area="Admin">
+		<Value>Units returned</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.Fields.Quantity" Area="Vendor">
+		<Value>Units returned</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.Fields.SoldQuantity" Area="Admin">
+		<Value>Units sold</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.Fields.SoldQuantity" Area="Vendor">
+		<Value>Units sold</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.Fields.ReturnRate" Area="Admin">
+		<Value>Return rate</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.Fields.ReturnRate" Area="Vendor">
+		<Value>Return rate</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.UnknownReason" Area="Admin">
+		<Value>Unknown reason</Value>
+	</Resource>
+	<Resource Name="Vendor.Reports.MerchandiseReturns.UnknownReason" Area="Vendor">
+		<Value>Unknown reason</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.GroupBy.Vendor" Area="Admin">
+		<Value>By vendor</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.StoreItems" Area="Admin">
+		<Value>Store's own items</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.StartDate" Area="Admin">
+		<Value>Start date</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.EndDate" Area="Admin">
+		<Value>End date</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.Store" Area="Admin">
+		<Value>Store</Value>
+	</Resource>
+	<Resource Name="Admin.Reports.MerchandiseReturns.GroupBy" Area="Admin">
+		<Value>Group by</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.MerchandiseReturnNotes.MessageRequired" Area="Admin">
+		<Value>Message text is required.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.MerchandiseReturnNotes.AddFailed" Area="Admin">
+		<Value>The note was not added.</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.MerchandiseReturnNotes.MessageRequired" Area="Vendor">
+		<Value>Message text is required.</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.MerchandiseReturnNotes.AddFailed" Area="Vendor">
+		<Value>The note was not added.</Value>
+	</Resource>
+	<Resource Name="Api.Orders.MerchandiseReturnReason.Fields.Name.Required" Area="Common">
+		<Value>Name is required</Value>
+	</Resource>
+	<Resource Name="Api.Orders.MerchandiseReturnReason.Fields.Id.NotExists" Area="Common">
+		<Value>Merchandise return reason does not exist</Value>
+	</Resource>
+	<Resource Name="Api.Orders.MerchandiseReturnAction.Fields.Name.Required" Area="Common">
+		<Value>Name is required</Value>
+	</Resource>
+	<Resource Name="Api.Orders.MerchandiseReturnAction.Fields.Id.NotExists" Area="Common">
+		<Value>Merchandise return action does not exist</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.AlreadyApplied" Area="Admin">
+		<Value>The stock change was already applied.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.SkuNotFound" Area="Admin">
+		<Value>No product or combination with this SKU was found.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.SkuAmbiguous" Area="Admin">
+		<Value>More than one product or combination has this SKU.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.WarehouseCodeNotFound" Area="Admin">
+		<Value>No warehouse with this code was found.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.WarehouseCodeAmbiguous" Area="Admin">
+		<Value>More than one warehouse has this code.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.WarehouseNotOnProduct" Area="Admin">
+		<Value>The product does not keep stock in this warehouse.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.TrackedSetNotSupported" Area="Admin">
+		<Value>The stock of a batch- or serial-tracked product changes by a difference that names its units, not by a target.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.KeyRequired" Area="Admin">
+		<Value>Each line needs an idempotency key.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.KeyTooLong" Area="Admin">
+		<Value>An idempotency key is at most 100 characters long.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.ProductTargetRequired" Area="Admin">
+		<Value>Name the product by productId or sku.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.ProductTargetBoth" Area="Admin">
+		<Value>Name the product by productId or sku, not both.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.WarehouseTargetBoth" Area="Admin">
+		<Value>Name the warehouse by warehouseId or warehouseCode, not both.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Errors.ModeInvalid" Area="Admin">
+		<Value>The mode must be Set or Change.</Value>
+	</Resource>
+	<Resource Name="Admin.Inventory.Documents.Errors.ExternalWarehouse" Area="Admin">
+		<Value>The stock of this warehouse is managed by an external system: book it through the stock integration API.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.StockChangesThroughExternalSystem" Area="Admin">
+		<Value>The stock of this product is managed by an external system (ERP/WMS): the stock quantities were not saved. Change them through the stock integration API.</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.Warehouses.Fields.ExternallyManaged" Area="Admin">
+		<Value>Stock managed by an external system</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Shipping.Warehouses.Fields.ExternallyManaged.Hint" Area="Admin">
+		<Value>When on, the stock of this warehouse changes only through the stock integration API and the shop&apos;s own movements to and from customers.</Value>
+	</Resource>
+	<Resource Name="Permission.ManageStockIntegration" Area="Admin">
+		<Value>Manage stock integration</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.PaymentTransaction.CannotDelete" Area="Admin">
+		<Value>Only a payment transaction left behind by an abandoned checkout can be deleted: still pending, nothing paid or authorized, no order, and not changed in the last hour. Close the payment of an order with Refund, Void or by cancelling the order.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.PaymentTransaction.List.ShowAbandoned" Area="Admin">
+		<Value>Show abandoned checkouts</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.PaymentTransaction.List.ShowAbandoned.Hint" Area="Admin">
+		<Value>Also show transactions of a checkout whose payment never went through, e.g. it failed or was left unfinished.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.Reference" Area="Admin">
+		<Value>Reference</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.Reference.Hint" Area="Admin">
+		<Value>Bank transfer title, receipt or gateway number the money can be matched with.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.Note" Area="Admin">
+		<Value>Note</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.Note.Hint" Area="Admin">
+		<Value>Kept in the operation history and the order notes.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.History" Area="Admin">
+		<Value>Operation history</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.History.Operation" Area="Admin">
+		<Value>Operation</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.History.Amount" Area="Admin">
+		<Value>Amount</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.History.CreatedOn" Area="Admin">
+		<Value>Date</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.History.CreatedBy" Area="Admin">
+		<Value>By</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.History.Empty" Area="Admin">
+		<Value>No operations recorded. Operations made before this version are not listed.</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Payments.PaymentTransactionEntryType.Payment" Area="Common">
+		<Value>Payment</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Payments.PaymentTransactionEntryType.Authorization" Area="Common">
+		<Value>Authorization</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Payments.PaymentTransactionEntryType.Capture" Area="Common">
+		<Value>Capture</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Payments.PaymentTransactionEntryType.Refund" Area="Common">
+		<Value>Refund</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Payments.PaymentTransactionEntryType.Void" Area="Common">
+		<Value>Void</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.PaymentReminderDaysBefore" Area="Admin">
+		<Value>Payment reminder (days before the due date)</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.PaymentReminderDaysBefore.Hint" Area="Admin">
+		<Value>How many days before the due date of an order bought on credit the customer is reminded to pay (0 - on the due date). The "Payment due reminders" scheduled task sends the reminder once, and tells the customer once when the payment is overdue.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.PaymentReminderDaysBefore.Invalid" Area="Admin">
+		<Value>Enter from 0 to 365 days.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.PaymentTransaction.List.OverdueOnly" Area="Admin">
+		<Value>Overdue payments only</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.PaymentTransaction.List.OverdueOnly.Hint" Area="Admin">
+		<Value>Show only payments of orders bought on trade credit that are past their due date.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.CheckoutNotCompleted" Area="Admin">
+		<Value>Checkout not completed</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.UpdatedOn" Area="Admin">
+		<Value>Last changed</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.AmountDue" Area="Admin">
+		<Value>Left to pay</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.AmountRefundable" Area="Admin">
+		<Value>Refundable</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.Errors" Area="Admin">
+		<Value>Payment errors</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.CustomValues" Area="Admin">
+		<Value>Payment method data</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.Fields.BillingName" Area="Admin">
+		<Value>Billed to</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.RecurringProductsRequireAccount" Area="Front">
+		<Value>Log in or register to buy a product billed in cycles: you will manage and cancel it in your account.</Value>
+	</Resource>
+	<Resource Name="Checkout.RecurringPayment.NoPaymentMethod" Area="Front">
+		<Value>None of the available payment methods can charge in cycles, so this order cannot be paid.</Value>
+	</Resource>
+	<Resource Name="Checkout.RecurringPayment.PaymentMethodNotSupported" Area="Front">
+		<Value>The selected payment method cannot charge in cycles. Choose another payment method.</Value>
+	</Resource>
+	<Resource Name="Checkout.RecurringPayment.NothingToPay" Area="Front">
+		<Value>An order billed in cycles must have something to pay.</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Catalog.RecurringCyclePeriod.Days" Area="Common">
+		<Value>Days</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Catalog.RecurringCyclePeriod.Months" Area="Common">
+		<Value>Months</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Catalog.RecurringCyclePeriod.Weeks" Area="Common">
+		<Value>Weeks</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Catalog.RecurringCyclePeriod.Years" Area="Common">
+		<Value>Years</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Day" Area="Common">
+		<Value>Every day</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Days" Area="Common">
+		<Value>Every {0} days</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Week" Area="Common">
+		<Value>Every week</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Weeks" Area="Common">
+		<Value>Every {0} weeks</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Month" Area="Common">
+		<Value>Every month</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Months" Area="Common">
+		<Value>Every {0} months</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Year" Area="Common">
+		<Value>Every year</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle.Years" Area="Common">
+		<Value>Every {0} years</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Orders.RecurringPaymentStatus.Pending" Area="Common">
+		<Value>Waiting for the first payment</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Orders.RecurringPaymentStatus.Active" Area="Common">
+		<Value>Active</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Orders.RecurringPaymentStatus.PastDue" Area="Common">
+		<Value>Payment failed</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Orders.RecurringPaymentStatus.Cancelled" Area="Common">
+		<Value>Cancelled</Value>
+	</Resource>
+	<Resource Name="Enums.Grand.Domain.Orders.RecurringPaymentStatus.Completed" Area="Common">
+		<Value>Completed</Value>
+	</Resource>
+	<Resource Name="Account.RecurringPayments" Area="Front">
+		<Value>Recurring payments</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Customer.HideRecurringPaymentsTab" Area="Admin">
+		<Value>Hide 'Recurring payments' tab</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Products" Area="Front">
+		<Value>Products</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cycle" Area="Front">
+		<Value>Billed</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.CyclesPaid" Area="Front">
+		<Value>Payments</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.CyclesPaid.Of" Area="Front">
+		<Value>{0} of {1}</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.CyclesPaid.UntilCancelled" Area="Front">
+		<Value>{0}, until cancelled</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.NextPayment" Area="Front">
+		<Value>Next payment</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Status" Area="Front">
+		<Value>Status</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.InitialOrder" Area="Front">
+		<Value>Order</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.PastDue.Hint" Area="Front">
+		<Value>The last payment failed. The payment provider will try again; check the card you pay with.</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.NoRecurringPayments" Area="Front">
+		<Value>You have no recurring payments.</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cancel" Area="Front">
+		<Value>Cancel</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cancel.Confirm" Area="Front">
+		<Value>Cancel this recurring payment? No further payments will be taken, and it cannot be resumed.</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cancel.Success" Area="Front">
+		<Value>The recurring payment has been cancelled.</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cancel.Refused" Area="Front">
+		<Value>This recurring payment cannot be cancelled.</Value>
+	</Resource>
+	<Resource Name="RecurringPayment.Cancel.Failed" Area="Front">
+		<Value>The payment provider could not cancel this recurring payment. Please try again later or contact us.</Value>
+	</Resource>
+	<Resource Name="Order.RecurringCycle" Area="Front">
+		<Value>Payment {0} of a recurring order</Value>
+	</Resource>
+	<Resource Name="Order.RecurringCycle.InitialOrder" Area="Front">
+		<Value>placed as order</Value>
+	</Resource>
+	<Resource Name="Order.RecurringPayment.Manage" Area="Front">
+		<Value>Manage the recurring payment</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments" Area="Admin">
+		<Value>Recurring payments</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Details" Area="Admin">
+		<Value>Recurring payment details</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.BackToList" Area="Admin">
+		<Value>back to the recurring payments list</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.List.SearchCustomerEmail" Area="Admin">
+		<Value>Search by customer email</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.List.SearchStatus" Area="Admin">
+		<Value>Status</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.List.SearchStore" Area="Admin">
+		<Value>Store</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.Customer" Area="Admin">
+		<Value>Customer</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.Store" Area="Admin">
+		<Value>Store</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.Status" Area="Admin">
+		<Value>Status</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.Cycle" Area="Admin">
+		<Value>Billed</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.CyclesPaid" Area="Admin">
+		<Value>Payments</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.NextPaymentDate" Area="Admin">
+		<Value>Next payment</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.PaymentMethod" Area="Admin">
+		<Value>Payment method</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.ProviderReference" Area="Admin">
+		<Value>Provider reference</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.InitialOrder" Area="Admin">
+		<Value>Initial order</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.CreatedOn" Area="Admin">
+		<Value>Created on</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.LastError" Area="Admin">
+		<Value>Last error</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.LastErrorDate" Area="Admin">
+		<Value>Failed on</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.CancelledOn" Area="Admin">
+		<Value>Cancelled on</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Fields.CancelledBy" Area="Admin">
+		<Value>Cancelled by</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cycles" Area="Admin">
+		<Value>Paid cycles</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cycles.Empty" Area="Admin">
+		<Value>The payment provider has not reported a paid cycle yet.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cycles.CycleNumber" Area="Admin">
+		<Value>Cycle</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cycles.Order" Area="Admin">
+		<Value>Order</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cycles.Amount" Area="Admin">
+		<Value>Amount</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cycles.PaidOn" Area="Admin">
+		<Value>Paid on</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cancel" Area="Admin">
+		<Value>Cancel recurring payment</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cancel.Confirm" Area="Admin">
+		<Value>Cancel this recurring payment? The payment provider will take no further payments, and it cannot be resumed.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cancel.Success" Area="Admin">
+		<Value>The recurring payment has been cancelled.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.RecurringPayments.Cancel.Ended" Area="Admin">
+		<Value>This recurring payment has already ended.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Fields.RecurringPayment" Area="Admin">
+		<Value>Recurring payment</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Fields.RecurringPayment.View" Area="Admin">
+		<Value>View the recurring payment</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Fields.InitialOrder" Area="Admin">
+		<Value>Recurring payment of order</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Fields.RecurringCycleNumber" Area="Admin">
+		<Value>Cycle</Value>
+	</Resource>
+	<Resource Name="Admin.Customers.Customers.CustomerNotes.DownloadNotOfCustomer" Area="Admin">
+		<Value>The attached file was not uploaded for this customer. Upload it again here.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Shipments.ShipmentNotes.DownloadNotOfShipment" Area="Admin">
+		<Value>The attached file was not uploaded for this shipment. Upload it again here.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.MerchandiseReturnNotes.DownloadNotOfMerchandiseReturn" Area="Admin">
+		<Value>The attached file was not uploaded for this merchandise return. Upload it again here.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Customer.SignOutOnAllDevices" Area="Admin">
+		<Value>Sign out on all devices</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Permissions.CantRemoveOwnAccess" Area="Admin">
+		<Value>You can't take away your own access to the admin panel or to the permissions. Another administrator can change them.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.GeneralCommon.AdminAreaAllowedIpAddresses.WithoutOwn" Area="Admin">
+		<Value>The allowed IP addresses were not changed: they don't include your address ({0}), so you would be shut out of the admin panel.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.ProductAttributes.Attributes.Fields.Attribute.Required" Area="Admin">
+		<Value>Please select an attribute.</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Currencies.CantDeleteUsedByOrders" Area="Admin">
+		<Value>Orders were placed in this currency, so it can't be deleted. Unpublish it instead.</Value>
+	</Resource>
+	<Resource Name="Admin.System.UserApi.Email.Registered" Area="Admin">
+		<Value>An API user with this e-mail already exists</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.QuantityMustBeOne" Area="Front">
+		<Value>A reservation can only be booked with a quantity of 1</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Generated" Area="Admin">
+		<Value>Slots added: {0}. Already in the calendar: {1}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.LimitReached" Area="Admin">
+		<Value>This would add more than {0} slots. Generate a shorter period.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.WeekDay.Required" Area="Admin">
+		<Value>Select at least one day of the week.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndDate.BeforeStartDate" Area="Admin">
+		<Value>The end date can't be before the start date.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndDate.Required" Area="Admin">
+		<Value>Enter the end date.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndTime.BeforeStartTime" Area="Admin">
+		<Value>The end time can't be before the start time.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Interval.Positive" Area="Admin">
+		<Value>The interval must be greater than 0.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.IntervalUnit.Invalid" Area="Admin">
+		<Value>Select a valid interval unit.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Quantity.Positive" Area="Admin">
+		<Value>The quantity must be greater than 0.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.StartDate.Required" Area="Admin">
+		<Value>Enter the start date.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Generated" Area="Vendor">
+		<Value>Slots added: {0}. Already in the calendar: {1}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.LimitReached" Area="Vendor">
+		<Value>This would add more than {0} slots. Generate a shorter period.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay" Area="Admin">
+		<Value>Slots by minutes or hours need an interval shorter than a day. Use days for a longer one.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes" Area="Admin">
+		<Value>Reservation hold (minutes)</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes.Hint" Area="Admin">
+		<Value>How long a reservation slot added to the cart is kept for the customer; meanwhile no other customer can add it. Afterwards the slot is free for others again, and the cart holds it once more while nobody took it. 0 - the cart does not hold the slot.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore" Area="Admin">
+		<Value>Reservation reminder (hours before)</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Hint" Area="Admin">
+		<Value>How many hours before a reservation begins its customer gets a reminder e-mail; one reminder per reserved item. Reservations ordered later than that, or already begun, get none. 0 - no reminders.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Invalid" Area="Admin">
+		<Value>Enter from 0 to 720 hours.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Deleted" Area="Admin">
+		<Value>Slots deleted: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.HeldUntil" Area="Admin">
+		<Value>Held until</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State" Area="Admin">
+		<Value>State</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Booked" Area="Admin">
+		<Value>Booked</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Free" Area="Admin">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Held" Area="Admin">
+		<Value>In a cart</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockSelected" Area="Admin">
+		<Value>Block selected</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Blocked" Area="Admin">
+		<Value>Slots blocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedKept" Area="Admin">
+		<Value>Blocked slots kept: {0}. Unblock them to delete them.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote" Area="Admin">
+		<Value>Note</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote.Required" Area="Admin">
+		<Value>Enter a note why the slots are blocked.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Admin">
+		<Value>The note may have at most {0} characters.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.CantBlockSome" Area="Admin">
+		<Value>Selected slots not blocked: {0}. They are booked, or no longer in this calendar.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Blocked" Area="Admin">
+		<Value>Blocked</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Unblocked" Area="Admin">
+		<Value>Slots unblocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.UnblockSelected" Area="Admin">
+		<Value>Unblock selected</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Deleted" Area="Vendor">
+		<Value>Slots deleted: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.HeldUntil" Area="Vendor">
+		<Value>Held until</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State" Area="Vendor">
+		<Value>State</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Booked" Area="Vendor">
+		<Value>Booked</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Free" Area="Vendor">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Held" Area="Vendor">
+		<Value>In a cart</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockSelected" Area="Vendor">
+		<Value>Block selected</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Blocked" Area="Vendor">
+		<Value>Slots blocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedKept" Area="Vendor">
+		<Value>Blocked slots kept: {0}. Unblock them to delete them.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote" Area="Vendor">
+		<Value>Note</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote.Required" Area="Vendor">
+		<Value>Enter a note why the slots are blocked.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Vendor">
+		<Value>The note may have at most {0} characters.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.CantBlockSome" Area="Vendor">
+		<Value>Selected slots not blocked: {0}. They are booked, or no longer in this calendar.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Blocked" Area="Vendor">
+		<Value>Blocked</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Unblocked" Area="Vendor">
+		<Value>Slots unblocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.UnblockSelected" Area="Vendor">
+		<Value>Unblock selected</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.HeldUntil" Area="Front">
+		<Value>Held for you until {0}</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Customer.HideReservationsTab" Area="Admin">
+		<Value>Hide 'Reservations' tab</Value>
+	</Resource>
+	<Resource Name="Account.Reservations" Area="Front">
+		<Value>Reservations</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Date" Area="Front">
+		<Value>Date</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.NoReservations" Area="Front">
+		<Value>You have no reservations yet.</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Option" Area="Front">
+		<Value>Option</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Order" Area="Front">
+		<Value>Order</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Past" Area="Front">
+		<Value>Past</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Product" Area="Front">
+		<Value>Product</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Upcoming" Area="Front">
+		<Value>Upcoming</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.BookingRule.OutOfRange" Area="Admin">
+		<Value>Enter a value from 0 to {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays" Area="Admin">
+		<Value>Booking horizon (days)</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays.Hint" Area="Admin">
+		<Value>How many days after the store's today a reservation may start at the latest. 0 for no limit.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours" Area="Admin">
+		<Value>Lead time (hours)</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours.Hint" Area="Admin">
+		<Value>How many hours from now a reservation may start at the earliest. A reservation by days starts at midnight of its first day. 0 for none.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays" Area="Admin">
+		<Value>Maximum days</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.BelowMinimum" Area="Admin">
+		<Value>The maximum days cannot be fewer than the minimum days.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.Hint" Area="Admin">
+		<Value>The most days a reservation by days may last. 0 for no maximum.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays" Area="Admin">
+		<Value>Minimum days</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays.Hint" Area="Admin">
+		<Value>The fewest days a reservation by days may last. 0 for no minimum.</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.Horizon" Area="Front">
+		<Value>A reservation can start at most {0} days from today</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.LeadTime" Area="Front">
+		<Value>A reservation must start at least {0} hours from now</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.MaximumDays" Area="Front">
+		<Value>A reservation can last at most {0} days</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.MinimumDays" Area="Front">
+		<Value>A reservation must last at least {0} days</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.Date" Area="Admin">
+		<Value>Date</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.EndDate" Area="Admin">
+		<Value>End date</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.NoSlots" Area="Admin">
+		<Value>No free time on this date.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.NoStart" Area="Admin">
+		<Value>No reservation can start on this date.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.PricePerDay" Area="Admin">
+		<Value>The prices are for one day: the item costs them for every day booked.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.ReadFailed" Area="Admin">
+		<Value>The free time could not be read. Reload the page and try again.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.Slot" Area="Admin">
+		<Value>Time</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.StartDate" Area="Admin">
+		<Value>Start date</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.BundleProduct.Unavailable" Area="Front">
+		<Value>This bundle cannot be bought now: one of its products is not available.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.BundleProducts.Deleted" Area="Admin">
+		<Value>{0} (deleted)</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
+		<Value>{0} (deleted)</Value>
+	</Resource>
+	<Resource Name="Products.Price.LowestPrice30Days" Area="Front">
+		<Value>Lowest price in the 30 days before the reduction</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Manufacturer" Area="Admin">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.ResponsiblePerson" Area="Admin">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name" Area="Admin">
+		<Value>Name</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name.Hint" Area="Admin">
+		<Value>The name of the company. For the manufacturer, leave it empty to show the brand name. A manufacturer established outside the EU names its responsible person in the EU: the importer, authorised representative or fulfilment service provider responsible for its products there.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress" Area="Admin">
+		<Value>Postal address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress.Hint" Area="Admin">
+		<Value>Shown on the page of every product of this brand (EU General Product Safety Regulation). One line per address line.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress" Area="Admin">
+		<Value>Electronic address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress.Hint" Area="Admin">
+		<Value>An e-mail address or a contact page URL, shown on the page of every product of this brand.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation" Area="Admin">
+		<Value>Safety information</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation.Hint" Area="Admin">
+		<Value>Warnings and safety information shown on the product page, in the customer's language. Plain text: line breaks are kept, HTML is not allowed.</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety" Area="Front">
+		<Value>Product safety</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.Brand" Area="Front">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.ResponsiblePerson" Area="Front">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.SafetyInformation" Area="Front">
+		<Value>Warnings and safety information</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal" Area="Front">
+		<Value>Withdraw from contract</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Cancelled" Area="Front">
+		<Value>We have received your withdrawal from the contract of order {0}. The order is cancelled, and a confirmation is on its way to your e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Comments" Area="Front">
+		<Value>Withdrawal from the contract, declared online by {0} ({1}).</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Confirm" Area="Front">
+		<Value>Confirm withdrawal from contract</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Continue" Area="Front">
+		<Value>Continue</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Done" Area="Front">
+		<Value>We have received your withdrawal from the contract of order {0}. A confirmation is on its way to your e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email" Area="Front">
+		<Value>E-mail address of the order</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email.Required" Area="Front">
+		<Value>Enter the e-mail address of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Intro" Area="Front">
+		<Value>Withdraw from the contract of your order within the withdrawal period. You do not have to give a reason. Enter the order number, the e-mail address the order was placed with and your name. Signed in, you confirm the withdrawal in the next step; otherwise a link to confirm it is sent to the order's e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.InvalidLink" Area="Front">
+		<Value>The link to confirm the withdrawal has expired or is not valid. Fill in the form again to get a new one.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Link" Area="Front">
+		<Value>Withdraw from contract here</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.LinkSent" Area="Front">
+		<Value>If the order number and e-mail address match an order, a link to confirm the withdrawal is on its way to that address. The link is valid for 24 hours.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name" Area="Front">
+		<Value>Your name</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.Required" Area="Front">
+		<Value>Enter your name.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.TooLong" Area="Front">
+		<Value>The name is too long.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.NotAvailable" Area="Front">
+		<Value>Nothing in this order can be withdrawn from now: the withdrawal period has ended, or the items have not been delivered yet, were returned already or cannot be returned.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber" Area="Front">
+		<Value>Order number</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber.Required" Area="Front">
+		<Value>Enter the order number.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary" Area="Front">
+		<Value>Confirm your withdrawal</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Cancel" Area="Front">
+		<Value>You are withdrawing from the contract of order {0}. Nothing has been shipped yet, so the order is cancelled. A confirmation is sent to the e-mail address of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Text" Area="Front">
+		<Value>You are withdrawing from the contract of order {0}. The withdrawal covers {1} item(s) that can still be returned. A confirmation is sent to the e-mail address of the order, and the store tells you how to send the items back.</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Amount" Area="Front">
+		<Value>Total amount</Value>
+	</Resource>
+	<Resource Name="Account.Documents.OutstandAmount" Area="Front">
+		<Value>Outstanding amount</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Type" Area="Front">
+		<Value>Type</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Link" Area="Front">
+		<Value>Link</Value>
+	</Resource>
+	<Resource Name="Course.Completed" Area="Front">
+		<Value>Completed</Value>
+	</Resource>
+	<Resource Name="Course.Content" Area="Front">
+		<Value>Course content</Value>
+	</Resource>
+	<Resource Name="Course.Continue" Area="Front">
+		<Value>Continue the course</Value>
+	</Resource>
+	<Resource Name="Course.Level" Area="Front">
+		<Value>Level</Value>
+	</Resource>
+	<Resource Name="Course.LessonCompleted" Area="Front">
+		<Value>Lesson completed</Value>
+	</Resource>
+	<Resource Name="Course.LessonCount" Area="Front">
+		<Value>Lessons: {0}</Value>
+	</Resource>
+	<Resource Name="Course.LessonNumber" Area="Front">
+		<Value>Lesson {0} of {1}</Value>
+	</Resource>
+	<Resource Name="Course.MarkAsCompleted" Area="Front">
+		<Value>Mark as completed</Value>
+	</Resource>
+	<Resource Name="Course.NextLesson" Area="Front">
+		<Value>Next lesson</Value>
+	</Resource>
+	<Resource Name="Course.NoLessons" Area="Front">
+		<Value>No lessons have been published in this course yet.</Value>
+	</Resource>
+	<Resource Name="Course.NotCompleted" Area="Front">
+		<Value>Not completed</Value>
+	</Resource>
+	<Resource Name="Course.OtherLessons" Area="Front">
+		<Value>Other lessons</Value>
+	</Resource>
+	<Resource Name="Course.PreviousLesson" Area="Front">
+		<Value>Previous lesson</Value>
+	</Resource>
+	<Resource Name="Course.Progress" Area="Front">
+		<Value>{0} of {1} lessons completed</Value>
+	</Resource>
+	<Resource Name="Course.Review" Area="Front">
+		<Value>Review the course</Value>
+	</Resource>
+	<Resource Name="Course.Start" Area="Front">
+		<Value>Start the course</Value>
+	</Resource>
+	<Resource Name="Admin.Courses.Course.Subject.HasLessons" Area="Admin">
+		<Value>This subject has lessons. Move them to another subject or delete them first.</Value>
+	</Resource>
+	<Resource Name="Order.GoToCourse" Area="Front">
+		<Value>Go to the course</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Shipments.SelectedNotUpdated" Area="Admin">
+		<Value>Some of the selected shipments failed: {0}</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
+		<Value>Some of the selected shipments failed: {0}</Value>
+	</Resource>
+	<Resource Name="Common.Loading" Area="Front">
+		<Value>Loading…</Value>
+	</Resource>
+	<Resource Name="Common.Breadcrumb" Area="Front">
+		<Value>Breadcrumb</Value>
+	</Resource>
+	<Resource Name="Common.Pause" Area="Front">
+		<Value>Pause the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.Play" Area="Front">
+		<Value>Play the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.SlideNumber" Area="Front">
+		<Value>Slide {0}</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.KeepInCart" Area="Front">
+		<Value>Keep in the cart</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayChecked" Area="Admin">
+		<Value>Checked at the gateway</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayChecked.Done" Area="Admin">
+		<Value>Capture, refund and void are available again.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayCheckRequired" Area="Admin">
+		<Value>The payment gateway may have moved money the shop did not record, so capture, refund and void are blocked. Check the payment at the gateway, record what it did with an offline action, then click &quot;Checked at the gateway&quot;.</Value>
+	</Resource>
+	<Resource Name="Admin.Picture.NotOwned" Area="Admin">
+		<Value>This picture was not uploaded for this record. Upload it again on this page.</Value>
+	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.AlreadyRunning" Area="Admin">
+		<Value>The task is already running. Try again when it has finished.</Value>
+	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.Stopped" Area="Admin">
+		<Value>The task stopped before it finished, because the application is shutting down or another instance took the task over.</Value>
 	</Resource>
 </Language>

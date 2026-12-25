@@ -17,8 +17,8 @@ public class ProductChangedEvent : INotification
     public string ProductId { get; }
 
     /// <summary>
-    ///     Gets a value indicating whether lists of products may show the change too: listings, the home page and
-    ///     the customer group, customer tag and personal product lists
+    ///     Gets a value indicating whether lists of products may show the change too: listings, the home page,
+    ///     the customer group, customer tag and personal product lists, and the associated products of grouped products
     /// </summary>
     public bool ListsChanged { get; }
 }

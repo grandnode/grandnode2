@@ -81,18 +81,18 @@ public abstract class BaseProductController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Create)]
-    public async Task<IActionResult> Create()
+    public async Task<IActionResult> Create(bool popup = false)
     {
         var model = new ProductModel { StoreId = scope.DefaultStoreId };
         await productViewModelService.PrepareProductModel(model, null, true, true);
         await AddLocales(languageService, model.Locales);
-        return View(model);
+        return popup ? View("CreatePopup", model) : View(model);
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Create)]
     [HttpPost]
     [ArgumentNameFilter(KeyName = "save-continue", Argument = "continueEditing")]
-    public async Task<IActionResult> Create(ProductModel model, bool continueEditing)
+    public async Task<IActionResult> Create(ProductModel model, bool continueEditing, bool popup = false)
     {
         if (await productViewModelService.StockChangeRefused(model) is { } stockRefused)
             ModelState.AddModelError("", stockRefused);
@@ -109,12 +109,14 @@ public abstract class BaseProductController(
 
             var product = await productViewModelService.InsertProductModel(model);
             Success(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Added"));
+            //a popup has no list to go back to: it goes on as the quick-edit popup of the new product
+            if (popup) return RedirectToAction("Edit", new { id = product.Id, popup = true });
             return continueEditing ? RedirectToAction("Edit", new { id = product.Id }) : RedirectToAction("List");
         }
 
         if (scope.DefaultStoreId is not null) model.StoreId = scope.DefaultStoreId;
         await productViewModelService.PrepareProductModel(model, null, false, true);
-        return View(model);
+        return popup ? View("CreatePopup", model) : View(model);
     }
 
     /// <param name="popup">
@@ -144,6 +146,7 @@ public abstract class BaseProductController(
             locale.Name = product.GetTranslation(x => x.Name, languageId, false);
             locale.ShortDescription = product.GetTranslation(x => x.ShortDescription, languageId, false);
             locale.FullDescription = product.GetTranslation(x => x.FullDescription, languageId, false);
+            locale.SafetyInformation = product.GetTranslation(x => x.SafetyInformation, languageId, false);
             locale.MetaKeywords = product.GetTranslation(x => x.MetaKeywords, languageId, false);
             locale.MetaDescription = product.GetTranslation(x => x.MetaDescription, languageId, false);
             locale.MetaTitle = product.GetTranslation(x => x.MetaTitle, languageId, false);
@@ -175,6 +178,9 @@ public abstract class BaseProductController(
         //batches or serial numbers assigned stay where they are
         if (await productViewModelService.TrackingChangeRefused(product, model) is { } trackingRefused)
             ModelState.AddModelError("", trackingRefused);
+        //the slots generated stay of one kind
+        if (await productViewModelService.IntervalUnitChangeRefused(product, model) is { } intervalUnitRefused)
+            ModelState.AddModelError("", intervalUnitRefused);
 
         if (ModelState.IsValid)
         {
@@ -254,7 +260,7 @@ public abstract class BaseProductController(
             // CanView, not HasAccess: Store's original CopyProduct denies only when LimitedToStores is
             // true AND the staff member's store isn't among them — the same looser rule as Edit(GET)
             // above, not the strict mutation rule. See IAdminDataScope<TEntity>.CanView.
-            if (!await scope.CanView(originalProduct)) return RedirectToAction("List");
+            if (originalProduct == null || !await scope.CanView(originalProduct)) return RedirectToAction("List");
 
             if (scope.DefaultStoreId is not null)
             {
@@ -281,8 +287,12 @@ public abstract class BaseProductController(
         foreach (var productPicture in originalProduct.ProductPictures)
         {
             var picture = await pictureService.GetPictureById(productPicture.PictureId);
+            //a picture deleted meanwhile is not copied
+            if (picture == null) continue;
+            //a picture whose file is gone is not copied either
+            if (await pictureService.LoadPictureBinary(picture) is not { } pictureBinary) continue;
             var pictureCopy = await pictureService.InsertPicture(
-                await pictureService.LoadPictureBinary(picture),
+                pictureBinary,
                 picture.MimeType,
                 pictureService.GetPictureSeName(newProduct.Name),
                 picture.AltAttribute,
@@ -400,7 +410,7 @@ public abstract class BaseProductController(
         // HasAccess (strict): mirrors Store's CanAccessProduct check on this action. Admin's original had
         // no check at all - GlobalAdminDataScope.HasAccess is a no-op there, so this closes that gap the
         // same way as every other row in this task.
-        if (!await scope.CanView(product))
+        if (product == null || !await scope.CanView(product))
             return ErrorForKendoGridJson(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         var model = new OrderListModel {
@@ -436,7 +446,7 @@ public abstract class BaseProductController(
         // HasAccess (strict): mirrors Store's CanAccessProduct and Vendor's CheckAccessToProduct gating
         // this action on both hosts. Admin's original had no check at all - GlobalAdminDataScope.HasAccess
         // is a no-op there, so this closes that gap the same way as every other row in this task.
-        if (!await scope.CanView(product))
+        if (product == null || !await scope.CanView(product))
             return ErrorForKendoGridJson(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         // DefaultStoreId is the staff member's store for Store (matches its original storeId argument,
@@ -678,10 +688,10 @@ public abstract class BaseProductController(
     {
         if (products == null) return [];
 
-        var byId = products
-            .Where(x => !string.IsNullOrEmpty(x.Id))
-            .GroupBy(x => x.Id)
-            .ToDictionary(g => g.Key, g => g.First());
+        var byId = new Dictionary<string, BulkEditProductModel>();
+        foreach (var product in products)
+            if (!string.IsNullOrEmpty(product.Id))
+                byId.TryAdd(product.Id, product);
         if (byId.Count == 0) return [];
 
         var loadedProducts = await productService.GetProductsByIds(byId.Keys.ToArray(),

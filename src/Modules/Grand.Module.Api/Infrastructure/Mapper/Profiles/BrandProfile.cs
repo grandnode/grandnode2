@@ -21,6 +21,10 @@ public class BrandProfile : Profile, IAutoMapperProfile
             .ForMember(dest => dest.UserFields, mo => mo.Ignore());
 
         CreateMap<Brand, BrandDto>();
+
+        CreateMap<SafetyContactDto, SafetyContact>();
+
+        CreateMap<SafetyContact, SafetyContactDto>();
     }
 
     public int Order => 1;

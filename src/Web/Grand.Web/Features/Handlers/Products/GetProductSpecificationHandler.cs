@@ -45,12 +45,12 @@ public class GetProductSpecificationHandler : IRequestHandler<GetProductSpecific
                             specificationAttribute.SpecificationAttributeOptions.FirstOrDefault(x =>
                                 x.Id == item.SpecificationAttributeOptionId) != null
                                 ? specificationAttribute.SpecificationAttributeOptions.FirstOrDefault(x =>
-                                    x.Id == item.SpecificationAttributeOptionId)!.ColorSquaresRgb
+                                    x.Id == item.SpecificationAttributeOptionId)?.ColorSquaresRgb
                                 : "";
                         m.UserFields = specificationAttribute.UserFields;
                         m.ValueRaw = WebUtility.HtmlEncode(specificationAttribute.SpecificationAttributeOptions
                             .FirstOrDefault(x => x.Id == item.SpecificationAttributeOptionId)
-                            .GetTranslation(x => x.Name, request.Language.Id));
+                            ?.GetTranslation(x => x.Name, request.Language.Id));
                     }
 
                     break;
@@ -61,7 +61,7 @@ public class GetProductSpecificationHandler : IRequestHandler<GetProductSpecific
                     m.ValueRaw = item.CustomValue;
                     break;
                 case SpecificationAttributeType.Hyperlink:
-                    m.ValueRaw = string.Format("<a href='{0}' target='_blank'>{0}</a>", item.CustomValue);
+                    m.ValueRaw = FormatHyperlink(item.CustomValue);
                     break;
             }
 
@@ -69,5 +69,15 @@ public class GetProductSpecificationHandler : IRequestHandler<GetProductSpecific
         }
 
         return spa;
+    }
+
+    //only an http(s) address becomes a link; anything else (javascript:, data:, ...) is shown as text
+    private static string FormatHyperlink(string? url)
+    {
+        var encoded = WebUtility.HtmlEncode(url) ?? "";
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? string.Format("<a href='{0}' target='_blank'>{0}</a>", encoded)
+            : encoded;
     }
 }

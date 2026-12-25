@@ -243,12 +243,21 @@ public static class StandardAdminSiteMap
                     IconClass = "bi bi-record-circle"
                 },
                 new() {
+                    SystemName = "Recurring payments",
+                    ResourceName = "Admin.Orders.RecurringPayments",
+                    PermissionNames = new List<string> { PermissionSystemName.Orders },
+                    ControllerName = "RecurringPayment",
+                    ActionName = "List",
+                    DisplayOrder = 4,
+                    IconClass = "bi bi-record-circle"
+                },
+                new() {
                     SystemName = "OrderTags",
                     ResourceName = "Admin.Orders.OrderTags",
                     PermissionNames = new List<string> { PermissionSystemName.OrderTags },
                     ControllerName = "OrderTags",
                     ActionName = "List",
-                    DisplayOrder = 4,
+                    DisplayOrder = 5,
                     IconClass = "bi bi-record-circle"
                 },
                 new() {
@@ -257,7 +266,7 @@ public static class StandardAdminSiteMap
                     ControllerName = "CheckoutAttribute",
                     ActionName = "List",
                     PermissionNames = new List<string> { PermissionSystemName.CheckoutAttributes },
-                    DisplayOrder = 5,
+                    DisplayOrder = 6,
                     IconClass = "bi bi-record-circle"
                 },
                 new() {
@@ -266,7 +275,7 @@ public static class StandardAdminSiteMap
                     ControllerName = "OrderStatus",
                     PermissionNames = new List<string> { PermissionSystemName.OrderStatus },
                     ActionName = "Index",
-                    DisplayOrder = 6,
+                    DisplayOrder = 7,
                     IconClass = "bi bi-record-circle"
                 }
             }
@@ -365,7 +374,6 @@ public static class StandardAdminSiteMap
                 PermissionSystemName.Affiliates, PermissionSystemName.NewsletterCategories,
                 PermissionSystemName.NewsletterSubscribers,
                 PermissionSystemName.Campaigns, PermissionSystemName.Discounts,
-                PermissionSystemName.PushNotifications,
                 PermissionSystemName.Affiliates, PermissionSystemName.Documents, PermissionSystemName.GiftVouchers,
                 PermissionSystemName.ContactAttributes
             },
@@ -440,43 +448,6 @@ public static class StandardAdminSiteMap
                             PermissionNames = new List<string> { PermissionSystemName.NewsletterSubscribers },
                             ControllerName = "NewsLetterSubscription",
                             ActionName = "List",
-                            DisplayOrder = 2,
-                            IconClass = "bi bi-record-circle"
-                        }
-                    }
-                },
-                new() {
-                    SystemName = "PushNotifications",
-                    ResourceName = "Admin.PushNotifications",
-                    PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                    ControllerName = "PushNotifications",
-                    IconClass = "bi bi-record-circle",
-                    DisplayOrder = 7,
-                    ChildNodes = new List<AdminSiteMap> {
-                        new() {
-                            SystemName = "PushNotifications",
-                            ResourceName = "Admin.PushNotifications.Send",
-                            PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                            ControllerName = "PushNotifications",
-                            ActionName = "Send",
-                            DisplayOrder = 0,
-                            IconClass = "bi bi-record-circle"
-                        },
-                        new() {
-                            SystemName = "PushNotifications",
-                            ResourceName = "Admin.PushNotifications.Messages",
-                            PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                            ControllerName = "PushNotifications",
-                            ActionName = "Messages",
-                            DisplayOrder = 1,
-                            IconClass = "bi bi-record-circle"
-                        },
-                        new() {
-                            SystemName = "PushNotifications",
-                            ResourceName = "Admin.PushNotifications.Receivers",
-                            PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                            ControllerName = "PushNotifications",
-                            ActionName = "Receivers",
                             DisplayOrder = 2,
                             IconClass = "bi bi-record-circle"
                         }
@@ -671,6 +642,15 @@ public static class StandardAdminSiteMap
                     ActionName = "Customer",
                     DisplayOrder = 4,
                     IconClass = "bi bi-record-circle"
+                },
+                new() {
+                    SystemName = "Merchandise returns report",
+                    ResourceName = "Admin.Reports.MerchandiseReturns",
+                    PermissionNames = new List<string> { PermissionSystemName.Reports },
+                    ControllerName = "Reports",
+                    ActionName = "MerchandiseReturnReport",
+                    DisplayOrder = 5,
+                    IconClass = "bi bi-record-circle"
                 }
             }
         },
@@ -808,6 +788,15 @@ public static class StandardAdminSiteMap
                             SystemName = "Shipping providers",
                             ResourceName = "Admin.Configuration.Shipping.Providers",
                             ControllerName = "Shipping",
+                            ActionName = "Providers",
+                            DisplayOrder = 0,
+                            IconClass = "bi bi-record-circle"
+                        },
+                        //shares the providers' display order: the menu's ordering is stable, so it follows them
+                        new() {
+                            SystemName = "Return methods",
+                            ResourceName = "Admin.Configuration.Shipping.ReturnMethods",
+                            ControllerName = "ReturnShipping",
                             ActionName = "Providers",
                             DisplayOrder = 0,
                             IconClass = "bi bi-record-circle"
@@ -1026,15 +1015,6 @@ public static class StandardAdminSiteMap
                     ControllerName = "Setting",
                     ActionName = "Vendor",
                     DisplayOrder = 6,
-                    IconClass = "bi bi-record-circle"
-                },
-                new() {
-                    SystemName = "Push notifications settings",
-                    ResourceName = "Admin.Settings.PushNotifications",
-                    PermissionNames = new List<string> { PermissionSystemName.System },
-                    ControllerName = "Setting",
-                    ActionName = "PushNotifications",
-                    DisplayOrder = 7,
                     IconClass = "bi bi-record-circle"
                 },
                 new() {

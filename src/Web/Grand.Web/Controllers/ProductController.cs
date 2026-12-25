@@ -17,6 +17,7 @@ using Grand.Web.Common.Extensions;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.RequestCustomerResolvers;
 using Grand.Web.Common.Security.Captcha;
+using Grand.Web.Common.Startup;
 using Grand.Web.Events;
 using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Catalog;
@@ -24,7 +25,9 @@ using Grand.Web.Features.Models.Products;
 using Grand.Web.Models.Catalog;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using Grand.SharedKernel.Attributes;
 using Grand.SharedKernel.Extensions;
 using Grand.Web.Common.Localization;
@@ -41,8 +44,6 @@ public class ProductController : BasePublicController
         IContextAccessor contextAccessor,
         IRequestTranslationService translationService,
         IRecentlyViewedProductsService recentlyViewedProductsService,
-        IShoppingCartService shoppingCartService,
-        IAclService aclService,
         IPermissionService permissionService,
         IMediator mediator,
         CatalogSettings catalogSettings,
@@ -55,8 +56,6 @@ public class ProductController : BasePublicController
         _contextAccessor = contextAccessor;
         _translationService = translationService;
         _recentlyViewedProductsService = recentlyViewedProductsService;
-        _shoppingCartService = shoppingCartService;
-        _aclService = aclService;
         _permissionService = permissionService;
         _mediator = mediator;
         _catalogSettings = catalogSettings;
@@ -94,8 +93,10 @@ public class ProductController : BasePublicController
     [HttpGet]
     public virtual async Task<IActionResult> RelatedProducts(string productId, int? productThumbPictureSize)
     {
-        var productIds = (await _productService.GetProductById(productId)).RelatedProducts.OrderBy(x => x.DisplayOrder)
-            .Select(x => x.ProductId2).ToArray();
+        //a product deleted meanwhile, or one the customer may not see, has none
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
+        var productIds = (product?.RelatedProducts ?? []).OrderBy(x => x.DisplayOrder)
+            .Select(x => x.ProductId2).OfType<string>().ToArray();
 
         //load products
         var products = await _productService.GetProductsByIds(productIds, _contextAccessor.CatalogAccess());
@@ -143,11 +144,12 @@ public class ProductController : BasePublicController
 
     #region Email a friend
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [DenySystemAccount]
     public virtual async Task<IActionResult> ProductEmailAFriend(ProductEmailAFriendModel model)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product is not { Published: true } || !_catalogSettings.EmailAFriendEnabled)
             return Content("");
 
@@ -187,11 +189,12 @@ public class ProductController : BasePublicController
 
     #region Ask question
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [DenySystemAccount]
     public virtual async Task<IActionResult> AskQuestionOnProduct(ProductAskQuestionSimpleModel model)
     {
-        var product = await _productService.GetProductById(model.Id);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.Id });
         if (product is not { Published: true } || !_catalogSettings.AskQuestionOnProduct)
             return Json(new {
                 success = false,
@@ -234,27 +237,43 @@ public class ProductController : BasePublicController
 
     #region Calendar
 
-    [HttpPost]
-    public virtual async Task<IActionResult> GetDatesForMonth(string productId, int month, string parameter, int year,
+    /// <summary>
+    ///     What the customer can book of a reservation product between two store dates (yyyy-MM-dd, both included): by
+    ///     days, a year at most, each date a range starts on with the first and last end date it can take; by
+    ///     minutes or hours, a month at most, each date with its free slots. A cart item edited keeps its own slots.
+    /// </summary>
+    [HttpGet]
+    public virtual async Task<IActionResult> ReservationAvailability(string productId, DateTime from, DateTime to,
+        string? parameter, string? shoppingCartItemId,
         [FromServices] IProductReservationService productReservationService)
     {
-        var allReservations = await productReservationService.GetProductReservationsByProductId(productId, true, null);
-        var query = allReservations.Where(
-            x => x.Date.Month == month && x.Date.Year == year && x.Date >= DateTime.UtcNow);
-        if (!string.IsNullOrEmpty(parameter)) query = query.Where(x => x.Parameter == parameter);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
+        if (product is not { ProductTypeId: ProductType.Reservation })
+            return Json(Array.Empty<object>());
 
-        var reservations = query.ToList();
-        var inCart = (await _shoppingCartService.GetCurrentCart(_contextAccessor))
-            .Where(x => !string.IsNullOrEmpty(x.ReservationId)).ToList();
-        foreach (var cartItem in inCart)
-        {
-            var match = reservations.FirstOrDefault(x => x.Id == cartItem.ReservationId);
-            if (match != null) reservations.Remove(match);
-        }
+        //the slots of a month by minutes or hours are already many to read at once
+        var maxDates = product.IntervalUnitId == IntervalUnit.Day ? 366 : 31;
+        //a range by days is read on by up to a year past the last date
+        if (to.Year > 9997 || to < from || (to - from).TotalDays >= maxDates)
+            return Json(Array.Empty<object>());
 
-        var toReturn = reservations.GroupBy(x => x.Date).Select(x => x.First()).ToList();
+        var dates = await productReservationService.GetAvailability(product,
+            _contextAccessor.WorkContext.CurrentCustomer, from, to, parameter, shoppingCartItemId);
 
-        return Json(toReturn);
+        //store dates and times as written, whatever the time zone of the browser
+        if (product.IntervalUnitId == IntervalUnit.Day)
+            return Json(dates.Select(x => new {
+                Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                FirstEndDate = x.FirstEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                LastEndDate = x.LastEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            }));
+
+        return Json(dates.Select(x => new {
+            Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            Slots = x.Slots.Select(s => new {
+                s.Id, Time = s.Time.ToString("HH:mm", CultureInfo.InvariantCulture), s.Parameter, s.Duration
+            })
+        }));
     }
 
     #endregion
@@ -265,8 +284,6 @@ public class ProductController : BasePublicController
     private readonly IContextAccessor _contextAccessor;
     private readonly IRequestTranslationService _translationService;
     private readonly IRecentlyViewedProductsService _recentlyViewedProductsService;
-    private readonly IShoppingCartService _shoppingCartService;
-    private readonly IAclService _aclService;
     private readonly IPermissionService _permissionService;
     private readonly IMediator _mediator;
     private readonly CatalogSettings _catalogSettings;
@@ -298,33 +315,11 @@ public class ProductController : BasePublicController
     [HttpGet]
     public virtual async Task<ActionResult<ProductDetailsModel>> ProductDetails(string productId)
     {
-        var product = await _productService.GetProductById(productId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
         if (product == null)
             return NotFound();
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
-
-        //published?
-        if (!_catalogSettings.AllowViewUnpublishedProductPage)
-            //Check whether the current user has a "Manage catalog" permission
-            //It allows him to preview a product before publishing
-            if (!product.Published && !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-                return NotFound();
-
-        //ACL (access control list)
-        if (!_aclService.Authorize(product, customer))
-            return NotFound();
-
-        //Store access
-        if (!_aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id))
-            return NotFound();
-
-        //availability dates
-        //Check whether the current user has a "Manage catalog" permission
-        //It allows him to preview a product outside its availability window
-        if (!product.IsAvailable() && product.ProductTypeId != ProductType.Auction &&
-            !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-            return NotFound();
 
         //visible individually?
         if (!product.VisibleIndividually)
@@ -368,7 +363,7 @@ public class ProductController : BasePublicController
     [HttpPost]
     public virtual async Task<ActionResult<ProductDetailsModel>> ProductDetails_AttributeChange(ProductModel model)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product == null)
             return new JsonResult("");
 
@@ -402,7 +397,7 @@ public class ProductController : BasePublicController
     public virtual async Task<IActionResult> ProductDetails_WarehouseChange(ProductModel model,
         [FromServices] IStockQuantityService stockQuantityService)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product == null)
             return new JsonResult("");
 
@@ -413,11 +408,12 @@ public class ProductController : BasePublicController
         });
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     public virtual async Task<IActionResult> UploadFileProductAttribute(string attributeId, string productId, IFormFile file,
         [FromServices] IDownloadService downloadService)
     {
-        var product = await _productService.GetProductById(productId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
         if (product == null)
             return Json(new {
                 success = false,
@@ -495,7 +491,7 @@ public class ProductController : BasePublicController
     [HttpGet]
     public virtual async Task<IActionResult> QuickView(string productId)
     {
-        var product = await _productService.GetProductById(productId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productId });
         if (product == null)
             return Json(new {
                 success = false,
@@ -503,40 +499,6 @@ public class ProductController : BasePublicController
             });
 
         var customer = _contextAccessor.WorkContext.CurrentCustomer;
-
-        //published?
-        if (!_catalogSettings.AllowViewUnpublishedProductPage)
-            //Check whether the current user has a "Manage catalog" permission
-            //It allows him to preview a product before publishing
-            if (!product.Published && !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-                return Json(new {
-                    success = false,
-                    message = "No product found with the specified ID"
-                });
-
-        //ACL (access control list)
-        if (!_aclService.Authorize(product, customer))
-            return Json(new {
-                success = false,
-                message = "No product found with the specified ID"
-            });
-
-        //Store access
-        if (!_aclService.Authorize(product, _contextAccessor.StoreContext.CurrentStore.Id))
-            return Json(new {
-                success = false,
-                message = "No product found with the specified ID"
-            });
-
-        //availability dates
-        //Check whether the current user has a "Manage catalog" permission
-        //It allows him to preview a product outside its availability window
-        if (!product.IsAvailable() && product.ProductTypeId != ProductType.Auction &&
-            !await _permissionService.Authorize(StandardPermission.ManageProducts, customer))
-            return Json(new {
-                success = false,
-                message = "No product found with the specified ID"
-            });
 
         //visible individually?
         if (!product.VisibleIndividually)
@@ -584,12 +546,13 @@ public class ProductController : BasePublicController
 
     #region Product reviews
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [DenySystemAccount]
     public virtual async Task<IActionResult> ProductReviews(
         ProductReviewsModel model)
     {
-        var product = await _productService.GetProductById(model.ProductId);
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = model.ProductId });
         if (product is not { Published: true } || !product.AllowCustomerReviews)
             return Content("");
 
@@ -665,9 +628,13 @@ public class ProductController : BasePublicController
         [FromServices] IGroupService groupService,
         [FromServices] IProductReviewService productReviewService)
     {
+        //the review may have been deleted while the page was open, or be on a product the customer may not see
         var productReview = await productReviewService.GetProductReviewById(productReviewId);
         if (productReview == null)
-            throw new ArgumentException("No product review found with the specified id");
+            return NotFound();
+        var product = await _mediator.Send(new GetStorefrontProduct { ProductId = productReview.ProductId });
+        if (product == null)
+            return NotFound();
 
         if (await groupService.IsGuest(_contextAccessor.WorkContext.CurrentCustomer) &&
             !_catalogSettings.AllowAnonymousUsersToReviewProduct)

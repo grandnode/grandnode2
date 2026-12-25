@@ -1,12 +1,15 @@
 using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Common.Pdf;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain;
+using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
+using Grand.Domain.Media;
 using Grand.Domain.Orders;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Mapper;
@@ -30,6 +33,13 @@ namespace Grand.Web.Admin.Tests.Controllers;
 [TestClass]
 public class BaseOrderManagementControllerTests
 {
+    //the "Result" flag of an anonymous JSON answer
+    private static bool Result(JsonResult json)
+    {
+        return json.Value?.GetType().GetProperty("Result")?.GetValue(json.Value) as bool?
+               ?? throw new AssertFailedException("The JSON answer has no Result flag");
+    }
+
     private class TestOrderManagementController(
         IOrderViewModelService orderViewModelService,
         IOrderService orderService,
@@ -41,10 +51,11 @@ public class BaseOrderManagementControllerTests
         IAdminDataScope<Order> scope,
         IOrderNoteViewModelService orderNoteViewModelService,
         IOrderAddressViewModelService orderAddressViewModelService,
-        IOrderProductViewModelService orderProductViewModelService)
+        IOrderProductViewModelService orderProductViewModelService,
+        IPaymentTransactionService paymentTransactionService)
         : BaseOrderManagementController(orderViewModelService, orderService, orderStatusService,
             translationService, contextAccessor, pdfService, mediator, scope, orderNoteViewModelService,
-            orderAddressViewModelService, orderProductViewModelService);
+            orderAddressViewModelService, orderProductViewModelService, paymentTransactionService);
 
     private TestOrderManagementController _controller;
     private Mock<IOrderService> _orderServiceMock;
@@ -56,6 +67,7 @@ public class BaseOrderManagementControllerTests
     private Mock<IOrderStatusService> _orderStatusServiceMock;
     private Mock<IRequestTranslationService> _translationServiceMock;
     private Mock<IOrderViewModelService> _orderViewModelServiceMock;
+    private Mock<IPaymentTransactionService> _paymentTransactionServiceMock = new();
     private Grand.Domain.Customers.Customer _staff;
 
     private Order OrderInScope(bool inScope = true)
@@ -83,7 +95,7 @@ public class BaseOrderManagementControllerTests
     {
         OrderInScope(false);
 
-        var result = await _controller.DecideApproval("o1", true, null);
+        var result = await _controller.DecideApproval("o1", true, null!);
 
         Assert.AreEqual("List", ((RedirectToActionResult)result).ActionName);
         NoCommandWasSent();
@@ -94,7 +106,7 @@ public class BaseOrderManagementControllerTests
     {
         OrderInScope();
 
-        var result = await _controller.DecideApproval("o1", null, null);
+        var result = await _controller.DecideApproval("o1", null, null!);
 
         Assert.AreEqual("Edit", ((RedirectToActionResult)result).ActionName);
         NoCommandWasSent();
@@ -122,7 +134,7 @@ public class BaseOrderManagementControllerTests
         OrderInScope();
         CommandAnswers(true);
 
-        await _controller.DecideApproval("o1", false, null);
+        await _controller.DecideApproval("o1", false, "");
 
         _mediatorMock.Verify(m => m.Send(It.Is<DecideStoreOrderApprovalCommand>(c => !c.Approve),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -135,7 +147,7 @@ public class BaseOrderManagementControllerTests
         OrderInScope();
         CommandAnswers(false);
 
-        await _controller.DecideApproval("o1", true, null);
+        await _controller.DecideApproval("o1", true, "");
 
         _translationServiceMock.Verify(t => t.GetResource("Admin.Orders.Approval.Refused"), Times.Once);
         _translationServiceMock.Verify(t => t.GetResource("Admin.Orders.Approval.Approved"), Times.Never);
@@ -147,7 +159,7 @@ public class BaseOrderManagementControllerTests
         //the popup loads this over ajax: a redirect would put the whole Edit page inside it
         var order = OrderInScope();
         _orderViewModelServiceMock.Setup(s => s.PrepareOrderApprovalDecisionModel(order))
-            .ReturnsAsync((OrderApprovalDecisionModel)null);
+            .ReturnsAsync((OrderApprovalDecisionModel?)null);
 
         var result = await _controller.DecideApprovalPopup("o1");
 
@@ -177,8 +189,7 @@ public class BaseOrderManagementControllerTests
         Assert.AreSame(model, ((ViewResult)result).Model);
     }
 
-    [TestInitialize]
-    public void Setup()
+    public BaseOrderManagementControllerTests()
     {
         _orderServiceMock = new Mock<IOrderService>();
         _orderNoteViewModelServiceMock = new Mock<IOrderNoteViewModelService>();
@@ -205,7 +216,8 @@ public class BaseOrderManagementControllerTests
             _orderStatusServiceMock.Object, _translationServiceMock.Object,
             contextAccessor.Object, new Mock<IPdfService>().Object,
             _mediatorMock.Object, _scopeMock.Object, _orderNoteViewModelServiceMock.Object,
-            _orderAddressViewModelServiceMock.Object, _orderProductViewModelServiceMock.Object);
+            _orderAddressViewModelServiceMock.Object, _orderProductViewModelServiceMock.Object,
+            _paymentTransactionServiceMock.Object);
 
         var httpContext = new DefaultHttpContext();
         var loggerFactoryMock = new Mock<ILoggerFactory>();
@@ -313,6 +325,24 @@ public class BaseOrderManagementControllerTests
     }
 
     [TestMethod]
+    public async Task ChangeOrderStatus_OrderCancelled_RefusesWithoutUpdate()
+    {
+        var order = new Order { Id = "o1", OrderStatusId = (int)OrderStatusSystem.Cancelled };
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        var result = await _controller.ChangeOrderStatus("o1",
+            new OrderModel { OrderStatusId = (int)OrderStatusSystem.Processing });
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        Assert.AreEqual((int)OrderStatusSystem.Cancelled, order.OrderStatusId);
+        _translationServiceMock.Verify(
+            t => t.GetResource("Admin.Orders.Fields.OrderStatus.Change.Cancelled"), Times.Once);
+        _orderServiceMock.Verify(s => s.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        _orderServiceMock.Verify(s => s.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task ChangeOrderStatus_OrdinaryChange_UpdatesOrder()
     {
         var order = new Order { Id = "o1", OrderStatusId = (int)OrderStatusSystem.Pending };
@@ -365,6 +395,7 @@ public class BaseOrderManagementControllerTests
 
         Assert.AreEqual("List", (result as RedirectToActionResult)?.ActionName);
         _orderServiceMock.Verify(s => s.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        _paymentTransactionServiceMock.Verify(s => s.SyncAmountWithOrder(It.IsAny<Order>()), Times.Never);
     }
 
     [TestMethod]
@@ -377,9 +408,29 @@ public class BaseOrderManagementControllerTests
         var model = new OrderModel { OrderTotalValue = 99.0, CurrencyRate = 1.0 };
         var result = await _controller.EditOrderTotals("o1", model);
 
-        Assert.AreEqual("o1", (result as RedirectToActionResult)?.RouteValues["id"]);
+        Assert.AreEqual("o1", (result as RedirectToActionResult)?.RouteValues?["id"]);
         Assert.AreEqual(99.0, order.OrderTotal);
         _orderServiceMock.Verify(s => s.InsertOrderNote(It.Is<OrderNote>(n => n.Note == "Order totals have been edited")), Times.Once);
+        //the payment transaction takes the edited total
+        _paymentTransactionServiceMock.Verify(s => s.SyncAmountWithOrder(It.Is<Order>(o => o == order && o.OrderTotal == 99.0)),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task EditOrderTotals_InvalidModel_RefusesWithoutUpdate()
+    {
+        var order = OrderInScope();
+        order.CurrencyRate = 1.5;
+        order.OrderTotal = 10.0;
+        _controller.ModelState.AddModelError(nameof(OrderModel.CurrencyRate), "Exchange rate must be greater than 0.");
+
+        var result = await _controller.EditOrderTotals("o1", new OrderModel { OrderTotalValue = 99.0, CurrencyRate = 0 });
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        Assert.AreEqual(1.5, order.CurrencyRate);
+        Assert.AreEqual(10.0, order.OrderTotal);
+        _orderServiceMock.Verify(s => s.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        _orderServiceMock.Verify(s => s.InsertOrderNote(It.IsAny<OrderNote>()), Times.Never);
     }
 
     [TestMethod]
@@ -434,6 +485,61 @@ public class BaseOrderManagementControllerTests
         Assert.AreEqual("List", (result as RedirectToActionResult)?.ActionName);
     }
 
+    private static (Order, OrderItem, Mock<IDownloadService>) LicenseSetUp(string? licenseDownloadId,
+        params (string Id, string ReferenceId)[] downloads)
+    {
+        var orderItem = new OrderItem { Id = "i1", LicenseDownloadId = licenseDownloadId };
+        var order = new Order { Id = "o1" };
+        order.OrderItems.Add(orderItem);
+        var downloadServiceMock = new Mock<IDownloadService>();
+        foreach (var (id, referenceId) in downloads)
+            downloadServiceMock.Setup(s => s.GetDownloadById(id, false)).ReturnsAsync(new Download
+                { Id = id, DownloadType = DownloadType.Order, ReferenceId = referenceId });
+        return (order, orderItem, downloadServiceMock);
+    }
+
+    [TestMethod]
+    public async Task UploadLicenseFilePopupPost_ForeignDownload_KeepsTheStoredLicense()
+    {
+        var (order, orderItem, downloads) = LicenseSetUp("own", ("own", "i1"), ("foreign", "i2"));
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        await _controller.UploadLicenseFilePopup(
+            new OrderModel.UploadLicenseModel { OrderId = "o1", OrderItemId = "i1", LicenseDownloadId = "foreign" },
+            downloads.Object);
+
+        Assert.AreEqual("own", orderItem.LicenseDownloadId);
+    }
+
+    [TestMethod]
+    public async Task UploadLicenseFilePopupPost_ForeignDownloadOnItemWithoutLicense_StaysEmpty()
+    {
+        var (order, orderItem, downloads) = LicenseSetUp(null, ("foreign", "i2"));
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        await _controller.UploadLicenseFilePopup(
+            new OrderModel.UploadLicenseModel { OrderId = "o1", OrderItemId = "i1", LicenseDownloadId = "foreign" },
+            downloads.Object);
+
+        Assert.IsNull(orderItem.LicenseDownloadId);
+    }
+
+    [TestMethod]
+    public async Task UploadLicenseFilePopupPost_FileUploadedForTheItem_IsTaken()
+    {
+        var (order, orderItem, downloads) = LicenseSetUp(null, ("up", "i1"));
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+
+        await _controller.UploadLicenseFilePopup(
+            new OrderModel.UploadLicenseModel { OrderId = "o1", OrderItemId = "i1", LicenseDownloadId = "up" },
+            downloads.Object);
+
+        Assert.AreEqual("up", orderItem.LicenseDownloadId);
+    }
+
     [TestMethod]
     public async Task DeleteLicenseFilePopup_Authorized_ClearsLicenseAndRedirectsToEdit()
     {
@@ -479,7 +585,7 @@ public class BaseOrderManagementControllerTests
 
         var redirect = result as RedirectToActionResult;
         Assert.AreEqual("Edit", redirect?.ActionName);
-        Assert.AreEqual("o1", redirect?.RouteValues["id"]);
+        Assert.AreEqual("o1", redirect?.RouteValues?["id"]);
     }
 
     [TestMethod]
@@ -495,9 +601,53 @@ public class BaseOrderManagementControllerTests
 
         var redirect = result as RedirectToActionResult;
         Assert.AreEqual("AddProductToOrder", redirect?.ActionName);
-        Assert.AreEqual("o1", redirect?.RouteValues["orderId"]);
+        Assert.AreEqual("o1", redirect?.RouteValues?["orderId"]);
         _orderProductViewModelServiceMock.Verify(v => v.AddProductToOrderDetails(It.IsAny<Order>(),
             It.IsAny<Product>(), It.IsAny<AddProductToOrderModel>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task AddProductToOrderDetailsPost_OrderCancelled_RedirectsToEdit_NothingAdded()
+    {
+        var order = new Order { Id = "o1", OrderStatusId = (int)OrderStatusSystem.Cancelled };
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+        var (productService, aclService) = ProductInScope("p1", true);
+
+        var result = await _controller.AddProductToOrderDetails(
+            new AddProductToOrderModel("o1", "p1", 0, 0, 1, 0), productService, aclService);
+
+        Assert.AreEqual("Edit", (result as RedirectToActionResult)?.ActionName);
+        _orderProductViewModelServiceMock.Verify(v => v.AddProductToOrderDetails(It.IsAny<Order>(),
+            It.IsAny<Product>(), It.IsAny<AddProductToOrderModel>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task AddProductToOrderDetailsPost_Warnings_ShowsTheReservationPostedAgain()
+    {
+        var order = new Order { Id = "o1" };
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
+        _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
+        _orderProductViewModelServiceMock
+            .Setup(v => v.AddProductToOrderDetails(order, It.IsAny<Product>(), It.IsAny<AddProductToOrderModel>()))
+            .ReturnsAsync(new List<string> { "MinimumDays" });
+        _orderProductViewModelServiceMock.Setup(v => v.PrepareAddProductToOrderModel(order, It.IsAny<Product>()))
+            .ReturnsAsync(new OrderModel.AddOrderProductModel.ProductDetailsModel());
+        var (productService, aclService) = ProductInScope("p1", true);
+
+        var result = await _controller.AddProductToOrderDetails(
+            new AddProductToOrderModel("o1", "p1", 0, 0, 1, 0) {
+                ReservationId = "r1", ReservationDate = "2030-01-08", ReservationStartDate = "2030-01-09",
+                ReservationEndDate = "2030-01-10"
+            }, productService, aclService);
+
+        var model = (result as ViewResult)?.Model as OrderModel.AddOrderProductModel.ProductDetailsModel;
+        Assert.IsNotNull(model);
+        CollectionAssert.AreEqual(new[] { "MinimumDays" }, model.Warnings);
+        Assert.AreEqual("r1", model.ReservationId);
+        Assert.AreEqual("2030-01-08", model.ReservationDate);
+        Assert.AreEqual("2030-01-09", model.ReservationStartDate);
+        Assert.AreEqual("2030-01-10", model.ReservationEndDate);
     }
 
     [TestMethod]
@@ -643,7 +793,7 @@ public class BaseOrderManagementControllerTests
         var order = new Order { Id = "o1", BillingAddress = new Grand.Domain.Common.Address { Id = "a1", City = "Saved" } };
         _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
         _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(true);
-        Grand.Domain.Common.Address shown = null;
+        Grand.Domain.Common.Address? shown = null;
         _orderAddressViewModelServiceMock
             .Setup(v => v.PrepareOrderAddressModel(order, It.IsAny<Grand.Domain.Common.Address>()))
             .Callback<Order, Grand.Domain.Common.Address>((_, a) => shown = a)
@@ -671,7 +821,7 @@ public class BaseOrderManagementControllerTests
     [TestMethod]
     public async Task OrderNotesSelect_NotFound_ThrowsArgumentException()
     {
-        _orderServiceMock.Setup(s => s.GetOrderById("missing")).ReturnsAsync((Order)null);
+        _orderServiceMock.Setup(s => s.GetOrderById("missing")).ReturnsAsync((Order?)null);
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(
             () => _controller.OrderNotesSelect("missing", new Grand.Web.Common.DataSource.DataSourceRequest()));
@@ -698,14 +848,15 @@ public class BaseOrderManagementControllerTests
         _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync(order);
         _scopeMock.Setup(s => s.HasAccess(order)).ReturnsAsync(false);
 
-        var result = await _controller.OrderNoteAdd("o1", null, false, "msg");
+        var result = await _controller.OrderNoteAdd("o1", "", false, "msg");
 
         var json = result as JsonResult;
         Assert.IsNotNull(json);
-        Assert.IsFalse((bool)json.Value.GetType().GetProperty("Result").GetValue(json.Value));
+        Assert.IsNotNull(json.Value);
+        Assert.IsFalse(Result(json));
         _orderNoteViewModelServiceMock.Verify(v => v.InsertOrderNote(It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
     }
-    private static object GridErrors(IActionResult result) =>
+    private static object? GridErrors(IActionResult result) =>
         ((result as JsonResult)?.Value as Grand.Web.Common.DataSource.DataSourceResult)?.Errors;
 
     private Order OrderWithItem(OrderItem item, int status = (int)OrderStatusSystem.Pending)

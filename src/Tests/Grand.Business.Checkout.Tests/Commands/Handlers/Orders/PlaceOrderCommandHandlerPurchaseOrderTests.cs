@@ -38,8 +38,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
     private TestHandler _handler;
     private Mock<IPaymentProvider> _provider;
 
-    [TestInitialize]
-    public void Init()
+    public PlaceOrderCommandHandlerPurchaseOrderTests()
     {
         var placementService = new Mock<IOrderPlacementService>();
         var translation = new Mock<ITranslationService>();
@@ -56,6 +55,8 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
             Host = new DomainHost { Url = "https://shop.example/" }
         };
         _details = new PlaceOrderContainer {
+            Host = new DomainHost(),
+            WorkingLanguage = new Language(),
             Context = context,
             Customer = customer,
             Store = store,
@@ -97,6 +98,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
         var result = await _handler.Handle(_command, CancellationToken.None);
 
         Assert.IsEmpty(result.Errors);
+        Assert.IsNotNull(_handler.LastHeader);
         Assert.AreEqual("PO-2026/17", _handler.LastHeader.PurchaseOrderNumber);
     }
 
@@ -108,6 +110,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
         var result = await _handler.Handle(_command, CancellationToken.None);
 
         Assert.IsEmpty(result.Errors);
+        Assert.IsNotNull(_handler.LastHeader);
         Assert.IsNull(_handler.LastHeader.PurchaseOrderNumber);
     }
 
@@ -120,6 +123,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
         var result = await _handler.Handle(_command, CancellationToken.None);
 
         Assert.IsEmpty(result.Errors);
+        Assert.IsNotNull(_handler.LastHeader);
         Assert.IsNull(_handler.LastHeader.PurchaseOrderNumber);
     }
 
@@ -132,6 +136,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
         var result = await _handler.Handle(_command, CancellationToken.None);
 
         Assert.IsEmpty(result.Errors);
+        Assert.IsNotNull(_handler.LastHeader);
         Assert.AreEqual(due, _handler.LastHeader.PaymentDueDateUtc);
     }
 
@@ -141,6 +146,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
         var result = await _handler.Handle(_command, CancellationToken.None);
 
         Assert.IsEmpty(result.Errors);
+        Assert.IsNotNull(_handler.LastHeader);
         Assert.IsNull(_handler.LastHeader.PaymentDueDateUtc);
     }
 
@@ -152,7 +158,8 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
             Mock<ITranslationService> translation, Mock<IPaymentService> paymentService) : base(new Mock<IOrderService>().Object,
             new Mock<ILanguageService>().Object, new Mock<IProductService>().Object,
             new Mock<IInventoryManageService>().Object, paymentService.Object,
-            new Mock<IPaymentTransactionService>().Object, new Mock<ILogger<PlaceOrderCommandHandler>>().Object,
+            new Mock<IPaymentTransactionService>().Object, new Mock<IPaymentTransactionHistoryService>().Object,
+            new Mock<ILogger<PlaceOrderCommandHandler>>().Object,
             new Mock<IOrderCalculationService>().Object, new Mock<IShoppingCartSubTotalService>().Object,
             new Mock<IShoppingCartShippingService>().Object, new Mock<IShoppingCartTaxService>().Object,
             new Mock<IPricingService>().Object, new Mock<IProductAttributeFormatter>().Object,
@@ -163,7 +170,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
             new Mock<ICurrencyService>().Object, new Mock<IAffiliateService>().Object, mediator.Object,
             new Mock<IProductReservationService>().Object, new Mock<IAuctionService>().Object,
             new Mock<ICountryService>().Object, new Mock<IShoppingCartValidator>().Object,
-            new Mock<IOrderApprovalService>().Object, placement.Object, Claims(),
+            new Mock<IOrderApprovalService>().Object, placement.Object, Claims(), new InMemoryResourceLock(), new Mock<IRecurringPaymentService>().Object,
             translation.Object, new ShippingSettings(), new ShoppingCartSettings(), new PaymentSettings(),
             new OrderSettings(), new OidcLoginConfig(), new TaxSettings())
         {
@@ -172,7 +179,7 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
 
         public int PaymentCalls { get; private set; }
         public DateTime? PaymentDueDateUtc { get; set; }
-        public Order LastHeader { get; private set; }
+        public Order? LastHeader { get; private set; }
 
         protected override Task<PlaceOrderContainer> PreparePlaceOrderDetails(PlaceOrderCommand command)
         {
@@ -182,15 +189,16 @@ public class PlaceOrderCommandHandlerPurchaseOrderTests
         private static ICheckoutClaimService Claims()
         {
             var claims = new Mock<ICheckoutClaimService>();
-            claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>()))
-                .ReturnsAsync(new CheckoutClaim { Succeeded = true });
+            claims.Setup(x => x.Claim(It.IsAny<PlaceOrderContainer>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyDictionary<string, string>>()))
+                .ReturnsAsync(new CheckoutClaim { CustomerId = "", OrderCode = "", OrderId = "", StoreId = "", Succeeded = true });
             return claims.Object;
         }
 
         protected override Task<PaymentTransaction> PreparePaymentTransaction(PlaceOrderContainer details)
         {
             return Task.FromResult(new PaymentTransaction {
-                Id = "tx", StoreId = "store", PaymentMethodSystemName = details.PaymentMethodSystemName
+                Id = "tx", StoreId = "store", OrderCode = "code", PaymentMethodSystemName = details.PaymentMethodSystemName
             });
         }
 

@@ -45,7 +45,9 @@ public class RequestCustomerResolversTests
 
         var resolver = new AllowAnonymousCustomerResolver(AccessorWith(context), customers.Object);
 
-        Assert.AreEqual("anonymous", (await resolver.Resolve()).Id);
+        var customer = await resolver.Resolve();
+        Assert.IsNotNull(customer);
+        Assert.AreEqual("anonymous", customer.Id);
     }
 
     [TestMethod]
@@ -66,7 +68,9 @@ public class RequestCustomerResolversTests
 
         var resolver = new CookieCustomerResolver(authentication.Object);
 
-        Assert.AreEqual("cookie", (await resolver.Resolve()).Id);
+        var customer = await resolver.Resolve();
+        Assert.IsNotNull(customer);
+        Assert.AreEqual("cookie", customer.Id);
     }
 
     [TestMethod]
@@ -105,6 +109,37 @@ public class RequestCustomerResolversTests
             Mock.Of<IGroupService>());
 
         Assert.AreSame(guest, await resolver.Resolve());
+        authentication.Verify(a => a.SetCustomerGuid(It.IsAny<Guid>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task GuestCookie_LegacyBareGuidOfExistingGuest_ResolvesAndRewritesCookie()
+    {
+        var guid = Guid.NewGuid();
+        var guest = new Customer { Id = "guest", CustomerGuid = guid, Active = true };
+        var authentication = new Mock<IGrandAuthenticationService>();
+        authentication.Setup(a => a.GetLegacyCustomerGuid()).ReturnsAsync(guid.ToString());
+        var customers = new Mock<ICustomerService>();
+        customers.Setup(c => c.GetCustomerByGuid(guid)).ReturnsAsync(guest);
+
+        var resolver = new GuestCookieCustomerResolver(authentication.Object, customers.Object,
+            Mock.Of<IGroupService>());
+
+        Assert.AreSame(guest, await resolver.Resolve());
+        authentication.Verify(a => a.SetCustomerGuid(guid), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task GuestCookie_LegacyBareGuidWithoutGuest_ReturnsNull_CookieNotRewritten()
+    {
+        var authentication = new Mock<IGrandAuthenticationService>();
+        authentication.Setup(a => a.GetLegacyCustomerGuid()).ReturnsAsync(Guid.NewGuid().ToString());
+
+        var resolver = new GuestCookieCustomerResolver(authentication.Object, Mock.Of<ICustomerService>(),
+            Mock.Of<IGroupService>());
+
+        Assert.IsNull(await resolver.Resolve());
+        authentication.Verify(a => a.SetCustomerGuid(It.IsAny<Guid>()), Times.Never);
     }
 
     [TestMethod]
@@ -153,7 +188,9 @@ public class RequestCustomerResolversTests
         var resolver = new SearchEngineCustomerResolver(classifier.Object, customers.Object,
             AccessorWith(new DefaultHttpContext()));
 
-        Assert.AreEqual("crawler", (await resolver.Resolve()).Id);
+        var customer = await resolver.Resolve();
+        Assert.IsNotNull(customer);
+        Assert.AreEqual("crawler", customer.Id);
     }
 
     [TestMethod]
@@ -193,7 +230,9 @@ public class RequestCustomerResolversTests
         var resolver = new ApiUserCustomerResolver(Mock.Of<IApiAuthenticationService>(), AccessorWith(context),
             customers.Object);
 
-        Assert.AreEqual("anonymous", (await resolver.Resolve()).Id);
+        var customer = await resolver.Resolve();
+        Assert.IsNotNull(customer);
+        Assert.AreEqual("anonymous", customer.Id);
     }
 
     [TestMethod]
@@ -220,7 +259,9 @@ public class RequestCustomerResolversTests
         var resolver = new ApiUserCustomerResolver(api.Object, AccessorWith(new DefaultHttpContext()),
             Mock.Of<ICustomerService>());
 
-        Assert.AreEqual("api", (await resolver.Resolve()).Id);
+        var customer = await resolver.Resolve();
+        Assert.IsNotNull(customer);
+        Assert.AreEqual("api", customer.Id);
     }
 
     [TestMethod]
@@ -257,7 +298,7 @@ public class RequestCustomerResolversTests
         customers.Verify(c => c.GetCustomerByGuid(It.IsAny<Guid>()), Times.Never);
     }
 
-    private static IHttpContextAccessor AccessorWith(HttpContext context)
+    private static IHttpContextAccessor AccessorWith(HttpContext? context)
     {
         var accessor = new Mock<IHttpContextAccessor>();
         accessor.Setup(a => a.HttpContext).Returns(context);

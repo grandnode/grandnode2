@@ -30,7 +30,7 @@
                 </colgroup>
                 <thead>
                 <tr>
-                    <th v-if="vmorder.cart.IsAllowOnHold && vmorder.cart.IsEditable" class="cart text-center"></th>
+                    <th v-if="vmorder.cart.IsAllowOnHold && vmorder.cart.IsEditable" class="cart text-center"><span class="visually-hidden">@Loc["ShoppingCart.KeepInCart"]</span></th>
                     <th v-if="vmorder.cart.ShowProductImages" class="product-picture text-center">
                         @Loc["ShoppingCart.Image"]
                     </th>
@@ -55,7 +55,7 @@
                 <tr v-for="item in vmorder.cart.Items" :key="item.Id">
                     <td v-if="vmorder.cart.IsAllowOnHold && vmorder.cart.IsEditable" class="onhold-cart">
                         <label class="form-check form-switch mb-0 d-flex justify-content-center">
-                            <input :id="'checkbox_' + item.Id" type="checkbox" :checked="item.IsCart" class="form-check-input changeshoppingcartitem" v-on:change="vmorder.updateCartType(item.Id, !item.IsCart)"/>
+                            <input :id="'checkbox_' + item.Id" type="checkbox" :checked="item.IsCart" class="form-check-input changeshoppingcartitem" aria-label="@Loc["ShoppingCart.KeepInCart"]" v-on:change="vmorder.updateCartType(item.Id, !item.IsCart)"/>
                             <span class="form-check-label"></span>
                         </label>
                     </td>
@@ -70,17 +70,17 @@
                                 {{item.ProductName}}
                             </a>
                             <div v-if="vmorder.cart.IsEditable && item.AllowItemEditing" class="edit-item">
-                                <a class="btn btn-link" @@click="vmorder.updateOnCart(item.Id)">
+                                <button type="button" class="btn btn-link" aria-label="@Loc["Common.Edit"]" @@click="vmorder.updateOnCart(item.Id)">
                                     <i class="b-icon bi bi-pencil" aria-hidden="true"></i>
-                                </a>
+                                </button>
                             </div>
                         </div>
                         <span v-if="vmorder.cart.ShowSku" class="sku-number">
                             {{item.Sku}}
                         </span>
                         <div v-if="item.AttributeInfo !== ''" v-html="item.AttributeInfo" class="attributes small"></div>
-                        <div v-if="item.WarehouseName !== null" v-html="item.WarehouseName" class="attributes small"></div>
-                        <div v-if="item.VendorName !== null" v-html="item.VendorName" class="attributes small"></div>
+                        <div v-if="item.WarehouseName !== null" class="attributes small">{{item.WarehouseName}}</div>
+                        <div v-if="item.VendorName !== null" class="attributes small">{{item.VendorName}}</div>
                         <div v-if="item.AuctionInfo !== null" v-html="item.AuctionInfo" class="attributes small"></div>
                         <div v-if="item.RecurringInfo !== null" v-html="item.RecurringInfo" class="recurring-info"></div>
                         <div v-if="item.ReservationInfo !== null" v-html="item.ReservationInfo" class="rental-info attributes small"></div>
@@ -99,16 +99,16 @@
                     <td class="quantity">
                         <div v-if="vmorder.cart.IsEditable">
                             <div v-if="item.AllowedQuantities[0]">
-                                <select :id="'itemquantity' + item.Id" :name="'itemquantity' + item.Id" class="form-select form-control qty-dropdown" v-on:change="vmorder.updateQuantity('itemquantity', item.Id)">
+                                <select :id="'itemquantity' + item.Id" :name="'itemquantity' + item.Id" class="form-select form-control qty-dropdown" aria-label="@Loc["ShoppingCart.Quantity"]" v-on:change="vmorder.updateQuantity('itemquantity', item.Id)">
                                     <option v-for="qty in item.AllowedQuantities" :key="qty.Value" :selected="qty.Selected" :value="qty.Value">{{qty.Value}}</option>
                                 </select>
                             </div>
                             <div v-else>
-                                <input :id="'itemquantity' + item.Id" :name="'itemquantity' + item.Id" type="number" v-model="item.Quantity" min="1" v-on:change="vmorder.updateQuantity('itemquantity', item.Id)" class="qty-input form-control text-center"/>
+                                <input :id="'itemquantity' + item.Id" :name="'itemquantity' + item.Id" type="number" v-model="item.Quantity" min="1" aria-label="@Loc["ShoppingCart.Quantity"]" v-on:change="vmorder.updateQuantity('itemquantity', item.Id)" class="qty-input form-control text-center"/>
                             </div>
                         </div>
                         <div v-else>
-                            <input :id="'itemquantity' + item.Id" :name="'itemquantity' + item.Id" type="number" :value="item.Quantity" class="qty-input form-control text-center" readonly/>
+                            <input :id="'itemquantity' + item.Id" :name="'itemquantity' + item.Id" type="number" :value="item.Quantity" class="qty-input form-control text-center" aria-label="@Loc["ShoppingCart.Quantity"]" readonly/>
                         </div>
                     </td>
                     <td class="subtotal">
@@ -126,7 +126,7 @@
                         </div>
                     </td>
                     <td v-if="vmorder.cart.IsEditable" class="remove-from-cart text-center">
-                        <button class="btn btn-link deleteshoppingcartitem" type="button" :data-delete-url="'@Url.RouteUrl("DeleteCartItem")/'+ item.Id +'?shoppingcartpage=True'">
+                        <button class="btn btn-link deleteshoppingcartitem" type="button" aria-label="@Loc["ShoppingCart.Remove"]" :data-delete-url="'@Url.RouteUrl("DeleteCartItem")/'+ item.Id +'?shoppingcartpage=True'">
                             <i class="b-icon bi bi-trash text-danger" aria-hidden="true"></i>
                         </button>
                     </td>
@@ -138,9 +138,10 @@
     @await Component.InvokeAsync("Widget", new { widgetZone = "order_summary_cart_footer" })
 
     <div class="common-buttons btn-group btn-group-sm mb-3">
-        <a onclick="location.href='@(Url.RouteUrl("ClearCart"))'" class="btn btn-danger removeAll-cart-button">
+        @* belongs to clear-cart-form below, so Enter in the cart form never clears the cart *@
+        <button type="submit" form="clear-cart-form" class="btn btn-danger removeAll-cart-button">
             <span>@Loc["shoppingcart.clearcart"]</span>
-        </a>
+        </button>
         <a onclick="location.href=('@(Url.RouteUrl("ContinueShopping"))')" class="btn btn-outline-secondary continue-shopping-button">@Loc["shoppingcart.continueshopping"]</a>
     </div>
 
@@ -193,10 +194,10 @@
                         }
                         else
                         {
-                            <span class="read"
-                                  onclick="window.open('@Url.RouteUrl("PagePopup", new { SystemName = "conditionsofuse" })', 450, 500, true)">
+                            @*a link, not a span with an onclick: the keyboard could not open the terms*@
+                            <a class="read" href="@Url.RouteUrl("PagePopup", new { SystemName = "conditionsofuse" })" target="_blank">
                                 @Loc["Checkout.TermsOfService.Read"]
-                            </span>
+                            </a>
                         }
                         </label>
                     </div>
@@ -242,6 +243,7 @@
 </div>
 </div>
 </form>
+<form asp-route="ClearCart" method="post" id="clear-cart-form"></form>
 </div>
 <div v-else class="no-data alert alert-info text-center">
     @Loc["ShoppingCart.CartIsEmpty"]

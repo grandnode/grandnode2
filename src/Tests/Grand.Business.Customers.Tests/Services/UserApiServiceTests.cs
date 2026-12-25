@@ -17,8 +17,7 @@ public class UserApiServiceTests
     private Mock<IRepository<UserApi>> _repositoryMock;
     private UserApiService _userApiService;
 
-    [TestInitialize]
-    public void Init()
+    public UserApiServiceTests()
     {
         _repositoryMock = new Mock<IRepository<UserApi>>();
         _mediatorMock = new Mock<IMediator>();
@@ -38,6 +37,22 @@ public class UserApiServiceTests
         await _userApiService.InsertUserApi(new UserApi());
         _repositoryMock.Verify(c => c.InsertAsync(It.IsAny<UserApi>()), Times.Once);
         _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityInserted<UserApi>>(), default), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task InsertUserApi_StoresTheEmailInLowerCase()
+    {
+        var user = new UserApi { Email = "Api@Shop.com" };
+        await _userApiService.InsertUserApi(user);
+        _repositoryMock.Verify(c => c.InsertAsync(It.Is<UserApi>(u => u.Email == "api@shop.com")), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateUserApi_StoresTheEmailInLowerCase()
+    {
+        var user = new UserApi { Email = "Api@Shop.com" };
+        await _userApiService.UpdateUserApi(user);
+        _repositoryMock.Verify(c => c.UpdateAsync(It.Is<UserApi>(u => u.Email == "api@shop.com")), Times.Once);
     }
 
     [TestMethod]

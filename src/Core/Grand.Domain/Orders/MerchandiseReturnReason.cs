@@ -12,7 +12,7 @@ public class MerchandiseReturnReason : BaseEntity, ITranslationEntity, IStoreLin
     /// <summary>
     ///     Gets or sets the name
     /// </summary>
-    public string Name { get; set; }
+    public string Name { get; set; } = null!;
 
     /// <summary>
     ///     Gets or sets the display order
@@ -34,4 +34,14 @@ public class MerchandiseReturnReason : BaseEntity, ITranslationEntity, IStoreLin
     /// </summary>
     [AuditReference(typeof(Store))]
     public IList<string> Stores { get; set; } = new List<string>();
+
+    /// <summary>
+    ///     Gets or sets a value indicating whether a return for this reason is shipped at no cost to the customer
+    /// </summary>
+    public bool FreeReturnShipping { get; set; }
+
+    /// <summary>
+    ///     Gets or sets a value indicating whether the customer adds a photo of each item returned for this reason
+    /// </summary>
+    public bool PhotoRequired { get; set; }
 }

@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Products;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Cms;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -7,6 +8,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Blogs;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Infrastructure;
 using Grand.SharedKernel.Extensions;
 using Grand.Web.AdminShared.Extensions;
@@ -82,6 +84,8 @@ public class BlogViewModelService : IBlogViewModelService
     public virtual async Task<BlogPost> InsertBlogPostModel(BlogPostModel model)
     {
         var blogPost = model.ToEntity(_dateTimeService);
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        blogPost.PictureId = "";
 
         //search engine name
         blogPost.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, blogPost, x => x.Title);
@@ -90,9 +94,6 @@ public class BlogViewModelService : IBlogViewModelService
         await _blogService.InsertBlogPost(blogPost);
         await _seNameService.SaveSeName(blogPost);
 
-        //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(blogPost.PictureId, blogPost.Title);
-
         return blogPost;
     }
 
@@ -100,6 +101,8 @@ public class BlogViewModelService : IBlogViewModelService
     {
         var prevPictureId = blogPost.PictureId;
         blogPost = model.ToEntity(blogPost, _dateTimeService);
+        blogPost.PictureId = await _pictureService.AcceptPictureId(blogPost.PictureId, prevPictureId, Reference.Blog,
+            blogPost.Id);
 
         //search engine name
         blogPost.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, blogPost, x => x.Title);
@@ -109,15 +112,10 @@ public class BlogViewModelService : IBlogViewModelService
         await _seNameService.SaveSeName(blogPost);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != blogPost.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, blogPost.PictureId, Reference.Blog, blogPost.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(blogPost.PictureId, blogPost.Title);
+        await _pictureService.UpdatePictureSeoName(blogPost.PictureId, Reference.Blog, blogPost.Id, blogPost.Title);
 
         return blogPost;
     }
@@ -132,8 +130,7 @@ public class BlogViewModelService : IBlogViewModelService
         if (!string.IsNullOrEmpty(filterByBlogPostId))
         {
             //filter comments by blog
-            var blogPost = await _blogService.GetBlogPostById(filterByBlogPostId);
-            comments = await _blogService.GetBlogCommentsByBlogPostId(blogPost.Id);
+            comments = await _blogService.GetBlogCommentsByBlogPostId(filterByBlogPostId);
         }
         else
         {
@@ -151,7 +148,7 @@ public class BlogViewModelService : IBlogViewModelService
                 CustomerId = blogComment.CustomerId
             };
             var customer = await _customerService.GetCustomerById(blogComment.CustomerId);
-            commentModel.CustomerInfo = !string.IsNullOrEmpty(customer.Email)
+            commentModel.CustomerInfo = !string.IsNullOrEmpty(customer?.Email)
                 ? customer.Email
                 : _translationService.GetResource("Admin.Customers.Guest");
             commentModel.CreatedOn = _dateTimeService.ConvertToUserTime(blogComment.CreatedOnUtc, DateTimeKind.Utc);
@@ -232,14 +229,16 @@ public class BlogViewModelService : IBlogViewModelService
 
     public virtual async Task UpdateProductModel(BlogProductModel model)
     {
-        var bp = await _blogService.GetBlogProductById(model.Id);
+        var bp = await _blogService.GetBlogProductById(model.Id)
+                 ?? throw new ArgumentException("No blog product found with the specified id");
         bp.DisplayOrder = model.DisplayOrder;
         await _blogService.UpdateBlogProduct(bp);
     }
 
     public virtual async Task DeleteProductModel(string id)
     {
-        var bp = await _blogService.GetBlogProductById(id);
+        var bp = await _blogService.GetBlogProductById(id)
+                 ?? throw new ArgumentException("No blog product found with the specified id");
         await _blogService.DeleteBlogProduct(bp);
     }
 }

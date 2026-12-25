@@ -5,7 +5,6 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
-using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Validators;
 using Grand.Web.Models.Customer;
 using Grand.Web.Validators.Customer;
@@ -24,8 +23,7 @@ public class PasswordRecoveryConfirmValidatorExternalSignInTests
     private Mock<IExternalSignInPolicy> _signInPolicy;
     private PasswordRecoveryConfirmValidator _validator;
 
-    [TestInitialize]
-    public void Init()
+    public PasswordRecoveryConfirmValidatorExternalSignInTests()
     {
         _customer = new Customer { Id = "c1", Email = "u@x.com", Active = true };
         _customer.UserFields.Add(new UserField
@@ -44,12 +42,16 @@ public class PasswordRecoveryConfirmValidatorExternalSignInTests
         _signInPolicy = new Mock<IExternalSignInPolicy>();
         _signInPolicy.Setup(x => x.PasswordSignIn(It.IsAny<Customer>(), SignInSurface.Storefront))
             .ReturnsAsync(PasswordSignInDecision.Password);
+        var storeContext = new Mock<IStoreContext>();
+        storeContext.Setup(x => x.CurrentStore).Returns(new Grand.Domain.Stores.Store { Id = "store1" });
+        var contextAccessor = new Mock<IContextAccessor>();
+        contextAccessor.Setup(x => x.StoreContext).Returns(storeContext.Object);
 
         _validator = new PasswordRecoveryConfirmValidator(
             new List<IValidatorConsumer<PasswordRecoveryConfirmModel>>(),
             customerService.Object, groupService.Object,
             new Mock<ICustomerManagerService>().Object, new Mock<ICustomerHistoryPasswordService>().Object,
-            translation.Object, new CustomerSettings(), new Mock<IContextAccessor>().Object, new CustomerConfig(),
+            translation.Object, new CustomerSettings(), contextAccessor.Object,
             _signInPolicy.Object);
     }
 
@@ -62,6 +64,29 @@ public class PasswordRecoveryConfirmValidatorExternalSignInTests
     public async Task ValidLink_Valid()
     {
         Assert.IsTrue((await Validate()).IsValid);
+    }
+
+    //the page does not tell which addresses have an account, nor what state it is in
+    [TestMethod]
+    public async Task UnknownEmail_WrongToken()
+    {
+        var result = await _validator.ValidateAsync(new PasswordRecoveryConfirmModel {
+            Email = "nobody@x.com", Token = Token, NewPassword = "N3w-password", ConfirmNewPassword = "N3w-password"
+        });
+
+        CollectionAssert.AreEqual(new[] { "Account.PasswordRecovery.WrongToken" },
+            result.Errors.Select(e => e.ErrorMessage).ToArray());
+    }
+
+    [TestMethod]
+    public async Task InactiveAccount_WrongToken()
+    {
+        _customer.Active = false;
+
+        var result = await Validate();
+
+        CollectionAssert.AreEqual(new[] { "Account.PasswordRecovery.WrongToken" },
+            result.Errors.Select(e => e.ErrorMessage).ToArray());
     }
 
     //a link sent before the account had to sign in through the provider sets no password any more

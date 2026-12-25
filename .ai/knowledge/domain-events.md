@@ -83,8 +83,9 @@ Plugins extend outbound messages by handling `MessageTokensAddedEvent` rather th
 
 | You want to | Use |
 |---|---|
-| read data for a view | query + handler in `Features/Handlers/` |
-| perform a state change with a result the caller needs | command + handler in `Commands/Handler/` |
+| read or change business data | a business service method — not a request |
+| build a storefront view model | query + handler in `Grand.Web/Features/Handlers/` |
+| run a use case that coordinates several services | command + handler (`.ai/knowledge/architecture.md`, "Grand.Mediator — when to use it") |
 | let unknown code react to a state change | `INotification` published by the owning service |
 | let a plugin extend core behavior without a fork | `INotificationHandler<T>` in the plugin |
 | do slow or retryable work | `IScheduleTask`, triggered by a flag the handler sets |

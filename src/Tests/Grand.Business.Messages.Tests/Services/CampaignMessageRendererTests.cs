@@ -21,8 +21,7 @@ public class CampaignMessageRendererTests
     private Mock<IMediator> _mediatorMock;
     private CampaignMessageRenderer _renderer;
 
-    [TestInitialize]
-    public void Init()
+    public CampaignMessageRendererTests()
     {
         _mediatorMock = new Mock<IMediator>();
         _renderer = new CampaignMessageRenderer(_mediatorMock.Object);
@@ -58,7 +57,8 @@ public class CampaignMessageRendererTests
         };
 
         var result = await _renderer.Render(campaign, new CampaignRecipient {
-            Store = _store, Language = new Language(), EmailAccount = new EmailAccount(), Host = _host
+            Store = _store, Language = new Language(), EmailAccount = new EmailAccount(), Host = _host,
+            Currency = new Currency()
         });
 
         Assert.AreEqual("Subject", result.Subject);

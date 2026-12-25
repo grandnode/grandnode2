@@ -1,5 +1,6 @@
 using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
+using Grand.Business.Core.Utilities.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Messages;
@@ -7,10 +8,10 @@ using Grand.Business.Core.Utilities.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
-using Grand.Infrastructure.Configuration;
 using Grand.Mediator;
 using Grand.Web.Common.Security.Authentication;
 using Grand.Web.Controllers;
+using Grand.Web.Services;
 using Grand.Web.Models.Customer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,7 @@ using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Grand.Web.Common.Localization;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Grand.Web.Tests.Controllers;
 
@@ -35,7 +37,7 @@ public class AccountControllerTwoFactorReturnUrlTests
         public Task LoadAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void Remove(string key) => _data.Remove(key);
         public void Set(string key, byte[] value) => _data[key] = value;
-        public bool TryGetValue(string key, out byte[] value) => _data.TryGetValue(key, out value);
+        public bool TryGetValue(string key, [NotNullWhen(true)] out byte[]? value) => _data.TryGetValue(key, out value);
     }
 
     private Mock<ICustomerManagerService> _manager;
@@ -43,8 +45,7 @@ public class AccountControllerTwoFactorReturnUrlTests
     private AccountController _controller;
     private readonly Customer _customer = new() { Id = "c1", Email = "a@b.c" };
 
-    [TestInitialize]
-    public void Init()
+    public AccountControllerTwoFactorReturnUrlTests()
     {
         _manager = new Mock<ICustomerManagerService>();
         _customers = new Mock<ICustomerService>();
@@ -56,7 +57,7 @@ public class AccountControllerTwoFactorReturnUrlTests
         _controller = new AccountController(new Mock<IGrandAuthenticationService>().Object, new Mock<IRequestTranslationService>().Object,
             context.Object, _customers.Object, new Mock<IGroupService>().Object, _manager.Object, new Mock<ICountryService>().Object,
             new Mock<IMediator>().Object, new Mock<ICustomerMessageProviderService>().Object, new CaptchaSettings(), settings,
-            new CustomerConfig());
+            new Mock<IGuestOrderGrantService>().Object);
         var http = new DefaultHttpContext { Session = new TestSession() };
         _controller.ControllerContext = new ControllerContext { HttpContext = http };
         var url = new Mock<IUrlHelper>();
@@ -68,9 +69,9 @@ public class AccountControllerTwoFactorReturnUrlTests
     {
         _manager.Setup(x => x.LoginCustomer("a@b.c", "p", It.IsAny<string>(), SignInSurface.Storefront)).ReturnsAsync(CustomerLoginResults.RequiresTwoFactor);
         await _controller.Login(new LoginModel { Email = "a@b.c", Password = "p" }, returnUrl);
-        var twoFactor = new Mock<ITwoFactorAuthenticationService>();
-        twoFactor.Setup(x => x.AuthenticateTwoFactor(It.IsAny<string>(), "123", _customer, It.IsAny<TwoFactorAuthenticationType>()))
-            .ReturnsAsync(true);
+        var twoFactor = new Mock<ITwoFactorSignInService>();
+        twoFactor.Setup(x => x.CheckCode(_customer, "123", It.IsAny<TwoFactorAuthenticationType>()))
+            .ReturnsAsync(TwoFactorSignInResult.Passed);
         return await _controller.TwoFactorAuthorization("123", twoFactor.Object);
     }
 

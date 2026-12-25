@@ -19,6 +19,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.FeatureManagement;
 using Microsoft.Net.Http.Headers;
+using System.Net;
 
 namespace Grand.Web.Common.Infrastructure;
 
@@ -32,7 +33,7 @@ public static class ApplicationBuilderExtensions
 
     internal static bool IsApiRequest(HttpRequest request)
     {
-        string authHeader = request.Headers[HeaderNames.Authorization];
+        string? authHeader = request.Headers[HeaderNames.Authorization];
         return authHeader != null &&
                authHeader.StartsWith(JwtBearerDefaults.AuthenticationScheme + " ", StringComparison.OrdinalIgnoreCase);
     }
@@ -142,8 +143,9 @@ public static class ApplicationBuilderExtensions
             var endpointProviders = typeSearcher.ClassesOfType<IEndpointProvider>();
             var instances = endpointProviders
                 .Where(PluginExtensions.OnlyInstalledPlugins)
-                .Select(endpointProvider => (IEndpointProvider)Activator.CreateInstance(endpointProvider))
-                .OrderByDescending(endpointProvider => endpointProvider!.Priority);
+                .Select(endpointProvider => Activator.CreateInstance(endpointProvider))
+                .OfType<IEndpointProvider>()
+                .OrderByDescending(endpointProvider => endpointProvider.Priority);
 
             foreach (var endpointProvider in instances)
                 endpointProvider.RegisterEndpoint(endpoints);
@@ -194,9 +196,32 @@ public static class ApplicationBuilderExtensions
     /// <param name="application">Builder for configuring an application's request pipeline</param>
     public static void UseGrandForwardedHeaders(this WebApplication application)
     {
-        application.UseForwardedHeaders(new ForwardedHeadersOptions {
-            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-        });
+        var securityConfig = application.Services.GetRequiredService<SecurityConfig>();
+        application.UseForwardedHeaders(GrandForwardedHeadersOptions(securityConfig));
+    }
+
+    /// <summary>
+    ///     The forwarded headers options: loopback and the proxies listed in the security config are trusted
+    /// </summary>
+    /// <param name="securityConfig">Security config</param>
+    public static ForwardedHeadersOptions GrandForwardedHeadersOptions(SecurityConfig securityConfig)
+    {
+        var options = new ForwardedHeadersOptions {
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+            ForwardLimit = securityConfig.ForwardedHeadersForwardLimit
+        };
+        foreach (var proxy in securityConfig.ForwardedHeadersKnownProxies ?? [])
+            options.KnownProxies.Add(IPAddress.TryParse(proxy.Trim(), out var address)
+                ? address
+                : throw new InvalidOperationException(
+                    $"Security:ForwardedHeadersKnownProxies contains '{proxy}', which is not an IP address"));
+        foreach (var network in securityConfig.ForwardedHeadersKnownNetworks ?? [])
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.TryParse(network.Trim(), out var ipNetwork)
+                ? ipNetwork
+                : throw new InvalidOperationException(
+                    $"Security:ForwardedHeadersKnownNetworks contains '{network}', which is not a network in CIDR notation"));
+
+        return options;
     }
 
     /// <summary>
@@ -225,7 +250,7 @@ public static class ApplicationBuilderExtensions
     {
         var policyCollection = new HeaderPolicyCollection()
             .AddXssProtectionBlock()
-            .AddFrameOptionsDeny()
+            .AddFrameOptionsSameOrigin()
             .AddContentTypeOptionsNoSniff()
             .AddStrictTransportSecurityMaxAgeIncludeSubDomains() // max-age = one year in seconds
             .AddReferrerPolicyStrictOriginWhenCrossOrigin()
@@ -235,7 +260,8 @@ public static class ApplicationBuilderExtensions
                 builder.AddDefaultSrc().Self();
                 builder.AddConnectSrc().From("*");
                 builder.AddFontSrc().From("*").Data();
-                builder.AddFrameAncestors().From("*");
+                //only the application frames its own pages (the admin panel opens some of them in a popup frame)
+                builder.AddFrameAncestors().Self();
                 builder.AddFrameSrc().From("*");
                 builder.AddMediaSrc().From("*");
                 builder.AddImgSrc().From("*").Data();

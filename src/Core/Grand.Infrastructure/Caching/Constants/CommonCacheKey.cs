@@ -59,6 +59,14 @@ public static partial class CacheKey
     public static string DISCOUNTS_CONTEXT_KEY => "Grand.discount.context-{0}-{1}-{2}";
 
     /// <summary>
+    ///     Key for caching
+    /// </summary>
+    /// <remarks>
+    ///     {0} : discount ID
+    /// </remarks>
+    public static string DISCOUNTS_USED_TIMES_KEY => "Grand.discount.usedtimes-{0}";
+
+    /// <summary>
     ///     Key pattern to clear cache
     /// </summary>
     public static string DISCOUNTS_PATTERN_KEY => "Grand.discount.";

@@ -10,6 +10,7 @@ using Grand.Domain.Shipping;
 using Grand.Infrastructure;
 using Shipping.ShippingPoint.Domain;
 using Shipping.ShippingPoint.Services;
+using System.Net;
 using System.Xml.Serialization;
 using Grand.Web.Common.Localization;
 
@@ -104,13 +105,22 @@ public class ShippingPointRateProvider : IShippingRateCalculationProvider
         if (shippingMethodName != _translationService.GetResource("Shipping.ShippingPoint.PluginName"))
             throw new ArgumentException("shippingMethodName");
 
+        //only a point the current store lists (its own or one of every store): a posted id of another store's point is
+        //not accepted, nor its pickup fee
+        var storeId = _contextAccessor.StoreContext.CurrentStore.Id;
         var chosenShippingOption = await _shippingPointService.GetStoreShippingPointById(shippingOptionId);
-        if (chosenShippingOption == null)
+        if (chosenShippingOption == null ||
+            (!string.IsNullOrEmpty(chosenShippingOption.StoreId) && chosenShippingOption.StoreId != storeId))
             return new List<string> { _translationService.GetResource("Shipping.ShippingPoint.SelectBeforeProceed") };
 
-        //override price 
-        var offeredShippingOptions = _contextAccessor.WorkContext.CurrentCustomer.GetUserFieldFromEntity<List<ShippingOption>>(SystemCustomerFieldNames.OfferedShippingOptions, _contextAccessor.StoreContext.CurrentStore.Id);
-        offeredShippingOptions.First(x => x.Name == shippingMethodName).Rate =
+        //the options offered on the shipping step must include this method; stored ones of an earlier visit may not
+        var offeredShippingOptions = _contextAccessor.WorkContext.CurrentCustomer.GetUserFieldFromEntity<List<ShippingOption>>(SystemCustomerFieldNames.OfferedShippingOptions, storeId);
+        var offeredShippingPoint = offeredShippingOptions?.FirstOrDefault(x => x.Name == shippingMethodName);
+        if (offeredShippingPoint == null)
+            return new List<string> { _translationService.GetResource("Shipping.ShippingPoint.SelectBeforeProceed") };
+
+        //override price
+        offeredShippingPoint.Rate =
             await _currencyService.ConvertFromPrimaryStoreCurrency(chosenShippingOption.PickupFee,
                 _contextAccessor.WorkContext.WorkingCurrency);
 
@@ -121,7 +131,7 @@ public class ShippingPointRateProvider : IShippingRateCalculationProvider
             _contextAccessor.StoreContext.CurrentStore.Id);
 
         var forCustomer =
-            $"<strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.ShippingPointName")}:</strong> {chosenShippingOption.ShippingPointName}<br><strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.Description")}:</strong> {chosenShippingOption.Description}<br>";
+            $"<strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.ShippingPointName")}:</strong> {WebUtility.HtmlEncode(chosenShippingOption.ShippingPointName)}<br><strong>{_translationService.GetResource("Shipping.ShippingPoint.Fields.Description")}:</strong> {WebUtility.HtmlEncode(chosenShippingOption.Description)}<br>";
 
         await _customerService.UpdateUserField(
             _contextAccessor.WorkContext.CurrentCustomer,
@@ -166,7 +176,7 @@ public class ShippingPointRateProvider : IShippingRateCalculationProvider
 
     public ShippingRateCalculationType ShippingRateCalculationType => ShippingRateCalculationType.Off;
 
-    public IShipmentTracker ShipmentTracker => null;
+    public IShipmentTracker? ShipmentTracker => null;
 
     public string ConfigurationUrl => ShippingPointRateDefaults.ConfigurationUrl;
 

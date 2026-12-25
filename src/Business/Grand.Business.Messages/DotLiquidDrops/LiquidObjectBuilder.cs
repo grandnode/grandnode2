@@ -59,8 +59,8 @@ public class LiquidObjectBuilder
         return this;
     }
 
-    public LiquidObjectBuilder AddOrderTokens(Order order, Customer customer, Store store, DomainHost host,
-        OrderNote orderNote = null, Vendor vendor = null, double refundedAmount = 0)
+    public LiquidObjectBuilder AddOrderTokens(Order order, Customer? customer, Store store, DomainHost host,
+        OrderNote? orderNote = null, Vendor? vendor = null, double refundedAmount = 0)
     {
         _chain.Add(async liquidObject =>
         {
@@ -80,7 +80,7 @@ public class LiquidObjectBuilder
     }
 
     public LiquidObjectBuilder AddOrderApprovalTokens(OrderApproval approval, Customer buyer, Store store,
-        DomainHost host, Language language, string panelArea = null)
+        DomainHost host, Language language, string? panelArea = null)
     {
         _chain.Add(async liquidObject =>
         {
@@ -90,6 +90,34 @@ public class LiquidObjectBuilder
             });
             liquidObject.OrderApproval = liquidOrderApproval;
             await _mediator.EntityTokensAdded(approval, liquidOrderApproval, liquidObject);
+        });
+        return this;
+    }
+
+    public LiquidObjectBuilder AddReservationTokens(OrderItem orderItem, Product product,
+        ProductReservation reservation, Customer? customer, Store store, DomainHost host, Language language)
+    {
+        _chain.Add(async liquidObject =>
+        {
+            var liquidReservation = await _mediator.Send(new GetReservationTokensCommand {
+                OrderItem = orderItem, Product = product, Reservation = reservation, Customer = customer,
+                Store = store, Host = host, Language = language
+            });
+            liquidObject.Reservation = liquidReservation;
+            await _mediator.EntityTokensAdded(reservation, liquidReservation, liquidObject);
+        });
+        return this;
+    }
+
+    public LiquidObjectBuilder AddRecurringPaymentTokens(RecurringPayment recurringPayment, Language language)
+    {
+        _chain.Add(async liquidObject =>
+        {
+            var liquidRecurringPayment = await _mediator.Send(new GetRecurringPaymentTokensCommand {
+                RecurringPayment = recurringPayment, Language = language
+            });
+            liquidObject.RecurringPayment = liquidRecurringPayment;
+            await _mediator.EntityTokensAdded(recurringPayment, liquidRecurringPayment, liquidObject);
         });
         return this;
     }
@@ -108,13 +136,14 @@ public class LiquidObjectBuilder
     }
 
     public LiquidObjectBuilder AddMerchandiseReturnTokens(MerchandiseReturn merchandiseReturn, Store store,
-        DomainHost host, Order order, Language language, MerchandiseReturnNote merchandiseReturnNote = null)
+        DomainHost host, Order order, Language language, MerchandiseReturnNote? merchandiseReturnNote = null,
+        string? statusNote = null)
     {
         _chain.Add(async liquidObject =>
         {
             var liquidMerchandiseReturn = await _mediator.Send(new GetMerchandiseReturnTokensCommand {
                 Order = order, Language = language, MerchandiseReturn = merchandiseReturn,
-                MerchandiseReturnNote = merchandiseReturnNote, Store = store, Host = host
+                MerchandiseReturnNote = merchandiseReturnNote, Store = store, Host = host, StatusNote = statusNote
             });
             liquidObject.MerchandiseReturn = liquidMerchandiseReturn;
             await _mediator.EntityTokensAdded(merchandiseReturn, liquidMerchandiseReturn, liquidObject);
@@ -135,7 +164,7 @@ public class LiquidObjectBuilder
     }
 
     public LiquidObjectBuilder AddCustomerTokens(Customer customer, Store store, DomainHost host, Language language,
-        CustomerNote customerNote = null)
+        CustomerNote? customerNote = null)
     {
         _chain.Add(async liquidObject =>
         {
@@ -291,6 +320,28 @@ public class LiquidObjectBuilder
             var liquidAuctions = await _mediator.Send(new GetAuctionTokensCommand { Product = product, Bid = bid });
             liquidObject.Auctions = liquidAuctions;
             await _mediator.EntityTokensAdded(bid, liquidAuctions, liquidObject);
+        });
+        return this;
+    }
+
+    public LiquidObjectBuilder AddGuestOrderLinkTokens(Order order, Store store, DomainHost host,
+        string token)
+    {
+        _chain.Add(async liquidObject =>
+        {
+            liquidObject.GuestOrderLink = new LiquidGuestOrderLink(order, store, host, token);
+            await Task.CompletedTask;
+        });
+        return this;
+    }
+
+    public LiquidObjectBuilder AddContractWithdrawalLinkTokens(Order order, Store store, DomainHost host,
+        string token)
+    {
+        _chain.Add(async liquidObject =>
+        {
+            liquidObject.ContractWithdrawalLink = new LiquidContractWithdrawalLink(order, store, host, token);
+            await Task.CompletedTask;
         });
         return this;
     }

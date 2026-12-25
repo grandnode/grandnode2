@@ -13,6 +13,8 @@ namespace Grand.Business.Messages.Services;
 
 public class QueuedEmailService : IQueuedEmailService
 {
+    private const int DeleteBatchSize = 500;
+
     private readonly IDownloadService _downloadService;
     private readonly ILogger<QueuedEmailService> _logger;
     private readonly IMediator _mediator;
@@ -51,7 +53,7 @@ public class QueuedEmailService : IQueuedEmailService
         catch
         {
             //the email was not stored, so nothing would ever delete its invoice
-            await DeleteInvoices([queuedEmail.InvoiceDownloadId]);
+            await DeleteInvoice(queuedEmail.InvoiceDownloadId);
             throw;
         }
 
@@ -74,6 +76,25 @@ public class QueuedEmailService : IQueuedEmailService
     }
 
     /// <summary>
+    ///     Updates what a try of sending a queued email changes: its tries, sent date and next try date
+    /// </summary>
+    /// <param name="queuedEmail">Queued email</param>
+    public virtual async Task UpdateSendTry(QueuedEmail queuedEmail)
+    {
+        ArgumentNullException.ThrowIfNull(queuedEmail);
+
+        //only the fields a try changes: the body and the files of the email are not written again
+        await _queuedEmailRepository.UpdateOneAsync(x => x.Id == queuedEmail.Id,
+            UpdateBuilder<QueuedEmail>.Create()
+                .Set(x => x.SentTries, queuedEmail.SentTries)
+                .Set(x => x.SentOnUtc, queuedEmail.SentOnUtc)
+                .Set(x => x.DontSendBeforeDateUtc, queuedEmail.DontSendBeforeDateUtc));
+
+        //event notification
+        await _mediator.EntityUpdated(queuedEmail);
+    }
+
+    /// <summary>
     ///     Deleted a queued email and its invoice
     /// </summary>
     /// <param name="queuedEmail">Queued email</param>
@@ -81,7 +102,7 @@ public class QueuedEmailService : IQueuedEmailService
     {
         ArgumentNullException.ThrowIfNull(queuedEmail);
 
-        await DeleteInvoices([queuedEmail.InvoiceDownloadId]);
+        await DeleteInvoice(queuedEmail.InvoiceDownloadId);
 
         await _queuedEmailRepository.DeleteAsync(queuedEmail);
 
@@ -94,7 +115,7 @@ public class QueuedEmailService : IQueuedEmailService
     /// </summary>
     /// <param name="invoiceDownloadId">Download identifier of the invoice</param>
     /// <returns>Download identifier of the copy; null when there is no invoice to copy</returns>
-    public virtual async Task<string> CopyInvoiceDownload(string invoiceDownloadId)
+    public virtual async Task<string?> CopyInvoiceDownload(string? invoiceDownloadId)
     {
         var invoice = await _downloadService.GetDownloadById(invoiceDownloadId);
         if (invoice == null)
@@ -137,7 +158,7 @@ public class QueuedEmailService : IQueuedEmailService
             return;
 
         await DeleteInvoiceEmails(_queuedEmailRepository.Table.Where(x =>
-            x.Reference == Reference.Order && ids.Contains(x.ObjectId)));
+            x.Reference == Reference.Order && x.ObjectId != null && ids.Contains(x.ObjectId)));
     }
 
     /// <summary>
@@ -145,7 +166,7 @@ public class QueuedEmailService : IQueuedEmailService
     /// </summary>
     /// <param name="queuedEmailId">Queued email identifier</param>
     /// <returns>Queued email</returns>
-    public virtual Task<QueuedEmail> GetQueuedEmailById(string queuedEmailId)
+    public virtual Task<QueuedEmail?> GetQueuedEmailById(string? queuedEmailId)
     {
         return _queuedEmailRepository.GetByIdAsync(queuedEmailId);
     }
@@ -167,7 +188,7 @@ public class QueuedEmailService : IQueuedEmailService
         //sort by passed identifiers
         var sortedQueuedEmails =
             queuedEmailIds.Select(id => queuedEmails.FirstOrDefault(email => email.Id == id))
-                .Where(queuedEmail => queuedEmail != null)
+                .OfType<QueuedEmail>()
                 .ToList();
         
         return await Task.FromResult(sortedQueuedEmails);
@@ -190,10 +211,10 @@ public class QueuedEmailService : IQueuedEmailService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <returns>Email item list</returns>
-    public virtual async Task<IPagedList<QueuedEmail>> SearchEmails(string fromEmail,
-        string toEmail, string text, DateTime? createdFromUtc, DateTime? createdToUtc,
+    public virtual async Task<IPagedList<QueuedEmail>> SearchEmails(string? fromEmail,
+        string? toEmail, string? text, DateTime? createdFromUtc, DateTime? createdToUtc,
         bool loadNotSentItemsOnly, bool loadOnlyItemsToBeSent, int maxSendTries,
-        bool loadNewest, int referenceId = -1, string objectId = "", int pageIndex = 0, int pageSize = int.MaxValue)
+        bool loadNewest, int referenceId = -1, string? objectId = "", int pageIndex = 0, int pageSize = int.MaxValue)
     {
         fromEmail = (fromEmail ?? string.Empty).Trim();
         toEmail = (toEmail ?? string.Empty).Trim();
@@ -202,12 +223,12 @@ public class QueuedEmailService : IQueuedEmailService
             select p;
 
         if (!string.IsNullOrEmpty(fromEmail))
-            query = query.Where(qe => qe.From.ToLower().Contains(fromEmail.ToLower()));
+            query = query.Where(qe => qe.From != null && qe.From.ToLower().Contains(fromEmail.ToLower()));
         if (!string.IsNullOrEmpty(toEmail))
-            query = query.Where(qe => qe.To.ToLower().Contains(toEmail.ToLower()));
+            query = query.Where(qe => qe.To != null && qe.To.ToLower().Contains(toEmail.ToLower()));
         if (!string.IsNullOrEmpty(text))
             query = query.Where(qe =>
-                qe.Subject.ToLower().Contains(text.ToLower()) || qe.Body.ToLower().Contains(text.ToLower()));
+                qe.Subject != null && qe.Subject.ToLower().Contains(text.ToLower()) || qe.Body != null && qe.Body.ToLower().Contains(text.ToLower()));
 
         if (createdFromUtc.HasValue)
             query = query.Where(qe => qe.CreatedOnUtc >= createdFromUtc.Value);
@@ -247,31 +268,73 @@ public class QueuedEmailService : IQueuedEmailService
     }
 
     /// <summary>
-    ///     Deletes the emails with an invoice, invoices first: once an email is gone, nothing leads to its invoice.
-    ///     Only the emails read here are deleted, so one queued in the meantime keeps its invoice
+    ///     Deletes the emails, and their invoices, sent before the date or created before it and given up after all
+    ///     tries; an email still waiting to be sent is kept
     /// </summary>
-    private async Task DeleteInvoiceEmails(IQueryable<QueuedEmail> emails)
+    /// <param name="olderThanUtc">Date (UTC) before which an email was sent; a given-up email counts from its created date</param>
+    /// <param name="maxSendTries">Tries after which the sending of an email is given up</param>
+    public virtual async Task DeleteSentOrFailedOlderThan(DateTime olderThanUtc, int maxSendTries)
     {
-        var invoiceEmails = await _queuedEmailRepository.ToListAsync(emails
-            .Where(x => x.InvoiceDownloadId != null)
-            .Select(x => new QueuedEmail { Id = x.Id, InvoiceDownloadId = x.InvoiceDownloadId }));
-
-        await DeleteInvoices(invoiceEmails.Select(x => x.InvoiceDownloadId));
-
-        await _queuedEmailRepository.DeleteAsync(invoiceEmails);
+        //an email is sent after it is created, so the created date narrows both by its index
+        var query = _queuedEmailRepository.Table.Where(x => x.CreatedOnUtc < olderThanUtc &&
+            ((x.SentOnUtc != null && x.SentOnUtc < olderThanUtc) || (x.SentOnUtc == null && x.SentTries >= maxSendTries)));
+        await DeleteEmails(query);
     }
 
-    private async Task DeleteInvoices(IEnumerable<string> invoiceDownloadIds)
+    /// <summary>
+    ///     Deletes the emails with an invoice and their invoices
+    /// </summary>
+    private Task DeleteInvoiceEmails(IQueryable<QueuedEmail> emails)
     {
-        foreach (var invoiceDownloadId in invoiceDownloadIds)
-            try
-            {
-                await _downloadService.DeleteDownloadById(invoiceDownloadId);
-            }
-            catch (Exception ex)
-            {
-                //a broken file must not stop the rest nor the deletion of an email or an account
-                _logger.LogError(ex, "Error deleting the invoice download {InvoiceDownloadId}", invoiceDownloadId);
-            }
+        return DeleteEmails(emails.Where(x => x.InvoiceDownloadId != null));
+    }
+
+    /// <summary>
+    ///     Deletes the emails in batches, the invoice of each first: once an email is gone, nothing leads to its invoice,
+    ///     so an email whose invoice could not be deleted is kept for a later try. Only the emails read here are
+    ///     deleted, so one queued in the meantime keeps its invoice
+    /// </summary>
+    private async Task DeleteEmails(IQueryable<QueuedEmail> emails)
+    {
+        //the kept emails come first in the identifier order, so the next batch skips them
+        var kept = 0;
+        while (true)
+        {
+            var query = emails.OrderBy(x => x.Id).Skip(kept).Take(DeleteBatchSize)
+                .Select(x => new QueuedEmail { Id = x.Id, InvoiceDownloadId = x.InvoiceDownloadId });
+            var batch = await _queuedEmailRepository.ToListAsync(query);
+
+            var deletedIds = new List<string>();
+            foreach (var email in batch)
+                if (await DeleteInvoice(email.InvoiceDownloadId))
+                    deletedIds.Add(email.Id);
+
+            if (deletedIds.Count > 0)
+                await _queuedEmailRepository.DeleteManyAsync(x => deletedIds.Contains(x.Id));
+
+            kept += batch.Count - deletedIds.Count;
+            if (batch.Count < DeleteBatchSize)
+                return;
+        }
+    }
+
+    /// <summary>
+    ///     Deletes an invoice
+    /// </summary>
+    /// <param name="invoiceDownloadId">Download identifier of the invoice; null when there is none</param>
+    /// <returns>False when the invoice could not be deleted</returns>
+    private async Task<bool> DeleteInvoice(string? invoiceDownloadId)
+    {
+        try
+        {
+            await _downloadService.DeleteDownloadById(invoiceDownloadId);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            //a broken file must not stop the rest nor the deletion of an account
+            _logger.LogError(ex, "Error deleting the invoice download {InvoiceDownloadId}", invoiceDownloadId);
+            return false;
+        }
     }
 }

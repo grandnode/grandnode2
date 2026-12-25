@@ -53,36 +53,36 @@
         <div class="opc-header">
             @if (Model.ShippingRequired)
             {
-                <div class="card-header" role="tab">
+                <div class="card-header">
                     <button block data-bs-toggle="collapse" data-bs-target="#opc-shipping" aria-expanded="true" aria-controls="opc-shipping" id="button-shipping" ref="buttonShipping" class="btn btn-info">@shippingAddressStepNumber. @Loc["Checkout.ShippingAddress"]</button>
                 </div>
             }
-            <div class="card-header" role="tab">
+            <div class="card-header">
                 <button block data-bs-toggle="collapse" data-bs-target="#opc-billing" aria-expanded="@((!Model.ShippingRequired).ToString().ToLower())" aria-controls="opc-billing" id="button-billing" ref="buttonBilling" class="allow btn btn-info@(Model.ShippingRequired ? " collapsed" : "")">@billingAddressStepNumber. @Loc["Checkout.BillingAddress"]</button>
             </div>
             @if (Model.ShippingRequired)
             {
-                <div class="card-header" role="tab">
+                <div class="card-header">
                     <button block data-bs-toggle="collapse" data-bs-target="#opc-shipping-method" aria-expanded="false" aria-controls="opc-shipping-method" id="button-shipping-method" ref="buttonShippingMethod" class="btn btn-info collapsed">@shippingMethodStepNumber. @Loc["Checkout.ShippingMethod"]</button>
                 </div>
             }
-            <div class="card-header" role="tab">
+            <div class="card-header">
                 <button block data-bs-toggle="collapse" data-bs-target="#opc-payment-method" aria-expanded="false" aria-controls="opc-payment-method" id="button-payment-method" ref="buttonPaymentMethod" class="btn btn-info collapsed">@paymentMethodStepNumber. @Loc["Checkout.PaymentMethod"]</button>
             </div>
-            <div class="card-header" role="tab">
+            <div class="card-header">
                 <button block data-bs-toggle="collapse" data-bs-target="#opc-payment-info" aria-expanded="false" aria-controls="opc-payment-info" id="button-payment-info" ref="buttonPaymentInfo" class="btn btn-info collapsed">@paymentInfoStepNumber. @Loc["Checkout.PaymentInfo"]</button>
             </div>
-            <div class="card-header" role="tab">
+            <div class="card-header">
                 <button block data-bs-toggle="collapse" data-bs-target="#opc-confirm-order" aria-expanded="false" aria-controls="opc-confirm-order" id="button-confirm-order" class="btn btn-info collapsed">@confirmOrderStepNumber. @Loc["Checkout.ConfirmOrder"]</button>
             </div>
         </div>
         <div class="row">
             <div class="col-xl-7 col-12">
-                <div class="accordion opc" id="checkout-steps" role="tablist">
+                <div class="accordion opc" id="checkout-steps">
                     @if (Model.ShippingRequired)
                     {
                         <div class="card">
-                            <div class="collapse show" id="opc-shipping" role="tabpanel" data-bs-parent="#checkout-steps">
+                            <div class="collapse show" id="opc-shipping" data-bs-parent="#checkout-steps">
                                 <div class="card-body">
                                     <validation-observer v-slot="{ handleSubmit }">
                                         <form action="" id="co-shipping-form" v-on:submit.prevent="handleSubmit(vmorder.formCheckoutSubmit)">
@@ -94,7 +94,7 @@
                                     </validation-observer>
                                     <div class="col-12 buttons py-1 px-0 mt-3" id="shipping-buttons-container">
                                         <input type="button" class="btn btn-info new-address-next-step-button" title="@Loc["Common.Continue"]"
-                                               @if (Model.ShippingAddress.ExistingAddresses.Any())
+                                               @if (Model.ShippingAddress?.ExistingAddresses.Any() == true)
                                                {
                                                    <text>@@click="vmorder.saveStep('vShipping', 'shippingSubmit', vm.$refs.shippingSelect.value === '')"</text>
                                                }
@@ -111,7 +111,7 @@
                     }
                     <div class="card">
                         <div class="collapse@(!Model.ShippingRequired ? " show" : "")" id="opc-billing"
-                             role="tabpanel" data-bs-parent="#checkout-steps">
+                             data-bs-parent="#checkout-steps">
                             <div class="card-body">
                                 <validation-observer v-slot="{ handleSubmit }">
                                     <form id="co-billing-form" action="" v-on:submit.prevent="handleSubmit(vmorder.formCheckoutSubmit)">
@@ -134,7 +134,7 @@
                                         <a class="btn btn-secondary" id="back-billing" href="#" @@click="vmorder.backStep(vmorder.previousStep)">@Loc["Common.Back"]</a>
                                     }
                                     <input type="button" title="@Loc["Common.Continue"]" class="btn btn-info new-address-next-step-button"
-                                           @if (Model.BillingAddress.ExistingAddresses.Any())
+                                           @if (Model.BillingAddress?.ExistingAddresses.Any() == true)
                                            {
                                                <text>@@click="vmorder.saveStep('vBilling', 'billingSubmit', vm.$refs.billingSelect.value === '')"</text>
                                            }
@@ -151,7 +151,7 @@
                     @if (Model.ShippingRequired)
                     {
                         <div class="card">
-                            <div class="collapse" id="opc-shipping-method" role="tabpanel" data-bs-parent="#checkout-steps">
+                            <div class="collapse" id="opc-shipping-method" data-bs-parent="#checkout-steps">
                                 <div class="card-body">
                                     <form id="co-shipping-method-form" action="">
                                         <div id="checkout-shipping-method-load">
@@ -169,7 +169,7 @@
                         </div>
                     }
                     <div class="card">
-                        <div class="collapse" id="opc-payment-method" role="tabpanel" data-bs-parent="#checkout-steps">
+                        <div class="collapse" id="opc-payment-method" data-bs-parent="#checkout-steps">
                             <div class="card-body">
                                 <form action="" id="co-payment-method-form">
                                     <div id="checkout-payment-method-load">
@@ -186,7 +186,7 @@
                         </div>
                     </div>
                     <div class="card">
-                        <div class="collapse" id="opc-payment-info" role="tabpanel" data-bs-parent="#checkout-steps">
+                        <div class="collapse" id="opc-payment-info" data-bs-parent="#checkout-steps">
                             <div class="card-body">
                                 <form action="" id="co-payment-info-form">
                                     <div id="checkout-payment-info-load">
@@ -203,7 +203,7 @@
                         </div>
                     </div>
                     <div class="card">
-                        <div class="collapse" id="opc-confirm-order" role="tabpanel" data-bs-parent="#checkout-steps">
+                        <div class="collapse" id="opc-confirm-order" data-bs-parent="#checkout-steps">
                             <div class="card-body">
                                 <div id="checkout-confirm-order-load">
                                     <partial name="Partials/ConfirmOrder"/>

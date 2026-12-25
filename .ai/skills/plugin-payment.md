@@ -53,13 +53,24 @@ Do not use this skill for order processing business logic outside the payment fl
 
 #### Redirect Payment Flow
 6. When `PaymentMethodType == Redirection`: `PostRedirectPayment` returns the URL; the checkout redirects the customer there. The gateway posts back to a return controller action in the plugin.
-7. Implement a public storefront controller (`[Area("")]` without `[AuthorizeAdmin]`) as the redirect return handler. The controller receives the gateway callback, updates the `PaymentTransaction`, and redirects to order confirmation.
+7. Implement a public storefront controller (`[Area("")]` without `[AuthorizeAdmin]`) as the redirect return handler. The controller receives the gateway callback, records the money with `MarkAsPaidCommand` (or `MarkAsAuthorizedCommand` for an authorization), and redirects to order confirmation. Pass `CreatedBy` = the plugin's system name, `Reference` = the gateway's payment id, and `Amount` = what the gateway reports it took. Never set `PaidAmount` or `TransactionStatus` and save through `IPaymentTransactionService.UpdatePaymentTransaction` for a money operation: the commands also update the order and write the transaction's payment history (`IPaymentTransactionHistoryService`), a direct save leaves the history empty.
 8. Register the return controller route in `EndpointProvider` or via a convention route in `StartupApplication.Configure`.
 
 #### Operations: Capture, Refund, Void
 9. Implement `Capture`, `Refund`, and `Void` only when the gateway supports them. Return `result.AddError("Capture method not supported")` for unsupported operations.
 10. Return `SupportCapture() => true` only when `Capture` is actually implemented; same for Refund, PartiallyRefund, and Void. Returning `true` causes the admin UI to show the corresponding action button.
 11. In `CancelPayment`, update `paymentTransaction.TransactionStatus = TransactionStatus.Canceled` and persist via `IPaymentTransactionService.UpdatePaymentTransaction`.
+
+#### Recurring Payments
+- The provider, not the shop, runs the schedule: the gateway charges every cycle, retries failures and reports each cycle to the shop, the first one (the initial order's payment) included: `CyclesPaid` stays 0 until it does. A cart with a recurring product is offered only methods whose `SupportRecurringPayment()` returns `true`, and the order is refused for any other method.
+- Return `SupportRecurringPayment() => true` only when the payment flow starts the gateway's schedule for a recurring order and `CancelRecurringPayment` stops it. Both members have defaults (`false`, and an error result), so a provider without recurring support implements neither.
+- Never report "cancelled" from `CancelRecurringPayment` unless the gateway confirmed it: on an error result the shop keeps the recurring payment running.
+- `CancelRecurringPayment` stops the gateway's schedule for `RecurringPayment.ProviderReference` and returns. The shop cancels through `CancelRecurringPaymentCommand`, which calls it outside the recurring payment's lock and then, under the lock on a fresh read, marks it `Cancelled` only on success; a throw counts as a refusal. Webhooks for the payment are not held up by the call, and a cycle recorded meanwhile is kept. A `Pending` payment with no `ProviderReference` is cancelled without the call: it has no reference to stop yet, the gateway may have started the subscription at checkout already, and the first cycle or failure it reports on the cancelled payment makes the shop stop the gateway, so send `ProviderReference` with the failure command as well. A cycle charged after the payment was cancelled or completed is noted on the initial order for staff to refund.
+- A provider reports to the shop with three mediator commands (`Grand.Business.Core.Commands.Checkout.Orders`): `RecordRecurringPaymentCycleCommand` (a cycle was paid; the shop places the cycle order from the second cycle on and, whenever the recurring payment is completed or cancelled after the cycle is recorded, calls `CancelRecurringPayment` to stop the gateway), `RecordRecurringPaymentFailureCommand` and `RecordRecurringPaymentEndedCommand` (the gateway ended it).
+- Pass `RecurringPayment.Id` to the gateway as metadata when the schedule starts, and send it back as `RecurringPaymentId` in every command. The webhook must verify the gateway signature before sending any of them.
+- `CycleReference` is the gateway's invoice or charge id, so a resent webhook is recorded once and the command returns `false`. `ProviderReference` is the subscription id.
+- `Amount` uses the units of `MarkAsPaidCommand.Amount`: the order total in the order's currency, as Stripe Checkout passes it (`paymentIntent.Amount / 100.0`).
+- The first paid cycle is the initial order's own payment: the provider still marks that order paid on its existing path and also sends the cycle command, which records cycle 1 and places no order. If placing a later cycle's order throws, the command notes it on the initial order for staff (the order may exist but be unpaid), stops the gateway when the payment is completed, and rethrows so the provider can log or report it. `CycleReference` is required, and `Amount` must not be negative. The cycle is already recorded, so a resend of the same `CycleReference` returns `false` and does not retry the order. A cycle the gateway charged less for is recorded as a partial payment, so its order stays partially paid, and a cycle of 0 records no payment; an order note says so.
 
 #### Project Structure
 12. Use `Microsoft.NET.Sdk.Razor` as SDK.
@@ -167,7 +178,7 @@ bool IsPartialRefund { get; }
 Set `PaymentMethodType.Standard`. `ProcessPayment` returns `TransactionStatus.Pending`. `PostRedirectPayment` returns `""`. All capture/refund/void methods return an error result. `SkipPaymentInfo` driven from settings.
 
 ### Example 2: Redirect Gateway (e.g., Stripe Checkout)
-Set `PaymentMethodType.Redirection`. `ProcessPayment` returns an empty result. `PostRedirectPayment` calls the gateway SDK to create a session and returns the session URL. Implement a public return controller that verifies the webhook/callback and calls `IPaymentTransactionService.UpdatePaymentTransaction`.
+Set `PaymentMethodType.Redirection`. `ProcessPayment` returns an empty result. `PostRedirectPayment` calls the gateway SDK to create a session and returns the session URL. Implement a public return controller that verifies the webhook/callback and sends `MarkAsPaidCommand` with the gateway's payment id and amount (see `StripeCheckoutService.CreatePaymentTransaction`).
 
 ### Example 3: Authorize-and-Capture Gateway
 Set `PaymentMethodType.Standard`. `ProcessPayment` calls the gateway authorize API and sets `TransactionStatus.Authorized`. Implement `Capture` to charge the authorization. Return `SupportCapture() => true`. Implement `Void` to cancel the authorization.

@@ -26,17 +26,17 @@ public class AdminImportWindowTagHelperTests
 {
     private Mock<IContextAccessor> _contextAccessorMock;
     private Mock<IHtmlHelper> _htmlHelperMock;
-    private ImportWindowModel _model;
+    private ImportWindowModel? _model;
     private Mock<ITranslationService> _translationServiceMock;
 
-    [TestInitialize]
-    public void Init()
+    public AdminImportWindowTagHelperTests()
     {
         _model = null;
         var workContextMock = new Mock<IWorkContext>();
         workContextMock.Setup(x => x.WorkingLanguage).Returns(new Language { Id = "lang1" });
         _contextAccessorMock = new Mock<IContextAccessor>();
         _contextAccessorMock.Setup(x => x.WorkContext).Returns(workContextMock.Object);
+        _contextAccessorMock.Setup(x => x.CurrentWorkContext).Returns(workContextMock.Object);
         _translationServiceMock = new Mock<ITranslationService>();
         _htmlHelperMock = new Mock<IHtmlHelper>();
         _htmlHelperMock
@@ -128,6 +128,7 @@ public class AdminImportWindowTagHelperTests
             h.Action = "UploadPlugin";
         });
 
+        Assert.IsNotNull(_model);
         Assert.AreEqual("zippedFile", _model.FileName);
         Assert.AreEqual("importfiledialog", _model.FileId);
         Assert.AreEqual("zippedFile-window", _model.WindowId, "the window id defaults to the posted name");
@@ -142,6 +143,9 @@ public class AdminImportWindowTagHelperTests
         }, "<em>Tip</em>");
 
         using var writer = new StringWriter();
+        Assert.IsNotNull(_model);
+        Assert.IsNotNull(_model.Notes);
+        Assert.IsNotNull(_model);
         _model.Notes.WriteTo(writer, HtmlEncoder.Default);
         Assert.AreEqual("<em>Tip</em>", writer.ToString());
     }
@@ -179,6 +183,7 @@ public class AdminImportWindowTagHelperTests
             h.Action = "UploadPlugin";
         });
 
+        Assert.IsNotNull(_model);
         Assert.AreEqual("Zip file", _model.FileLabel);
     }
 
@@ -196,6 +201,7 @@ public class AdminImportWindowTagHelperTests
             h.Action = "UploadPlugin";
         });
 
+        Assert.IsNotNull(_model);
         Assert.AreEqual("Plik zip", _model.FileLabel);
     }
 

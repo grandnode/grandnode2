@@ -44,7 +44,10 @@ public class GetMerchandiseReturnsHandler : IRequestHandler<GetMerchandiseReturn
             StoreId = request.Store.Id
         };
 
-        if (await _groupService.IsOwner(request.Customer))
+        //the guest of an order sees the returns of that order only
+        if (!string.IsNullOrEmpty(request.OrderId))
+            query.OrderId = request.OrderId;
+        else if (await _groupService.IsOwner(request.Customer))
             query.OwnerId = request.Customer.Id;
         else
             query.CustomerId = request.Customer.Id;
@@ -54,6 +57,8 @@ public class GetMerchandiseReturnsHandler : IRequestHandler<GetMerchandiseReturn
         foreach (var merchandiseReturn in merchandiseReturns)
         {
             var order = await _orderService.GetOrderById(merchandiseReturn.OrderId);
+            //a return whose order is gone is not listed
+            if (order == null) continue;
             double total = 0;
             foreach (var rrItem in merchandiseReturn.MerchandiseReturnItems)
             {
@@ -73,7 +78,8 @@ public class GetMerchandiseReturnsHandler : IRequestHandler<GetMerchandiseReturn
                 MerchandiseReturnStatus = _enumTranslationService.GetTranslationEnum(merchandiseReturn.MerchandiseReturnStatus),
                 CreatedOn = _dateTimeService.ConvertToUserTime(merchandiseReturn.CreatedOnUtc, DateTimeKind.Utc),
                 ProductsCount = merchandiseReturn.MerchandiseReturnItems.Sum(x => x.Quantity),
-                ReturnTotal = _priceFormatter.FormatPrice(total, request.Currency)
+                ReturnTotal = _priceFormatter.FormatPrice(total, request.Currency),
+                ReturnShippingMethod = merchandiseReturn.ReturnShipping?.OptionName
             };
 
             model.Items.Add(itemModel);

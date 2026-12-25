@@ -2,6 +2,7 @@ using DiscountRules.Standard.Models;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Domain.Permissions;
 using Grand.Domain.Discounts;
+using Grand.Infrastructure;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Globalization;
@@ -10,13 +11,16 @@ namespace DiscountRules.Standard.Controllers;
 
 public class DiscountRulesShoppingCartAmountController : BaseDiscountRulePluginController
 {
+    private readonly IContextAccessor _contextAccessor;
     private readonly IDiscountService _discountService;
     private readonly IRequestPermissionService _permissionService;
 
     public DiscountRulesShoppingCartAmountController(IDiscountService discountService,
+        IContextAccessor contextAccessor,
         IRequestPermissionService permissionService)
     {
         _discountService = discountService;
+        _contextAccessor = contextAccessor;
         _permissionService = permissionService;
     }
 
@@ -27,7 +31,10 @@ public class DiscountRulesShoppingCartAmountController : BaseDiscountRulePluginC
 
         var discount = await _discountService.GetDiscountById(discountId);
         if (discount == null)
-            throw new ArgumentException("Discount could not be loaded");
+            return Content("Failed to load discount.");
+
+        if (!CanView(discount, _contextAccessor.WorkContext.CurrentCustomer))
+            return Content("Access denied");
 
         double spentAmountRequirement = 0;
         if (!string.IsNullOrEmpty(discountRequirementId))
@@ -36,7 +43,7 @@ public class DiscountRulesShoppingCartAmountController : BaseDiscountRulePluginC
             if (discountRequirement == null)
                 return Content("Failed to load requirement.");
 
-            spentAmountRequirement = Convert.ToDouble(discountRequirement.Metadata);
+            spentAmountRequirement = Convert.ToDouble(discountRequirement.Metadata, CultureInfo.InvariantCulture);
         }
 
         var model = new RequirementShoppingCartModel {
@@ -61,9 +68,12 @@ public class DiscountRulesShoppingCartAmountController : BaseDiscountRulePluginC
 
         var discount = await _discountService.GetDiscountById(discountId);
         if (discount == null)
-            throw new ArgumentException("Discount could not be loaded");
+            return Content("Failed to load discount.");
 
-        DiscountRule discountRequirement = null;
+        if (!CanManage(discount, _contextAccessor.WorkContext.CurrentCustomer))
+            return Content("Access denied");
+
+        DiscountRule? discountRequirement = null;
         if (!string.IsNullOrEmpty(discountRequirementId))
             discountRequirement = discount.DiscountRules.FirstOrDefault(dr => dr.Id == discountRequirementId);
 

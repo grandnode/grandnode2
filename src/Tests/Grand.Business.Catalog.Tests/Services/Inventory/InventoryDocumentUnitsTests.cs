@@ -1,4 +1,5 @@
 using Grand.Business.Catalog.Services.Inventory;
+using Grand.Business.Core.Interfaces.Catalog.Inventory;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Domain.Orders;
@@ -26,8 +27,7 @@ public class InventoryDocumentUnitsTests
     private readonly Mock<IShipmentService> _shipments = new();
     private InventoryDocumentService _service;
 
-    [TestInitialize]
-    public void Init()
+    public InventoryDocumentUnitsTests()
     {
         var settingService = new Mock<ISettingService>();
         settingService.Setup(x => x.LoadSetting<InventorySettings>(It.IsAny<string>())).ReturnsAsync(() => _settings);
@@ -81,6 +81,7 @@ public class InventoryDocumentUnitsTests
 
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
 
+        Assert.IsNotNull(document);
         var lines = document.Lines.Where(x => x.ProductId == product.Id).ToList();
         Assert.AreEqual(2, lines.Count);
         Assert.AreEqual(3, lines.Single(x => x.BatchNumber == "L1").ExpectedQuantity);
@@ -93,6 +94,7 @@ public class InventoryDocumentUnitsTests
         var product = await Batched(2);
         await _service.Post((await Draft(InventoryDocumentType.Receipt, Line(product, 3, "L1"))).Id, "s");
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
+        Assert.IsNotNull(document);
         document.Lines.Single(x => x.BatchNumber == "L1").CountedQuantity = 1;
         document.Lines.Single(x => string.IsNullOrEmpty(x.BatchNumber)).CountedQuantity = 2;
         await _service.UpdateDraft(document);
@@ -110,6 +112,7 @@ public class InventoryDocumentUnitsTests
     {
         var product = await Batched(2);
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
+        Assert.IsNotNull(document);
         document.Lines.Single(x => x.ProductId == product.Id).CountedQuantity = 4;
 
         CollectionAssert.Contains((await _service.Validate(document)).ToList(), UnitErrors.PoolExceeded);
@@ -123,6 +126,7 @@ public class InventoryDocumentUnitsTests
 
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
 
+        Assert.IsNotNull(document);
         var line = document.Lines.Single(x => x.ProductId == product.Id);
         Assert.AreEqual(2, line.ExpectedQuantity);
         Assert.AreEqual(0, line.SerialNumbers.Count);
@@ -134,6 +138,7 @@ public class InventoryDocumentUnitsTests
         var product = await Serialized();
         await Receive(product, "A1", "A2");
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
+        Assert.IsNotNull(document);
         var line = document.Lines.Single(x => x.ProductId == product.Id);
         line.SerialNumbers = ["A1"];
         line.CountedQuantity = 1;
@@ -153,6 +158,7 @@ public class InventoryDocumentUnitsTests
         var product = await Serialized();
         await Receive(product, "A1", "A2");
         var (document, _) = await _service.CreateStockCount("w1", [], [], "staff");
+        Assert.IsNotNull(document);
         var line = document.Lines.Single(x => x.ProductId == product.Id);
         line.SerialNumbers = ["A1"];
         line.CountedQuantity = 1;
@@ -180,7 +186,68 @@ public class InventoryDocumentUnitsTests
 
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
 
+        Assert.IsNotNull(document);
         CollectionAssert.AreEqual(new[] { "A1", "A2" }, document.Lines.Single().SerialNumbers.ToArray());
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_SerialScrap_ScrapLineHasNoNumbers()
+    {
+        var product = await Serialized();
+        await Receive(product, "S1", "S2");
+        var merchandiseReturn = await ShippedAndReturned(product, 2, 2, "S1", "S2");
+
+        var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [new ReturnReceiptInspection(merchandiseReturn.MerchandiseReturnItems[0].Id, product.Id, 1, null)]);
+
+        Assert.IsNotNull(document);
+        var restock = document.Lines.Single(x => x.Condition == ReturnLineCondition.Restock);
+        var scrap = document.Lines.Single(x => x.Condition == ReturnLineCondition.Scrap);
+        Assert.AreEqual(1, restock.Quantity);
+        CollectionAssert.AreEqual(new[] { "S1", "S2" }, restock.SerialNumbers.ToArray());
+        Assert.AreEqual(1, scrap.Quantity);
+        Assert.AreEqual(0, scrap.SerialNumbers.Count);
+        //the staff move the scrapped unit's number in the editor before the receipt can be booked
+        var errors = await _service.Post(document.Id, "staff");
+        CollectionAssert.Contains(errors.ToList(), UnitErrors.SerialCountMismatch);
+        var inventoryDocument = await _service.GetById(document.Id);
+        Assert.IsNotNull(inventoryDocument);
+        Assert.AreEqual(InventoryDocumentStatus.Draft, inventoryDocument.StatusId);
+    }
+
+    [TestMethod]
+    public async Task CreateReturnReceipt_ScrapAcrossBatches_TakesFromLastLine()
+    {
+        var product = await Batched();
+        var orderItem = new OrderItem { ProductId = product.Id, WarehouseId = "w1", Quantity = 3 };
+        var order = new Order { OrderItems = { orderItem } };
+        var shipment = new Shipment { OrderId = order.Id };
+        shipment.ShipmentItems.Add(new ShipmentItem {
+            OrderItemId = orderItem.Id, ProductId = product.Id, Quantity = 3, WarehouseId = "w1",
+            Batches = {
+                new ShipmentItemBatch { Number = "B1", Quantity = 2 },
+                new ShipmentItemBatch { Number = "B2", Quantity = 1 }
+            }
+        });
+        _shipments.Setup(x => x.GetShipmentsByOrder(order.Id)).ReturnsAsync([shipment]);
+        var merchandiseReturn = new MerchandiseReturn {
+            OrderId = order.Id, StoreId = "store1", MerchandiseReturnStatus = MerchandiseReturnStatus.Accepted,
+            MerchandiseReturnItems = { new MerchandiseReturnItem { OrderItemId = orderItem.Id, Quantity = 3 } }
+        };
+        _orders.Setup(x => x.GetOrderById(order.Id)).ReturnsAsync(order);
+        _merchandiseReturns.Setup(x => x.GetMerchandiseReturnById(merchandiseReturn.Id)).ReturnsAsync(merchandiseReturn);
+
+        var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff",
+            [new ReturnReceiptInspection(merchandiseReturn.MerchandiseReturnItems[0].Id, product.Id, 2, null)]);
+
+        Assert.IsNotNull(document);
+        Assert.AreEqual(3, document.Lines.Count);
+        var b2 = document.Lines.Single(x => x.BatchNumber == "B2");
+        Assert.AreEqual(1, b2.Quantity);
+        Assert.AreEqual(ReturnLineCondition.Scrap, b2.Condition);
+        var b1 = document.Lines.Where(x => x.BatchNumber == "B1").ToList();
+        Assert.AreEqual(1, b1.Single(x => x.Condition == ReturnLineCondition.Restock).Quantity);
+        Assert.AreEqual(1, b1.Single(x => x.Condition == ReturnLineCondition.Scrap).Quantity);
     }
 
     [TestMethod]
@@ -190,6 +257,7 @@ public class InventoryDocumentUnitsTests
         await Receive(product, "A1", "A2");
         var merchandiseReturn = await ShippedAndReturned(product, 2, 1, "A1", "A2");
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+        Assert.IsNotNull(document);
         document.Lines.Single().SerialNumbers = ["A2"];
         await _service.UpdateDraft(document);
 
@@ -209,6 +277,7 @@ public class InventoryDocumentUnitsTests
         await Receive(product, "A1");
         var merchandiseReturn = await ShippedAndReturned(product, 1, 1, "A1");
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+        Assert.IsNotNull(document);
         document.Lines.Single().Condition = ReturnLineCondition.Scrap;
         await _service.UpdateDraft(document);
 
@@ -227,6 +296,7 @@ public class InventoryDocumentUnitsTests
         var merchandiseReturn = await ShippedAndReturned(product, 1, 1);
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
 
+        Assert.IsNotNull(document);
         var errors = await _service.Post(document.Id, "staff");
 
         Assert.AreEqual(0, errors.Count);
@@ -242,6 +312,7 @@ public class InventoryDocumentUnitsTests
         await Receive(product, "A1", "B1");
         var merchandiseReturn = await ShippedAndReturned(product, 1, 1, "A1");
         var (document, _) = await _service.CreateReturnReceipt(merchandiseReturn.Id, "staff");
+        Assert.IsNotNull(document);
         document.Lines.Single().SerialNumbers = ["B1"];
 
         CollectionAssert.Contains((await _service.Validate(document)).ToList(), UnitErrors.SerialNotShipped);
@@ -306,7 +377,7 @@ public class InventoryDocumentUnitsTests
         return _service.CreateDraft(document);
     }
 
-    private static InventoryDocumentLine Line(Product product, int quantity, string batch = null,
+    private static InventoryDocumentLine Line(Product product, int quantity, string? batch = null,
         params string[] serialNumbers) =>
         new() {
             ProductId = product.Id, Quantity = quantity, BatchNumber = batch, SerialNumbers = serialNumbers,
@@ -420,7 +491,9 @@ public class InventoryDocumentUnitsTests
         var errors = await _service.Post(document.Id, "staff");
 
         CollectionAssert.AreEqual(new[] { UnitErrors.PoolExceeded }, errors.ToArray());
-        Assert.AreEqual(InventoryDocumentStatus.Draft, (await _documents.GetByIdAsync(document.Id)).StatusId);
+        var inventoryDocument = await _documents.GetByIdAsync(document.Id);
+        Assert.IsNotNull(inventoryDocument);
+        Assert.AreEqual(InventoryDocumentStatus.Draft, inventoryDocument.StatusId);
     }
 
     [TestMethod]

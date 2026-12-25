@@ -8,8 +8,10 @@ using Grand.Domain.Shipping;
 using Grand.Infrastructure.Events;
 using Grand.Mediator;
 using Grand.SharedKernel;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using System.Linq.Expressions;
 
 namespace Grand.Business.Checkout.Tests.Services.Orders;
 
@@ -23,8 +25,7 @@ public class OrderServiceTests
     private Mock<IRepository<OrderApproval>> _orderApprovalRepositoryMock;
     private OrderService _service;
 
-    [TestInitialize]
-    public void Init()
+    public OrderServiceTests()
     {
         _orderRepositoryMock = new Mock<IRepository<Order>>();
         _orderNoteRepositoryMock = new Mock<IRepository<OrderNote>>();
@@ -33,7 +34,70 @@ public class OrderServiceTests
         _orderApprovalRepositoryMock = new Mock<IRepository<OrderApproval>>();
         _orderApprovalRepositoryMock.Setup(c => c.Table).Returns(() => _orderApprovals.AsQueryable());
         _service = new OrderService(_orderRepositoryMock.Object, _orderNoteRepositoryMock.Object,
-            _orderApprovalRepositoryMock.Object, _mediatorMock.Object);
+            _orderApprovalRepositoryMock.Object, _mediatorMock.Object, new Mock<ILogger<OrderService>>().Object,
+            _resourceLockMock.Object);
+    }
+
+    private readonly Mock<IResourceLock> _resourceLockMock = NewResourceLock();
+
+    private static Mock<IResourceLock> NewResourceLock()
+    {
+        var resourceLock = new Mock<IResourceLock>();
+        resourceLock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
+        return resourceLock;
+    }
+
+    private void OrderWithDownloads(int downloadCount)
+    {
+        var order = new Order { Id = "o1", OrderItems = { new OrderItem { Id = "i1", DownloadCount = downloadCount } } };
+        _orderRepositoryMock.Setup(c => c.Table).Returns(new List<Order> { order }.AsQueryable());
+        _orderRepositoryMock.Setup(c => c.FirstOrDefaultAsync(It.IsAny<IQueryable<Order>>(), It.IsAny<CancellationToken>()))
+            .Returns<IQueryable<Order>, CancellationToken>((query, _) => Task.FromResult(query.FirstOrDefault()));
+    }
+
+    [TestMethod]
+    public async Task CountDownload_BelowLimit_WritesOrderItemOnlyUnderLock()
+    {
+        OrderWithDownloads(2);
+
+        Assert.IsTrue(await _service.CountDownload("i1", 3));
+
+        _resourceLockMock.Verify(x => x.Acquire(new[] { "OrderItemDownload:i1" }, It.IsAny<CancellationToken>()),
+            Times.Once);
+        _orderRepositoryMock.Verify(c => c.UpdateCollectionFieldItem("o1",
+            It.IsAny<Expression<Func<Order, IEnumerable<OrderItem>>>>(),
+            It.IsAny<Expression<Func<OrderItem, bool>>>(), It.Is<OrderItem>(x => x.Id == "i1" && x.DownloadCount == 3)),
+            Times.Once);
+        _orderRepositoryMock.Verify(c => c.UpdateAsync(It.IsAny<Order>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CountDownload_LimitReached_NotCounted()
+    {
+        OrderWithDownloads(3);
+
+        Assert.IsFalse(await _service.CountDownload("i1", 3));
+
+        _orderRepositoryMock.Verify(c => c.UpdateCollectionFieldItem(It.IsAny<string>(),
+            It.IsAny<Expression<Func<Order, IEnumerable<OrderItem>>>>(),
+            It.IsAny<Expression<Func<OrderItem, bool>>>(), It.IsAny<OrderItem>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CountDownload_Unlimited_Counted()
+    {
+        OrderWithDownloads(100);
+
+        Assert.IsTrue(await _service.CountDownload("i1", null));
+    }
+
+    [TestMethod]
+    public async Task CountDownload_UnknownOrderItem_NotCounted()
+    {
+        OrderWithDownloads(0);
+
+        Assert.IsFalse(await _service.CountDownload("missing", null));
     }
 
     [TestMethod]
@@ -103,7 +167,7 @@ public class OrderServiceTests
     [TestMethod]
     public async Task InsertOrder_NullArguments_ThrowException()
     {
-        await Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.InsertOrder(null));
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.InsertOrder(null!));
     }
 
     [TestMethod]
@@ -117,7 +181,7 @@ public class OrderServiceTests
     [TestMethod]
     public void UpdateOrder_NullArguments_ThrowException()
     {
-        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.UpdateOrder(null));
+        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.UpdateOrder(null!));
     }
 
     [TestMethod]
@@ -131,7 +195,7 @@ public class OrderServiceTests
     [TestMethod]
     public void InsertOrderNote_NullArguments_ThrowException()
     {
-        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.InsertOrderNote(null));
+        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.InsertOrderNote(null!));
     }
 
     [TestMethod]
@@ -145,7 +209,7 @@ public class OrderServiceTests
     [TestMethod]
     public void DeleteOrderNote_NullArguments_ThrowException()
     {
-        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.DeleteOrderNote(null));
+        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.DeleteOrderNote(null!));
     }
 
     [TestMethod]
@@ -165,10 +229,39 @@ public class OrderServiceTests
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
             _service.CancelExpiredOrders(DateTime.UtcNow, cts.Token));
 
-        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "1"),
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1"),
             It.IsAny<CancellationToken>()), Times.Once);
-        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "2"),
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "2"),
             It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CancelExpiredOrders_OneOrderFails_CancelsTheRest()
+    {
+        _orderRepositoryMock.Setup(c => c.Table)
+            .Returns(new List<Order> { NewExpiredOrder("1"), NewExpiredOrder("2") }.AsQueryable());
+        _mediatorMock.Setup(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1"),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new GrandException("Payment method couldn't be loaded"));
+
+        await _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7));
+
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "2"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CancelExpiredOrders_CancelledWhileCancellingAnOrder_IsNotSwallowed()
+    {
+        //the last order: only the catch itself can let the cancellation out, no later token check would
+        _orderRepositoryMock.Setup(c => c.Table).Returns(new List<Order> { NewExpiredOrder("1") }.AsQueryable());
+        using var cts = new CancellationTokenSource();
+        _mediatorMock.Setup(c => c.Send(It.IsAny<CancelOrderCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => cts.Cancel())
+            .ThrowsAsync(new OperationCanceledException(cts.Token));
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7), cts.Token));
     }
 
     [TestMethod]
@@ -178,7 +271,7 @@ public class OrderServiceTests
 
         await _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7));
 
-        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "1" && x.NotifyCustomer),
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1" && x.NotifyCustomer),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -220,7 +313,7 @@ public class OrderServiceTests
 
         await _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7));
 
-        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "1"),
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1"),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -235,9 +328,9 @@ public class OrderServiceTests
 
         await _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7));
 
-        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "1"),
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1"),
             It.IsAny<CancellationToken>()), Times.Once);
-        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "2"),
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "2"),
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -259,5 +352,49 @@ public class OrderServiceTests
 
         _mediatorMock.Verify(c => c.Send(It.Is<GetOrderQuery>(q => q.PurchaseOrderNumber == "PO-1" && q.OverdueOnly),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdatePaymentTerms_NewDueDate_RemindersSentAgain()
+    {
+        var order = new Order {
+            Id = "o1",
+            PaymentDueDateUtc = new DateTime(2026, 11, 13, 0, 0, 0, DateTimeKind.Utc),
+            PaymentReminderSentOnUtc = new DateTime(2026, 11, 10, 6, 0, 0, DateTimeKind.Utc),
+            PaymentOverdueNoticeSentOnUtc = new DateTime(2026, 11, 14, 6, 0, 0, DateTimeKind.Utc)
+        };
+        var dueDate = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await _service.UpdatePaymentTerms(order, "PO-2", dueDate);
+
+        Assert.AreEqual("PO-2", order.PurchaseOrderNumber);
+        Assert.AreEqual(dueDate, order.PaymentDueDateUtc);
+        Assert.IsNull(order.PaymentReminderSentOnUtc);
+        Assert.IsNull(order.PaymentOverdueNoticeSentOnUtc);
+        _orderRepositoryMock.Verify(c => c.UpdateOneAsync(It.IsAny<Expression<Func<Order, bool>>>(),
+            It.Is<UpdateBuilder<Order>>(u => u.Fields.Count() == 4)), Times.Once);
+        _orderRepositoryMock.Verify(c => c.UpdateAsync(It.IsAny<Order>()), Times.Never);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityUpdated<Order>>(), default), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdatePaymentTerms_SameDueDateReadInLocalTime_RemindersKept()
+    {
+        //LiteDB reads a stored date back in local time
+        var dueDate = new DateTime(2026, 11, 13, 0, 0, 0, DateTimeKind.Utc);
+        var sentOn = new DateTime(2026, 11, 10, 6, 0, 0, DateTimeKind.Utc);
+        var order = new Order {
+            Id = "o1",
+            PaymentDueDateUtc = dueDate.ToLocalTime(),
+            PaymentReminderSentOnUtc = sentOn,
+            PaymentOverdueNoticeSentOnUtc = sentOn
+        };
+
+        await _service.UpdatePaymentTerms(order, "PO-2", dueDate);
+
+        Assert.AreEqual(sentOn, order.PaymentReminderSentOnUtc);
+        Assert.AreEqual(sentOn, order.PaymentOverdueNoticeSentOnUtc);
+        _orderRepositoryMock.Verify(c => c.UpdateOneAsync(It.IsAny<Expression<Func<Order, bool>>>(),
+            It.Is<UpdateBuilder<Order>>(u => u.Fields.Count() == 2)), Times.Once);
     }
 }

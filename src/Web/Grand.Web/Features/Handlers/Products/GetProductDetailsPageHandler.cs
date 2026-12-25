@@ -60,6 +60,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
     private readonly IPriceFormatter _priceFormatter;
     private readonly IPricingService _pricingService;
     private readonly IProductAttributeService _productAttributeService;
+    private readonly IProductPriceHistoryService _productPriceHistoryService;
     private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
     private readonly IProductTagService _productTagService;
@@ -98,6 +99,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
         IDateTimeService dateTimeService,
         IDownloadService downloadService,
         IProductReservationService productReservationService,
+        IProductPriceHistoryService productPriceHistoryService,
         IHttpContextAccessor httpContextAccessor,
         IMediator mediator,
         MediaSettings mediaSettings,
@@ -131,6 +133,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
         _dateTimeService = dateTimeService;
         _downloadService = downloadService;
         _productReservationService = productReservationService;
+        _productPriceHistoryService = productPriceHistoryService;
         _httpContextAccessor = httpContextAccessor;
         _mediator = mediator;
         _mediaSettings = mediaSettings;
@@ -150,15 +153,18 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
     }
 
     private async Task<ProductDetailsModel> PrepareProductDetailsModel(Domain.Stores.Store store, Product product,
-        ShoppingCartItem updateCartItem, bool isAssociatedProduct)
+        ShoppingCartItem? updateCartItem, bool isAssociatedProduct)
     {
         ArgumentNullException.ThrowIfNull(product);
 
         var model = await PrepareStandardProperties(product, updateCartItem);
 
-        #region Brand details
+        #region Brand details and product safety
 
-        model.BrandModel = await PrepareBrandBriefInfoModel(product);
+        //one brand read serves both: the brand link and the maker the product safety section names
+        var brand = string.IsNullOrEmpty(product.BrandId) ? null : await _brandService.GetBrandById(product.BrandId);
+        model.BrandModel = PrepareBrandBriefInfoModel(brand);
+        model.ProductSafety = product.ToProductSafetyModel(brand, _contextAccessor.WorkContext.WorkingLanguage.Id);
 
         #endregion
 
@@ -303,7 +309,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
             {
                 var collect =
                     (await _collectionService.GetCollectionById(item.CollectionId)).ToModel(_contextAccessor.WorkContext.WorkingLanguage);
-                listCollection.Add(collect);
+                if (collect != null) listCollection.Add(collect);
             }
 
             return listCollection;
@@ -341,8 +347,15 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
         #region Auctions
 
-        model.StartPrice = product.StartPrice;
-        model.HighestBidValue = product.HighestBid;
+        //the bid input starts from these, so they are in the currency the customer bids in
+        if (product.ProductTypeId == ProductType.Auction)
+        {
+            model.StartPrice = await _currencyService.ConvertFromPrimaryStoreCurrency(product.StartPrice,
+                _contextAccessor.WorkContext.WorkingCurrency);
+            model.HighestBidValue = await _currencyService.ConvertFromPrimaryStoreCurrency(product.HighestBid,
+                _contextAccessor.WorkContext.WorkingCurrency);
+        }
+
         model.AddToCart.IsAuction = product.ProductTypeId == ProductType.Auction;
         model.EndTime = product.AvailableEndDateTimeUtc;
         model.EndTimeLocalTime = product.AvailableEndDateTimeUtc.HasValue
@@ -358,7 +371,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
 
 
     private async Task<ProductDetailsModel> PrepareStandardProperties(Product product,
-        ShoppingCartItem updateCartItem)
+        ShoppingCartItem? updateCartItem)
     {
         #region Standard properties
 
@@ -485,7 +498,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
         return stockAvailability;
     }
 
-    private void SetStockAvailability(ProductDetailsModel model, Product product, string warehouseId)
+    private void SetStockAvailability(ProductDetailsModel model, Product product, string? warehouseId)
     {
         var stock = _stockQuantityService.GetStockStatus(product, warehouseId, []);
         model.StockAvailability = string.Format(_translationService.GetResource(stock.Resource), stock.Arg0);
@@ -507,10 +520,8 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
         return await Task.FromResult(model);
     }
 
-    private async Task<BrandBriefInfoModel> PrepareBrandBriefInfoModel(Product product)
+    private BrandBriefInfoModel? PrepareBrandBriefInfoModel(Brand? brand)
     {
-        if (string.IsNullOrEmpty(product.BrandId)) return null;
-        var brand = await _brandService.GetBrandById(product.BrandId);
         if (brand is { Published: true })
             return new BrandBriefInfoModel {
                 Id = brand.Id,
@@ -521,7 +532,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
         return null;
     }
 
-    private async Task<VendorBriefInfoModel> PrepareVendorBriefInfoModel(Product product)
+    private async Task<VendorBriefInfoModel?> PrepareVendorBriefInfoModel(Product product)
     {
         if (string.IsNullOrEmpty(product.VendorId)) return null;
         var vendor = await _vendorService.GetVendorById(product.VendorId);
@@ -554,7 +565,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
             if (!productCategories.Any()) return breadcrumbModel;
 
             var category =
-                await _categoryService.GetCategoryById(productCategories.MinBy(x => x.DisplayOrder).CategoryId);
+                await _categoryService.GetCategoryById(productCategories.MinBy(x => x.DisplayOrder)?.CategoryId);
             if (category == null) return breadcrumbModel;
 
             foreach (var catBr in await _categoryService.GetCategoryBreadCrumb(category,
@@ -595,7 +606,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
     }
 
     private async Task<(PictureModel defaultPictureModel, List<PictureModel> pictureModels)>
-        PrepareProductPictureModel(Product product, int defaultPictureSize, bool isAssociatedProduct, string name)
+        PrepareProductPictureModel(Product product, int defaultPictureSize, bool isAssociatedProduct, string? name)
     {
         var defaultPicture = product.ProductPictures.OrderByDescending(p => p.IsDefault)
             .ThenBy(p => p.DisplayOrder)
@@ -733,6 +744,27 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                         model.PriceWithDiscount = _priceFormatter.FormatPrice(finalPriceWithDiscount,
                             _contextAccessor.WorkContext.WorkingCurrency);
 
+                    //a shown price reduction goes with the lowest price of the last 30 days, taxed and converted as
+                    //the old price is; without an old price the shown reduction is the discount on the current price
+                    if (model.OldPrice != null || model.PriceWithDiscount != null)
+                    {
+                        var lowestPrices = await _productPriceHistoryService.GetLowestPrices([product],
+                            reducedByDiscount: model.OldPrice == null);
+                        var lowestPrice = lowestPrices.TryGetValue(product.Id, out var lowestBasePrice)
+                            ? await product.GetLowestPrice30Days(lowestBasePrice,
+                                _contextAccessor.WorkContext.WorkingCurrency,
+                                _contextAccessor.WorkContext.TaxDisplayType == TaxDisplayType.IncludingTax,
+                                _contextAccessor.WorkContext.CurrentCustomer,
+                                _contextAccessor.StoreContext.CurrentStore, _taxService, _currencyService)
+                            : null;
+                        if (lowestPrice.HasValue)
+                        {
+                            model.LowestPrice30Days = _priceFormatter.FormatPrice(lowestPrice.Value,
+                                _contextAccessor.WorkContext.WorkingCurrency);
+                            model.LowestPrice30DaysValue = lowestPrice;
+                        }
+                    }
+
                     model.PriceValue = finalPriceWithDiscount;
 
                     if (product.BasepriceEnabled)
@@ -765,7 +797,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                     model.HighestBid = _priceFormatter.FormatPrice(highestBid,
                         _contextAccessor.WorkContext.WorkingCurrency);
                     model.HighestBidValue = highestBid;
-                    model.DisableBuyButton = product.DisableBuyButton;
+                    model.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid();
                     var startPrice =
                         await _currencyService.ConvertFromPrimaryStoreCurrency(product.StartPrice,
                             _contextAccessor.WorkContext.WorkingCurrency);
@@ -787,7 +819,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
     }
 
     private async Task<ProductDetailsModel.AddToCartModel> PrepareAddToCartModel(Product product,
-        ShoppingCartItem updatecartitem = null)
+        ShoppingCartItem? updatecartitem = null)
     {
         var model = new ProductDetailsModel.AddToCartModel {
             ProductId = product.Id
@@ -801,7 +833,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
         //quantity
         model.EnteredQuantity = updatecartitem?.Quantity ?? product.OrderMinimumQuantity;
         model.MeasureUnit = !string.IsNullOrEmpty(product.UnitId)
-            ? (await _measureService.GetMeasureUnitById(product.UnitId)).Name
+            ? (await _measureService.GetMeasureUnitById(product.UnitId))?.Name
             : string.Empty;
 
         //allowed quantities
@@ -820,8 +852,10 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                 product.OrderMinimumQuantity);
 
         //'add to cart', 'add to wishlist' buttons
-        model.DisableBuyButton = product.DisableBuyButton ||
-                                 !await _permissionService.Authorize(StandardPermission.EnableShoppingCart);
+        model.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid() ||
+                                 !await _permissionService.Authorize(StandardPermission.EnableShoppingCart) ||
+                                 //the cart refuses a bundle with a deleted product
+                                 await _productService.HasDeletedBundleProduct(product);
         model.DisableWishlistButton = product.DisableWishlistButton ||
                                       !await _permissionService.Authorize(StandardPermission.EnableWishlist);
         if (!await _permissionService.Authorize(StandardPermission.DisplayPrices))
@@ -860,7 +894,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
     }
 
     private ProductDetailsModel.GiftVoucherModel PrepareGiftVoucherModel(Product product,
-        ShoppingCartItem updatecartitem = null)
+        ShoppingCartItem? updatecartitem = null)
     {
         var model = new ProductDetailsModel.GiftVoucherModel {
             IsGiftVoucher = product.IsGiftVoucher
@@ -891,7 +925,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
     }
 
     private async Task<IList<ProductDetailsModel.ProductAttributeModel>> PrepareProductAttributeModel(
-        Product product, int defaultPictureSize, ShoppingCartItem updatecartitem = null)
+        Product product, int defaultPictureSize, ShoppingCartItem? updatecartitem = null)
     {
         var model = new List<ProductDetailsModel.ProductAttributeModel>();
 
@@ -924,7 +958,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
                     .ToList();
 
             var urlselectedValues = !string.IsNullOrEmpty(productAttribute.SeName)
-                ? _httpContextAccessor.HttpContext.Request.Query[productAttribute.SeName].ToList()
+                ? _httpContextAccessor.HttpContext?.Request.Query[productAttribute.SeName].ToList() ?? []
                 : [];
 
             if (attribute.ShouldHaveValues())
@@ -1124,7 +1158,7 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
     }
 
     private async Task PrepareProductReservation(ProductDetailsModel model, Product product,
-        ShoppingCartItem updateCartItem)
+        ShoppingCartItem? updateCartItem)
     {
         if (product.ProductTypeId == ProductType.Reservation)
         {
@@ -1132,43 +1166,35 @@ public class GetProductDetailsPageHandler : IRequestHandler<GetProductDetailsPag
             model.IntervalUnit = product.IntervalUnitId;
             model.Interval = product.Interval;
             model.IncBothDate = product.IncBothDate;
+            var storeTimeZone = await _productReservationService.GetTimeZone(product);
 
             if (updateCartItem == null)
             {
-                var reservations =
-                    await _productReservationService.GetProductReservationsByProductId(product.Id, true, null);
-                var inCart = _contextAccessor.WorkContext.CurrentCustomer.ShoppingCartItems
-                    .Where(x => !string.IsNullOrEmpty(x.ReservationId)).ToList();
-                foreach (var cartItem in inCart)
-                {
-                    var matching = reservations.Where(x => x.Id == cartItem.ReservationId);
-                    if (matching.Any()) reservations.Remove(matching.First());
-                }
+                //the slots held in a cart are not offered, as in the month list
+                var now = DateTime.UtcNow;
+                var firstDates = await _productReservationService.GetFirstVacantDates(product.Id,
+                    product.FirstBookableSlot(now, storeTimeZone));
 
-                if (reservations.Any())
-                {
-                    var first = reservations.Where(x => x.Date >= DateTime.UtcNow).MinBy(x => x.Date);
-                    model.StartDate = first?.Date ?? DateTime.UtcNow;
-                }
+                //the calendar opens on the first vacant slot, in the store's time
+                model.StartDate = (firstDates.Count > 0 ? firstDates[0].Date : now).ToStoreTime(storeTimeZone);
 
-                var list = reservations.GroupBy(x => x.Parameter).ToList().Select(x => x.Key);
-                foreach (var item in list)
-                    if (!string.IsNullOrEmpty(item))
-                        model.Parameters.Add(new SelectListItem { Text = item, Value = item });
+                foreach (var item in firstDates.Where(x => x.Parameter != ""))
+                    model.Parameters.Add(new SelectListItem { Text = item.Parameter, Value = item.Parameter });
 
                 if (model.Parameters.Any()) model.Parameters.Insert(0, new SelectListItem { Text = "", Value = "" });
             }
             else
             {
-                model.RentalStartDateUtc = updateCartItem.RentalStartDateUtc;
-                model.RentalEndDateUtc = updateCartItem.RentalEndDateUtc;
+                //in the store's time, despite the names: the quick view shows them as the dates they are written with
+                model.RentalStartDateUtc = updateCartItem.RentalStartDateUtc?.ToStoreTime(storeTimeZone);
+                model.RentalEndDateUtc = updateCartItem.RentalEndDateUtc?.ToStoreTime(storeTimeZone);
                 model.RentalReservationId = updateCartItem.ReservationId;
             }
         }
     }
 
     private async Task<IList<ProductDetailsModel.ProductBundleModel>> PrepareProductBundleModel(Product product,
-        ShoppingCartItem updateCartItem)
+        ShoppingCartItem? updateCartItem)
     {
         var model = new List<ProductDetailsModel.ProductBundleModel>();
         var displayPrices = await _permissionService.Authorize(StandardPermission.DisplayPrices);

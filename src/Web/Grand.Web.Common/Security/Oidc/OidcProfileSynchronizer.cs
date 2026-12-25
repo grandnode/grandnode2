@@ -14,11 +14,10 @@ namespace Grand.Web.Common.Security.Oidc;
 public class OidcProfileSynchronizer(
     ICustomerService customerService,
     CustomerSettings customerSettings,
-    CustomerConfig customerConfig,
     OidcLoginConfig loginConfig,
     ILogger<OidcProfileSynchronizer> logger)
 {
-    public async Task Sync(Customer customer, ExternalRegistrationIdentity identity, string storeId)
+    public async Task Sync(Customer? customer, ExternalRegistrationIdentity identity, string storeId)
     {
         if (!loginConfig.ProviderOnly || customer == null || identity == null)
             return;
@@ -28,7 +27,7 @@ public class OidcProfileSynchronizer(
         await SyncEmail(customer, identity, storeId);
     }
 
-    private async Task SyncUserField(Customer customer, string key, string value)
+    private async Task SyncUserField(Customer customer, string key, string? value)
     {
         if (string.IsNullOrEmpty(value))
             return;
@@ -64,7 +63,7 @@ public class OidcProfileSynchronizer(
             return;
         }
 
-        var owner = await customerService.GetCustomerByEmail(newEmail, customerConfig.RegisterCustomersPerStore ? storeId : "");
+        var owner = await customerService.GetCustomerByEmail(newEmail, storeId);
         if (owner != null && owner.Id != customer.Id)
         {
             logger.LogWarning("OpenID Connect profile sync: customer {CustomerId} keeps its e-mail: the identity " +

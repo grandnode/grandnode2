@@ -4,6 +4,7 @@ using Grand.Mediator;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Primitives;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Grand.Infrastructure.Caching;
 
@@ -33,11 +34,14 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 
     protected readonly ConcurrentDictionary<string, SemaphoreSlim> CacheEntries = new();
 
+    //the values being read right now; a removal of their key cancels them, so they are not stored
+    private readonly ConcurrentDictionary<PendingRead, byte> _pendingReads = new();
+
     #endregion
 
     #region Methods
 
-    public virtual bool TryGet<T>(string key, out T value)
+    public virtual bool TryGet<T>(string key, [MaybeNullWhen(false)] out T value)
     {
         return _cache.TryGetValue(key, out value);
     }
@@ -49,24 +53,21 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 
     public virtual async Task<T> GetAsync<T>(string key, Func<Task<T>> acquire, int cacheTime)
     {
-        if (_cache.TryGetValue(key, out T cacheEntry)) return cacheEntry;
+        //an entry is only ever stored under its key by this class, from the acquire of the same T, so a hit is a T
+        if (_cache.TryGetValue(key, out T? cacheEntry)) return cacheEntry!;
         var semaphore = CacheEntries.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await semaphore.WaitAsync();
         try
         {
             if (!_cache.TryGetValue(key, out cacheEntry))
-            {
-                var resetToken = _resetCacheToken.Token;
-                cacheEntry = await acquire();
-                SetEntry(key, cacheEntry, cacheTime, resetToken);
-            }
+                cacheEntry = await AcquireAndSetEntry(key, acquire, cacheTime);
         }
         finally
         {
             semaphore.Release();
         }
 
-        return cacheEntry;
+        return cacheEntry!;
     }
 
     public virtual Task<T> SetAsync<T>(string key, Func<Task<T>> acquire)
@@ -80,10 +81,7 @@ public class MemoryCacheBase : ICacheBase, IDisposable
         await semaphore.WaitAsync();
         try
         {
-            var resetToken = _resetCacheToken.Token;
-            var cacheEntry = await acquire();
-            SetEntry(key, cacheEntry, cacheTime, resetToken);
-            return cacheEntry;
+            return await AcquireAndSetEntry(key, acquire, cacheTime);
         }
         finally
         {
@@ -94,6 +92,7 @@ public class MemoryCacheBase : ICacheBase, IDisposable
     public virtual async Task RemoveAsync(string key, bool publisher = true)
     {
         _cache.Remove(key);
+        CancelPendingReads(readKey => readKey == key);
 
         if (publisher)
             await _mediator.Publish(new EntityCacheEvent(key, CacheEvent.RemoveKey));
@@ -103,6 +102,7 @@ public class MemoryCacheBase : ICacheBase, IDisposable
     {
         var entriesToRemove = CacheEntries.Where(x => x.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         foreach (var cacheEntries in entriesToRemove) _cache.Remove(cacheEntries.Key);
+        CancelPendingReads(readKey => readKey.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
         if (publisher)
             await _mediator.Publish(new EntityCacheEvent(prefix, CacheEvent.RemovePrefix));
@@ -155,13 +155,41 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 
     #region Utilities
 
+    private async Task<T> AcquireAndSetEntry<T>(string key, Func<Task<T>> acquire, int cacheTime)
+    {
+        var resetToken = _resetCacheToken.Token;
+        var read = new PendingRead(key);
+        _pendingReads.TryAdd(read, 0);
+        try
+        {
+            var cacheEntry = await acquire();
+            SetEntry(key, cacheEntry, cacheTime, resetToken, read.Removed.Token);
+            return cacheEntry;
+        }
+        finally
+        {
+            _pendingReads.TryRemove(read, out _);
+        }
+    }
+
+    private void CancelPendingReads(Func<string, bool> matchesKey)
+    {
+        //not disposed, for the same reason as the reset token in Clear
+        foreach (var (read, _) in _pendingReads)
+            if (matchesKey(read.Key)) read.Removed.Cancel();
+    }
+
     /// <param name="resetToken">
     ///     The reset token taken before the value was read: a Clear while it was read has cancelled it,
     ///     and an entry with a cancelled token is not stored - so a value read before the Clear does not outlive it
     /// </param>
-    private void SetEntry<T>(string key, T value, int cacheTime, CancellationToken resetToken)
+    /// <param name="removedToken">
+    ///     The token of this read: a removal of the key while it was read has cancelled it - so a value read
+    ///     before the removal does not outlive it either, whether the removal came before or after the store
+    /// </param>
+    private void SetEntry<T>(string key, T value, int cacheTime, CancellationToken resetToken, CancellationToken removedToken)
     {
-        _cache.Set(key, value, GetMemoryCacheEntryOptions(cacheTime, resetToken));
+        _cache.Set(key, value, GetMemoryCacheEntryOptions(cacheTime, resetToken, removedToken));
 
         //the eviction callback of an older entry under this key may have dropped the key meanwhile;
         //an entry refused at the size limit is not stored, so it is not tracked either
@@ -169,26 +197,33 @@ public class MemoryCacheBase : ICacheBase, IDisposable
             CacheEntries.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
     }
 
-    private MemoryCacheEntryOptions GetMemoryCacheEntryOptions(int cacheTime, CancellationToken resetToken)
+    private MemoryCacheEntryOptions GetMemoryCacheEntryOptions(int cacheTime, CancellationToken resetToken, CancellationToken removedToken)
     {
         //each entry counts as one key against the size limit
         var options = new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(cacheTime), Size = 1 }
             .AddExpirationToken(new CancellationChangeToken(resetToken))
+            .AddExpirationToken(new CancellationChangeToken(removedToken))
             .RegisterPostEvictionCallback(PostEvictionCallback);
 
         return options;
     }
 
-    private void PostEvictionCallback(object key, object value, EvictionReason reason, object state)
+    private void PostEvictionCallback(object key, object? value, EvictionReason reason, object? state)
     {
         if (reason == EvictionReason.Replaced) return;
 
         //MemoryCache runs this callback on the thread pool, often after the same key has been stored
         //again; the newer entry must stay tracked, or RemoveByPrefix would never remove it
-        var cacheKey = key.ToString();
+        if (key.ToString() is not { } cacheKey) return;
         CacheEntries.TryRemove(cacheKey, out _);
         if (_cache.TryGetValue(cacheKey, out _))
             CacheEntries.GetOrAdd(cacheKey, _ => new SemaphoreSlim(1, 1));
+    }
+
+    private sealed class PendingRead(string key)
+    {
+        public string Key { get; } = key;
+        public CancellationTokenSource Removed { get; } = new();
     }
 
     #endregion

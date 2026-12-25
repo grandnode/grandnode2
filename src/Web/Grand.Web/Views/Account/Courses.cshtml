@@ -11,44 +11,62 @@
     @await Component.InvokeAsync("CustomerNavigation", new { selectedTabId = AccountNavigationEnum.Courses })
 }
 
-<div class="page account-page auction-list-page ps-lg-3 pt-3 pt-lg-0">
+<div class="page account-page course-list-page ps-lg-3 pt-3 pt-lg-0">
     <h1 class="h2 generalTitle">@Loc["Account.Courses"]</h1>
     @if (Model.CourseList.Any())
     {
-        foreach (var item in Model.CourseList)
-        {
-            <div class="card mb-3">
-                <div class="card-header">
-                    <h3 class="h5 mb-0 d-inline-flex">
-                        <a href="@Url.RouteUrl("Course", new { item.SeName })">
-                            @item.Name
-                        </a>
-                    </h3>
-                    <div class="d-inline-flex flex-column align-items-end">
-                        @if (item.Approved)
+        <div class="row row-cols-1 row-cols-md-2 g-3">
+            @foreach (var item in Model.CourseList)
+            {
+                var percent = item.TotalLessons > 0 ? item.CompletedLessons * 100 / item.TotalLessons : 0;
+                <div class="col">
+                    <article class="card h-100 position-relative">
+                        @if (!string.IsNullOrEmpty(item.PictureUrl))
                         {
-                            <div class="form-check my-1 me-sm-2">
-                                <input type="checkbox" class="form-check-input" id="customControlInline" checked disabled>
-                                <label class="form-check-label" for="customControlInline"></label>
+                            <div class="ratio ratio-16x9">
+                                <img src="@item.PictureUrl" alt="@item.Name" class="card-img-top object-fit-cover" loading="lazy"/>
                             </div>
                         }
-                        else
-                        {
-                            <div class="form-check disabled form-check my-1 me-sm-2">
-                                <input type="checkbox" class="form-check-input" id="customControlInline" disabled>
-                                <label class="form-check-label" for="customControlInline"></label>
+                        <div class="card-body d-flex flex-column">
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                @if (!string.IsNullOrEmpty(item.Level))
+                                {
+                                    <span class="badge rounded-pill bg-body-secondary text-body-emphasis border">@item.Level</span>
+                                }
+                                @if (item.Approved)
+                                {
+                                    <span class="badge rounded-pill text-bg-success">
+                                        <i class="b-icon bi bi-patch-check-fill me-1" aria-hidden="true"></i>@Loc["Course.Completed"]
+                                    </span>
+                                }
                             </div>
-                        }
-                    </div>
+                            <h2 class="h5 card-title">
+                                <a class="text-decoration-none stretched-link" href="@Url.RouteUrl("Course", new { item.SeName })">@item.Name</a>
+                            </h2>
+                            @if (!string.IsNullOrEmpty(item.ShortDescription))
+                            {
+                                <div class="small text-body-secondary" v-pre>
+                                    @Html.Raw(item.ShortDescription)
+                                </div>
+                            }
+                            @if (item.TotalLessons > 0)
+                            {
+                                <div class="mt-auto pt-3">
+                                    <div class="d-flex justify-content-between small text-body-secondary mb-1">
+                                        <span>@Loc["Course.Progress", item.CompletedLessons, item.TotalLessons]</span>
+                                        <span>@percent%</span>
+                                    </div>
+                                    <div class="progress" role="progressbar" aria-label="@Loc["Course.Progress", item.CompletedLessons, item.TotalLessons]"
+                                         aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100" style="height: .5rem">
+                                        <div class="progress-bar bg-success" style="width: @percent%"></div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </article>
                 </div>
-                @if (!string.IsNullOrEmpty(item.ShortDescription))
-                {
-                    <div class="card-body" v-pre>
-                        @Html.Raw(item.ShortDescription)
-                    </div>
-                }
-            </div>
-        }
+            }
+        </div>
     }
     else
     {

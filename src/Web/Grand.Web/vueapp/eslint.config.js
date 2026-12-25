@@ -16,8 +16,6 @@ export default [
                 AxiosCart: 'readonly',
                 //optional global from the AjaxFilter plugin; guarded with typeof
                 AjaxFilter: 'readonly',
-                //loaded from the Firebase CDN by the push notification component
-                firebase: 'readonly',
                 grandRes: 'readonly',
                 grandRoutes: 'readonly'
             }

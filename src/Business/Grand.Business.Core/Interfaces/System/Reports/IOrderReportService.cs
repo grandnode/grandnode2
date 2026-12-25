@@ -22,7 +22,7 @@ public interface IOrderReportService
     /// <param name="startTimeUtc">Start date</param>
     /// <param name="endTimeUtc">End date</param>
     /// <returns>Result</returns>
-    Task<IList<OrderByCountryReportLine>> GetCountryReport(string storeId = "",
+    Task<IList<OrderByCountryReportLine>> GetCountryReport(string? storeId = "",
         string vendorId = "", int? os = null,
         PaymentStatus? ps = null, ShippingStatus? ss = null,
         DateTime? startTimeUtc = null, DateTime? endTimeUtc = null);
@@ -35,7 +35,7 @@ public interface IOrderReportService
     /// <param name="startTimeUtc">Start date</param>
     /// <param name="endTimeUtc">End date</param>
     /// <returns>Result</returns>
-    Task<IList<OrderByTimeReportLine>> GetOrderByTimeReport(string storeId = "", DateTime? startTimeUtc = null,
+    Task<IList<OrderByTimeReportLine>> GetOrderByTimeReport(string? storeId = "", DateTime? startTimeUtc = null,
         DateTime? endTimeUtc = null);
 
     /// <summary>
@@ -58,14 +58,14 @@ public interface IOrderReportService
     /// <param name="ignoreCancelledOrders">A value indicating whether to ignore cancelled orders</param>
     /// <param name="tagId">Tag ident</param>
     /// <returns>Result</returns>
-    Task<OrderAverageReportLine> GetOrderAverageReportLine(string storeId = "",
+    Task<OrderAverageReportLine> GetOrderAverageReportLine(string? storeId = "",
         string customerId = "", string vendorId = "", string salesEmployeeId = "",
-        string billingCountryId = "", string orderId = "", string paymentMethodSystemName = null,
+        string billingCountryId = "", string orderId = "", string? paymentMethodSystemName = null,
         int? os = null, PaymentStatus? ps = null, ShippingStatus? ss = null,
         DateTime? startTimeUtc = null, DateTime? endTimeUtc = null,
-        string billingEmail = null, string billingLastName = "",
+        string? billingEmail = null, string billingLastName = "",
         bool ignoreCancelledOrders = false,
-        string tagId = null);
+        string? tagId = null);
 
 
     /// <summary>
@@ -74,7 +74,7 @@ public interface IOrderReportService
     /// <param name="storeId">Store identifier</param>
     /// <param name="os">Order status</param>
     /// <returns>Result</returns>
-    Task<OrderAverageReportLineSummary> OrderAverageReport(string storeId, int os);
+    Task<OrderAverageReportLineSummary> OrderAverageReport(string? storeId, int os);
 
     /// <summary>
     ///     Get best sellers report
@@ -93,13 +93,29 @@ public interface IOrderReportService
     /// <param name="showHidden">A value indicating whether to show hidden records</param>
     /// <returns>Result</returns>
     Task<IPagedList<BestsellersReportLine>> BestSellersReport(
-        string storeId = "", string vendorId = "",
+        string? storeId = "", string vendorId = "",
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         int? os = null, PaymentStatus? ps = null, ShippingStatus? ss = null,
         string billingCountryId = "",
         int orderBy = 1,
         int pageIndex = 0, int pageSize = int.MaxValue,
         bool showHidden = false);
+
+    /// <summary>
+    ///     The merchandise returns created in the period by reason, product or vendor: how many returns and units,
+    ///     and for a product the units of it sold by orders placed in the same period. A rejected or cancelled return
+    ///     gives nothing back and is not counted; lines go from the most units returned
+    /// </summary>
+    /// <param name="groupBy">What the lines count the returns by</param>
+    /// <param name="createdFromUtc">Returns and orders created from (UTC)</param>
+    /// <param name="createdToUtc">Returns and orders created to (UTC)</param>
+    /// <param name="storeId">Store identifier; "" for every store</param>
+    /// <param name="vendorId">Vendor identifier; "" for every vendor and the store's own items</param>
+    /// <param name="pageIndex">Page index</param>
+    /// <param name="pageSize">Page size</param>
+    Task<IPagedList<MerchandiseReturnReportLine>> MerchandiseReturnReport(MerchandiseReturnReportGrouping groupBy,
+        DateTime createdFromUtc, DateTime createdToUtc, string storeId = "", string vendorId = "",
+        int pageIndex = 0, int pageSize = int.MaxValue);
 
 
     /// <summary>
@@ -109,7 +125,7 @@ public interface IOrderReportService
     /// <param name="storeId">Store ident</param>
     /// <param name="salesEmployeeId">Sales employee ident</param>
     /// <returns>ReportPeriodOrder</returns>
-    Task<ReportPeriodOrder> GetOrderPeriodReport(int days, string storeId = "", string salesEmployeeId = "");
+    Task<ReportPeriodOrder> GetOrderPeriodReport(int days, string? storeId = "", string? salesEmployeeId = "");
 
     /// <summary>
     ///     Gets a list of products (identifiers) purchased by other customers who purchased a specified product
@@ -133,7 +149,7 @@ public interface IOrderReportService
     /// <param name="pageSize">Page size</param>
     /// <param name="showHidden">A value indicating whether to show hidden records</param>
     /// <returns>Products</returns>
-    Task<IPagedList<Product>> ProductsNeverSold(string storeId = "", string vendorId = "",
+    Task<IPagedList<Product>> ProductsNeverSold(string? storeId = "", string vendorId = "",
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         int pageIndex = 0, int pageSize = int.MaxValue, bool showHidden = false);
 }

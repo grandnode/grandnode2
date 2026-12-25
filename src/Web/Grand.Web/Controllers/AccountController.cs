@@ -22,13 +22,16 @@ using Grand.Web.Common.Security.Authorization;
 using Grand.Web.Common.Security.Captcha;
 using Grand.Web.Common.Security.ExternalRegistration;
 using Grand.Web.Common.Security.Oidc;
+using Grand.Web.Common.Startup;
 using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Common;
 using Grand.Web.Features.Models.Customers;
 using Grand.Web.Models.Common;
 using Grand.Web.Models.Customer;
+using Grand.Web.Services;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Cryptography;
 using Grand.Web.Common.Localization;
 
@@ -52,7 +55,7 @@ public class AccountController : BasePublicController
         ICustomerMessageProviderService customerMessageProviderService,
         CaptchaSettings captchaSettings,
         CustomerSettings customerSettings,
-        CustomerConfig customerConfig)
+        IGuestOrderGrantService guestOrderGrantService)
     {
         _authenticationService = authenticationService;
         _translationService = translationService;
@@ -65,15 +68,8 @@ public class AccountController : BasePublicController
         _customerMessageProviderService = customerMessageProviderService;
         _captchaSettings = captchaSettings;
         _mediator = mediator;
-        _customerConfig = customerConfig;
+        _guestOrderGrantService = guestOrderGrantService;
     }
-
-    /// <summary>
-    ///     Returns the current store id when per-store customer identity is enabled, otherwise an empty
-    ///     string (which makes the store-aware customer lookups fall back to the global behaviour).
-    /// </summary>
-    private string CustomerStoreId =>
-        _customerConfig.RegisterCustomersPerStore ? _contextAccessor.StoreContext.CurrentStore.Id : "";
 
     #endregion
 
@@ -121,6 +117,7 @@ public class AccountController : BasePublicController
 
         var model = await _mediator.Send(new GetDocuments {
             Customer = _contextAccessor.WorkContext.CurrentCustomer,
+            Store = _contextAccessor.StoreContext.CurrentStore,
             Language = _contextAccessor.WorkContext.WorkingLanguage,
             Command = command
         });
@@ -156,8 +153,11 @@ public class AccountController : BasePublicController
         if (_customerSettings.HideCoursesTab)
             return RedirectToRoute("CustomerInfo");
 
-        var model = await _mediator.Send(new GetCourses
-            { Customer = _contextAccessor.WorkContext.CurrentCustomer, Store = _contextAccessor.StoreContext.CurrentStore });
+        var model = await _mediator.Send(new GetCourses {
+            Customer = _contextAccessor.WorkContext.CurrentCustomer,
+            Store = _contextAccessor.StoreContext.CurrentStore,
+            Language = _contextAccessor.WorkContext.WorkingLanguage
+        });
 
         return View(model);
     }
@@ -176,7 +176,7 @@ public class AccountController : BasePublicController
     private readonly IMediator _mediator;
     private readonly ICustomerMessageProviderService _customerMessageProviderService;
     private readonly CustomerSettings _customerSettings;
-    private readonly CustomerConfig _customerConfig;
+    private readonly IGuestOrderGrantService _guestOrderGrantService;
     private readonly CaptchaSettings _captchaSettings;
 
     #endregion
@@ -194,7 +194,8 @@ public class AccountController : BasePublicController
         var model = new LoginModel {
             UsernamesEnabled = _customerSettings.UsernamesEnabled,
             CheckoutAsGuest = checkoutAsGuest.GetValueOrDefault(),
-            DisplayCaptcha = _captchaSettings.Enabled && _captchaSettings.ShowOnLoginPage
+            DisplayCaptcha = _captchaSettings.Enabled && _captchaSettings.ShowOnLoginPage,
+            DisplayGuestOrderLink = _guestOrderGrantService.Allowed
         };
         if (!oidcLoginConfig.ProviderOnly)
             return View(model);
@@ -218,8 +219,8 @@ public class AccountController : BasePublicController
     /// <summary>
     ///     The sign-in address of the first active provider that can sign in, or null. Only a local return url is passed on.
     /// </summary>
-    private async Task<string> ProviderSignInUrl(IExternalAuthenticationService externalAuthenticationService,
-        string returnUrl)
+    private async Task<string?> ProviderSignInUrl(IExternalAuthenticationService externalAuthenticationService,
+        string? returnUrl)
     {
         var local = !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? returnUrl : null;
         var providers = externalAuthenticationService.LoadActiveAuthenticationProviders(
@@ -245,21 +246,24 @@ public class AccountController : BasePublicController
         {
             var loginResult =
                 await _customerManagerService.LoginCustomer(
-                    _customerSettings.UsernamesEnabled ? model.Username : model.Email, model.Password, CustomerStoreId,
+                    _customerSettings.UsernamesEnabled ? model.Username : model.Email, model.Password, _contextAccessor.StoreContext.CurrentStore.Id,
                     SignInSurface.Storefront);
             switch (loginResult)
             {
                 case CustomerLoginResults.Successful:
                 {
-                    var customer = _customerSettings.UsernamesEnabled
-                        ? await _customerService.GetCustomerByUsername(model.Username, CustomerStoreId)
-                        : await _customerService.GetCustomerByEmail(model.Email, CustomerStoreId);
+                    var customer = (_customerSettings.UsernamesEnabled
+                                       ? await _customerService.GetCustomerByUsername(model.Username, _contextAccessor.StoreContext.CurrentStore.Id)
+                                       : await _customerService.GetCustomerByEmail(model.Email, _contextAccessor.StoreContext.CurrentStore.Id))
+                                   ?? throw new InvalidOperationException("The customer who signed in could not be loaded");
                     //sign in
                     return await SignInAction(customer, model.RememberMe, returnUrl);
                 }
                 case CustomerLoginResults.RequiresTwoFactor:
                 {
                     var userName = _customerSettings.UsernamesEnabled ? model.Username : model.Email;
+                    //the customer signed in with it
+                    ArgumentException.ThrowIfNullOrEmpty(userName);
                     HttpContext.Session.SetString("RequiresTwoFactor", userName);
                     //the sign-in that follows the code must still go where the login was asked to go
                     if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
@@ -274,10 +278,14 @@ public class AccountController : BasePublicController
         //If we got this far, something failed, redisplay form
         model.UsernamesEnabled = _customerSettings.UsernamesEnabled;
         model.DisplayCaptcha = _captchaSettings.Enabled && _captchaSettings.ShowOnLoginPage;
+        model.DisplayGuestOrderLink = _guestOrderGrantService.Allowed;
 
         return View(model);
     }
 
+    //the second step of Login, so available wherever Login is
+    [PublicStore(true)]
+    [ClosedStore(true)]
     [IgnoreApi]
     public async Task<IActionResult> TwoFactorAuthorization()
     {
@@ -289,8 +297,8 @@ public class AccountController : BasePublicController
             return RedirectToRoute("HomePage");
 
         var customer = _customerSettings.UsernamesEnabled
-            ? await _customerService.GetCustomerByUsername(username, CustomerStoreId)
-            : await _customerService.GetCustomerByEmail(username, CustomerStoreId);
+            ? await _customerService.GetCustomerByUsername(username, _contextAccessor.StoreContext.CurrentStore.Id)
+            : await _customerService.GetCustomerByEmail(username, _contextAccessor.StoreContext.CurrentStore.Id);
         if (customer == null)
             return RedirectToRoute("HomePage");
 
@@ -308,10 +316,12 @@ public class AccountController : BasePublicController
         return View();
     }
 
+    [PublicStore(true)]
+    [ClosedStore(true)]
     [IgnoreApi]
     [HttpPost]
     public async Task<IActionResult> TwoFactorAuthorization(string token,
-        [FromServices] ITwoFactorAuthenticationService twoFactorAuthenticationService)
+        [FromServices] ITwoFactorSignInService twoFactorSignInService)
     {
         if (!_customerSettings.TwoFactorAuthenticationEnabled)
             return RedirectToRoute("Login");
@@ -321,22 +331,14 @@ public class AccountController : BasePublicController
             return RedirectToRoute("HomePage");
 
         var customer = _customerSettings.UsernamesEnabled
-            ? await _customerService.GetCustomerByUsername(username, CustomerStoreId)
-            : await _customerService.GetCustomerByEmail(username, CustomerStoreId);
+            ? await _customerService.GetCustomerByUsername(username, _contextAccessor.StoreContext.CurrentStore.Id)
+            : await _customerService.GetCustomerByEmail(username, _contextAccessor.StoreContext.CurrentStore.Id);
         if (customer == null)
             return RedirectToRoute("Login");
 
-        if (string.IsNullOrEmpty(token))
+        switch (await twoFactorSignInService.CheckCode(customer, token, _customerSettings.TwoFactorAuthenticationType))
         {
-            ModelState.AddModelError("",
-                _translationService.GetResource("Account.TwoFactorAuth.SecurityCodeIsRequired"));
-        }
-        else
-        {
-            var secretKey = customer.GetUserFieldFromEntity<string>(SystemCustomerFieldNames.TwoFactorSecretKey);
-            if (await twoFactorAuthenticationService.AuthenticateTwoFactor(secretKey, token, customer,
-                    _customerSettings.TwoFactorAuthenticationType))
-            {
+            case TwoFactorSignInResult.Passed:
                 //remove session
                 HttpContext.Session.Remove("RequiresTwoFactor");
                 var returnUrl = HttpContext.Session.GetString("RequiresTwoFactorReturnUrl");
@@ -344,21 +346,26 @@ public class AccountController : BasePublicController
 
                 //sign in
                 return await SignInAction(customer, false, returnUrl);
-            }
-
-            ModelState.AddModelError("",
-                _translationService.GetResource("Account.TwoFactorAuth.WrongSecurityCode"));
+            case TwoFactorSignInResult.LockedOut:
+                //the waiting sign-in is dropped: it starts again with the password once the lockout ends
+                HttpContext.Session.Remove("RequiresTwoFactor");
+                HttpContext.Session.Remove("RequiresTwoFactorReturnUrl");
+                ModelState.AddModelError("",
+                    _translationService.GetResource("Account.Login.WrongCredentials.LockedOut"));
+                break;
+            default:
+                ModelState.AddModelError("", _translationService.GetResource(string.IsNullOrEmpty(token)
+                    ? "Account.TwoFactorAuth.SecurityCodeIsRequired"
+                    : "Account.TwoFactorAuth.WrongSecurityCode"));
+                break;
         }
-
-        await _mediator.Publish(new CustomerLoginFailedEvent(customer,
-            string.IsNullOrEmpty(token) ? "two-factor code missing" : "wrong two-factor code"));
 
         return View();
     }
 
     [IgnoreApi]
     private async Task<IActionResult> SignInAction(Customer customer, bool createPersistentCookie = false,
-        string returnUrl = null)
+        string? returnUrl = null)
     {
         //raise event       
         await _mediator.Publish(new CustomerLoggedInEvent(customer,
@@ -426,6 +433,7 @@ public class AccountController : BasePublicController
         return View(model);
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [PublicStore(true)]
     public virtual async Task<ActionResult<PasswordRecoveryModel>> PasswordRecovery(PasswordRecoveryModel model,
@@ -436,7 +444,7 @@ public class AccountController : BasePublicController
 
         if (!ModelState.IsValid) return View(model);
 
-        var customer = await _customerService.GetCustomerByEmail(model.Email, CustomerStoreId);
+        var customer = await _customerService.GetCustomerByEmail(model.Email, _contextAccessor.StoreContext.CurrentStore.Id);
         await _mediator.Send(new PasswordRecoverySendCommand {
             Host = _contextAccessor.StoreContext.CurrentHost,
             Customer = customer,
@@ -458,10 +466,7 @@ public class AccountController : BasePublicController
         if (oidcLoginConfig.ProviderOnly)
             return RedirectToRoute("Login");
 
-        var customer = await _customerService.GetCustomerByEmail(email, CustomerStoreId);
-        if (customer == null)
-            return RedirectToRoute("HomePage");
-
+        var customer = await _customerService.GetCustomerByEmail(email, _contextAccessor.StoreContext.CurrentStore.Id);
         var model = await _mediator.Send(new GetPasswordRecoveryConfirm { Customer = customer, Token = token });
 
         return View(model);
@@ -478,10 +483,13 @@ public class AccountController : BasePublicController
 
         if (!ModelState.IsValid) return View(model);
 
-        var customer = await _customerService.GetCustomerByEmail(model.Email, CustomerStoreId);
+        var customer = await _customerService.GetCustomerByEmail(model.Email, _contextAccessor.StoreContext.CurrentStore.Id)
+                       ?? throw new ArgumentException("No customer has the e-mail");
+        //the validator requires the new password
+        ArgumentException.ThrowIfNullOrEmpty(model.NewPassword);
 
         await _customerManagerService.ChangePassword(new ChangePasswordRequest(model.Email,
-            _customerSettings.DefaultPasswordFormat, model.NewPassword), CustomerStoreId);
+            _customerSettings.DefaultPasswordFormat, model.NewPassword), _contextAccessor.StoreContext.CurrentStore.Id);
 
         await _customerService.UpdateUserField(customer, SystemCustomerFieldNames.PasswordRecoveryToken, "");
 
@@ -502,7 +510,7 @@ public class AccountController : BasePublicController
         [FromServices] IExternalRegistrationContext externalRegistrationContext,
         [FromServices] IExternalAuthenticationService externalAuthenticationService,
         [FromServices] OidcLoginConfig oidcLoginConfig,
-        string returnUrl = null)
+        string? returnUrl = null)
     {
         //check whether registration is allowed; with AutoProvision the provider creates accounts whatever the store's type
         if (_customerSettings.UserRegistrationType == UserRegistrationType.Disabled &&
@@ -522,7 +530,8 @@ public class AccountController : BasePublicController
                 return Redirect(signInUrl);
             return View("Login", new LoginModel {
                 UsernamesEnabled = _customerSettings.UsernamesEnabled,
-                ExternalSignInUnavailable = true
+                ExternalSignInUnavailable = true,
+                DisplayGuestOrderLink = _guestOrderGrantService.Allowed
             });
         }
 
@@ -537,7 +546,7 @@ public class AccountController : BasePublicController
         return View(model);
     }
 
-    private static void PrepareExternalRegistration(RegisterModel model, ExternalRegistrationIdentity pending,
+    private static void PrepareExternalRegistration(RegisterModel model, ExternalRegistrationIdentity? pending,
         IExternalAuthenticationService externalAuthenticationService)
     {
         model.ExternalRegistration = pending != null;
@@ -584,9 +593,15 @@ public class AccountController : BasePublicController
             if (_customerSettings.UsernamesEnabled && model.Username != null) model.Username = model.Username.Trim();
 
             var isApproved = registrationType == UserRegistrationType.Standard;
+            var username = _customerSettings.UsernamesEnabled ? model.Username : model.Email;
+            var password = connects ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) : model.Password;
+            //the validator requires them
+            ArgumentException.ThrowIfNullOrEmpty(model.Email);
+            ArgumentException.ThrowIfNullOrEmpty(username);
+            ArgumentException.ThrowIfNullOrEmpty(password);
             var registrationRequest = new RegistrationRequest(_contextAccessor.WorkContext.CurrentCustomer, model.Email,
-                _customerSettings.UsernamesEnabled ? model.Username : model.Email,
-                connects ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) : model.Password,
+                username,
+                password,
                 _customerSettings.DefaultPasswordFormat, _contextAccessor.StoreContext.CurrentStore.Id, isApproved);
             await _customerManagerService.RegisterCustomer(registrationRequest);
 
@@ -609,13 +624,17 @@ public class AccountController : BasePublicController
             var customerAttributes = await _mediator.Send(new GetParseCustomAttributes
                 { SelectedAttributes = model.SelectedAttributes });
 
-            await _mediator.Send(new CustomerRegisteredCommand {
+            var newsletterActivationSent = await _mediator.Send(new CustomerRegisteredCommand {
                 Host = _contextAccessor.StoreContext.CurrentHost,
+                Language = _contextAccessor.WorkContext.WorkingLanguage,
                 Customer = _contextAccessor.WorkContext.CurrentCustomer,
                 CustomerAttributes = customerAttributes,
                 Model = model,
                 Store = _contextAccessor.StoreContext.CurrentStore
             });
+            //the subscription waits for the confirmation from that e-mail
+            if (newsletterActivationSent)
+                Success(_translationService.GetResource("Newsletter.SubscribeEmailSent"));
 
             //login customer now
             if (isApproved)
@@ -657,7 +676,8 @@ public class AccountController : BasePublicController
                         host: _contextAccessor.StoreContext.CurrentHost);
 
                     var redirectUrl = Url.RouteUrl("RegisterResult",
-                        new { resultId = (int)UserRegistrationType.Standard }, HttpContext.Request.Scheme);
+                                          new { resultId = (int)UserRegistrationType.Standard }, HttpContext.Request.Scheme)
+                                      ?? throw new InvalidOperationException("The RegisterResult route is not registered");
                     if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
                         redirectUrl = CommonExtensions.ModifyQueryString(redirectUrl, "returnurl", returnUrl);
 
@@ -674,7 +694,7 @@ public class AccountController : BasePublicController
             //a registration that connected the provider identity signs in once more through the provider: its session is
             //still open, so it answers without a prompt and the callback starts a session-backed cookie the provider controls
             if (connected && isApproved &&
-                externalAuthenticationService.LoadAuthenticationProviderBySystemName(pending.ProviderSystemName)
+                externalAuthenticationService.LoadAuthenticationProviderBySystemName(pending?.ProviderSystemName)
                     is IExternalSignInPathProvider signInPathProvider)
             {
                 //only the Standard arm approves, and it redirects to an absolute url; the provider accepts local urls only
@@ -768,7 +788,7 @@ public class AccountController : BasePublicController
         }
         else
         {
-            var customer = await _customerService.GetCustomerByUsername(username, CustomerStoreId);
+            var customer = await _customerService.GetCustomerByUsername(username, _contextAccessor.StoreContext.CurrentStore.Id);
             if (customer != null) return Json(new { Available = false, Text = statusText });
             statusText = _translationService.GetResource("Account.CheckUsernameAvailability.Available");
             usernameAvailable = true;
@@ -782,7 +802,7 @@ public class AccountController : BasePublicController
     [PublicStore(true)]
     public virtual async Task<IActionResult> AccountActivation(string token, string email)
     {
-        var customer = await _customerService.GetCustomerByEmail(email, CustomerStoreId);
+        var customer = await _customerService.GetCustomerByEmail(email, _contextAccessor.StoreContext.CurrentStore.Id);
         if (customer == null)
             return RedirectToRoute("HomePage");
 
@@ -832,7 +852,7 @@ public class AccountController : BasePublicController
     {
         if (ModelState.IsValid)
         {
-            await _mediator.Send(new UpdateCustomerInfoCommand {
+            var newsletterActivationSent = await _mediator.Send(new UpdateCustomerInfoCommand {
                 Customer = _contextAccessor.WorkContext.CurrentCustomer,
                 CustomerAttributes = await _mediator.Send(new GetParseCustomAttributes {
                     SelectedAttributes = model.SelectedAttributes,
@@ -840,8 +860,13 @@ public class AccountController : BasePublicController
                 }),
                 Model = model,
                 OriginalCustomerIfImpersonated = _contextAccessor.WorkContext.OriginalCustomerIfImpersonated,
-                Store = _contextAccessor.StoreContext.CurrentStore
+                Store = _contextAccessor.StoreContext.CurrentStore,
+                Host = _contextAccessor.StoreContext.CurrentHost,
+                Language = _contextAccessor.WorkContext.WorkingLanguage
             });
+            //the box stays unticked until the subscription is confirmed from that e-mail
+            if (newsletterActivationSent)
+                Success(_translationService.GetResource("Newsletter.SubscribeEmailSent"));
             return RedirectToRoute("CustomerInfo");
         }
 
@@ -1041,7 +1066,12 @@ public class AccountController : BasePublicController
             if (customer.BillingAddress?.Id == address.Id)
                 await _customerService.UpdateBillingAddress(address, customer.Id);
             if (customer.ShippingAddress?.Id == address.Id)
+            {
                 await _customerService.UpdateShippingAddress(address, customer.Id);
+                //the shipping method and its rate were chosen for the address as it was
+                await _customerService.ResetCheckoutData(customer, _contextAccessor.StoreContext.CurrentStore.Id,
+                    clearLoyaltyPoints: false, clearPayment: false);
+            }
 
             return RedirectToRoute("CustomerAddresses");
         }
@@ -1119,9 +1149,12 @@ public class AccountController : BasePublicController
 
         if (!ModelState.IsValid) return View(model);
 
+        //the validator requires the new password
+        ArgumentException.ThrowIfNullOrEmpty(model.NewPassword);
         await _customerManagerService.ChangePassword(_contextAccessor.WorkContext.CurrentCustomer,
             _customerSettings.DefaultPasswordFormat, model.NewPassword);
-        var customer = await _customerService.GetCustomerById(_contextAccessor.WorkContext.CurrentCustomer.Id);
+        var customer = await _customerService.GetCustomerById(_contextAccessor.WorkContext.CurrentCustomer.Id)
+                       ?? _contextAccessor.WorkContext.CurrentCustomer;
 
         //sign in
         await _authenticationService.SignIn(customer, true);
@@ -1316,7 +1349,7 @@ public class AccountController : BasePublicController
     ///     Null when the current customer may manage sub-accounts, otherwise the result to return. Every
     ///     sub-account action goes through it, so hiding the tab switches the feature off and not only the link.
     /// </summary>
-    private async Task<IActionResult> SubAccountsDenied()
+    private async Task<IActionResult?> SubAccountsDenied()
     {
         if (!await _groupService.IsOwner(_contextAccessor.WorkContext.CurrentCustomer))
             return Challenge();

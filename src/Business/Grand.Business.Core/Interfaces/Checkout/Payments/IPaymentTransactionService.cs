@@ -1,4 +1,5 @@
 ﻿using Grand.Domain;
+using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 
 namespace Grand.Business.Core.Interfaces.Checkout.Payments;
@@ -18,7 +19,8 @@ public interface IPaymentTransactionService
     Task UpdatePaymentTransaction(PaymentTransaction paymentTransaction);
 
     /// <summary>
-    ///     Delete an payment transaction
+    ///     Delete an payment transaction; throws for one that is not left behind by an abandoned
+    ///     checkout (see <see cref="Queries.Checkout.Orders.CanDeletePaymentTransactionQuery" />)
     /// </summary>
     /// <param name="paymentTransaction">payment transaction</param>
     Task DeletePaymentTransaction(PaymentTransaction paymentTransaction);
@@ -28,7 +30,7 @@ public interface IPaymentTransactionService
     /// </summary>
     /// <param name="id">The identifier</param>
     /// <returns>PaymentTransaction</returns>
-    Task<PaymentTransaction> GetById(string id);
+    Task<PaymentTransaction?> GetById(string id);
 
     /// <summary>
     ///     Gets an payment transactions for order Ident
@@ -42,7 +44,7 @@ public interface IPaymentTransactionService
     /// </summary>
     /// <param name="orderGuid">The order guid</param>
     /// <returns>PaymentTransaction</returns>
-    Task<PaymentTransaction> GetOrderByGuid(Guid orderGuid);
+    Task<PaymentTransaction?> GetOrderByGuid(Guid orderGuid);
 
     /// <summary>
     ///     Get an payment transactions by authorization transaction ID and payment method system name
@@ -78,4 +80,17 @@ public interface IPaymentTransactionService
     ///     Set payment error for transaction
     /// </summary>
     Task SetError(string paymentTransactionId, List<string> errors);
+
+    /// <summary>
+    ///     Blocks capture, refund and void of the transaction until its payment is checked at the gateway
+    /// </summary>
+    Task RequireGatewayCheck(string paymentTransactionId);
+
+    /// <summary>
+    ///     Sets the amount of the order's payment transaction to the order total, and its currency rate to the order's,
+    ///     after the order was edited. Only a transaction that is still pending follows the order: an authorized amount
+    ///     is what the gateway holds, and money already taken or given back stays as it was recorded.
+    /// </summary>
+    /// <param name="order">The edited order</param>
+    Task SyncAmountWithOrder(Order order);
 }

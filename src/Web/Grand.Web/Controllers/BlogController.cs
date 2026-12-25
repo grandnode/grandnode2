@@ -9,6 +9,7 @@ using Grand.Web.Commands.Models.Blogs;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
+using Grand.Web.Common.Startup;
 using Grand.Web.Events;
 using Grand.Web.Features.Models.Blogs;
 using Grand.Web.Models.Blogs;
@@ -16,6 +17,7 @@ using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Grand.SharedKernel.Attributes;
 using Grand.Web.Common.Localization;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Grand.Web.Controllers;
 
@@ -29,13 +31,17 @@ public class BlogController : BasePublicController
         IBlogService blogService,
         IRequestTranslationService translationService,
         IContextAccessor contextAccessor,
-        BlogSettings blogSettings)
+        BlogSettings blogSettings,
+        IDateTimeService dateTimeService,
+        CustomerSettings customerSettings)
     {
         _mediator = mediator;
         _blogService = blogService;
         _translationService = translationService;
         _blogSettings = blogSettings;
         _contextAccessor = contextAccessor;
+        _dateTimeService = dateTimeService;
+        _customerSettings = customerSettings;
     }
 
     #endregion
@@ -47,6 +53,8 @@ public class BlogController : BasePublicController
     private readonly IRequestTranslationService _translationService;
     private readonly IContextAccessor _contextAccessor;
     private readonly BlogSettings _blogSettings;
+    private readonly IDateTimeService _dateTimeService;
+    private readonly CustomerSettings _customerSettings;
 
     #endregion
 
@@ -135,6 +143,7 @@ public class BlogController : BasePublicController
         return View(model);
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [DenySystemAccount]
     public virtual async Task<ActionResult<AddBlogCommentModel>> BlogPost(AddBlogCommentModel model,
@@ -165,10 +174,8 @@ public class BlogController : BasePublicController
                 message = _translationService.GetResource("Blog.Comments.SuccessfullyAdded"),
                 model = new {
                     blogComment.CommentText,
-                    CreatedOn = HttpContext.RequestServices.GetService<IDateTimeService>()
-                        .ConvertToUserTime(blogComment.CreatedOnUtc, DateTimeKind.Utc),
-                    CustomerName = _contextAccessor.WorkContext.CurrentCustomer.FormatUserName(HttpContext.RequestServices
-                        .GetService<CustomerSettings>().CustomerNameFormat)
+                    CreatedOn = _dateTimeService.ConvertToUserTime(blogComment.CreatedOnUtc, DateTimeKind.Utc),
+                    CustomerName = _contextAccessor.WorkContext.CurrentCustomer.FormatUserName(_customerSettings.CustomerNameFormat)
                 }
             });
         }

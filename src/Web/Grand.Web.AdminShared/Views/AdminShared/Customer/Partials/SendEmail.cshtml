@@ -4,7 +4,7 @@
 }
 
 <div id="sendemail-window" style="display:none;">
-    <form asp-area="@area" asp-controller="Customer" asp-action="SendEmail" method="post" asp-route-id="Id">
+    <form asp-area="@area" asp-controller="Customer" asp-action="SendEmail" method="post">
         <input type="hidden" asp-for="Id" id="sendemail_customerId"/>
         <div class="grand-fields">
             <admin-field asp-for="Subject"/>

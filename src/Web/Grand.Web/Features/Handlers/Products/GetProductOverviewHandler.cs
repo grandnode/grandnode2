@@ -13,6 +13,7 @@ using Grand.Domain.Orders;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
 using Grand.Web.Common.Extensions;
+using Grand.Web.Extensions;
 using Grand.Web.Features.Models.Catalog;
 using Grand.Web.Features.Models.Products;
 using Grand.Web.Models.Catalog;
@@ -35,6 +36,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
     private readonly IPictureService _pictureService;
     private readonly IPriceFormatter _priceFormatter;
     private readonly IPricingService _pricingService;
+    private readonly IProductPriceHistoryService _productPriceHistoryService;
     private readonly IProductService _productService;
     private readonly ITaxService _taxService;
     private readonly IContextAccessor _contextAccessor;
@@ -43,6 +45,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
         IPermissionService permissionService,
         IContextAccessor contextAccessor,
         IProductService productService,
+        IProductPriceHistoryService productPriceHistoryService,
         IBrandService brandService,
         IPricingService priceCalculationService,
         ITaxService taxService,
@@ -60,6 +63,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
         _permissionService = permissionService;
         _contextAccessor = contextAccessor;
         _productService = productService;
+        _productPriceHistoryService = productPriceHistoryService;
         _brandService = brandService;
         _pricingService = priceCalculationService;
         _taxService = taxService;
@@ -87,11 +91,17 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
         var pictureSize = request.ProductThumbPictureSize ?? _mediaSettings.ProductThumbPictureSize;
         var priceIncludesTax = _contextAccessor.WorkContext.TaxDisplayType == TaxDisplayType.IncludingTax;
 
+        //a box shows the lowest price of the last 30 days only next to an old price: one read for the whole list
+        var lowestPrices = request.PreparePriceModel && displayPrices
+            ? await _productPriceHistoryService.GetLowestPrices(request.Products.Where(x => x.OldPrice > 0),
+                reducedByDiscount: false)
+            : new Dictionary<string, double>();
+
         var tasks = new List<Task<ProductOverviewModel>>();
 
         foreach (var product in request.Products)
             tasks.Add(GetProductOverviewModel(product, request, displayPrices, enableShoppingCart, enableWishlist,
-                pictureSize, priceIncludesTax));
+                pictureSize, priceIncludesTax, lowestPrices));
 
         var result = await Task.WhenAll(tasks);
         return result;
@@ -99,20 +109,21 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
 
 
     private async Task<ProductOverviewModel> GetProductOverviewModel(Product product, GetProductOverview request,
-        bool displayPrices, bool enableShoppingCart, bool enableWishlist, int pictureSize, bool priceIncludesTax)
+        bool displayPrices, bool enableShoppingCart, bool enableWishlist, int pictureSize, bool priceIncludesTax,
+        IDictionary<string, double> lowestPrices)
     {
         var model = await PrepareProductOverviewModel(product);
         //price
         if (request.PreparePriceModel)
             model.ProductPrice = await PreparePriceModel(product, request.ForceRedirectionAfterAddingToCart,
-                enableShoppingCart, displayPrices, enableWishlist, priceIncludesTax);
+                enableShoppingCart, displayPrices, enableWishlist, priceIncludesTax, lowestPrices);
 
         //picture
         if (request.PreparePictureModel)
         {
             var pictureModels = await PreparePictureModel(product, model.Name, pictureSize);
-            model.DefaultPictureModel = pictureModels.FirstOrDefault();
-            if (pictureModels.Count > 1) model.SecondPictureModel = pictureModels.ElementAtOrDefault(1);
+            model.DefaultPictureModel = pictureModels.FirstOrDefault() ?? new PictureModel();
+            if (pictureModels.Count > 1) model.SecondPictureModel = pictureModels[1];
         }
 
         //specs
@@ -142,7 +153,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
     ///     that show a quantity box - there the script appends whatever the customer
     ///     entered instead.
     /// </summary>
-    private string BuildAddToCartUrl(string productId, ShoppingCartType cartType, bool showQty,
+    private string? BuildAddToCartUrl(string productId, ShoppingCartType cartType, bool showQty,
         bool forceRedirection)
     {
         var values = new RouteValueDictionary {
@@ -160,7 +171,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
     ///     SEO-friendly URLs is carried over. Without the HttpContext there are no
     ///     ambient route values and every link would fall back to the default language.
     /// </summary>
-    private string GetPath(string routeName, RouteValueDictionary values)
+    private string? GetPath(string routeName, RouteValueDictionary values)
     {
         var httpContext = _httpContextAccessor.HttpContext;
         return httpContext != null
@@ -210,7 +221,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
 
     private async Task<ProductOverviewModel.ProductPriceModel> PreparePriceModel(Product product,
         bool forceRedirectionAfterAddingToCart, bool enableShoppingCart, bool displayPrices, bool enableWishlist,
-        bool priceIncludesTax)
+        bool priceIncludesTax, IDictionary<string, double> lowestPrices)
     {
         #region Prepare product price
 
@@ -256,7 +267,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
                     {
                         //find a minimum possible price
                         double? minPossiblePrice = null;
-                        Product minPriceProduct = null;
+                        Product? minPriceProduct = null;
                         foreach (var associatedProduct in associatedProducts)
                         {
                             //calculate for the maximum quantity (in case if we have tier prices)
@@ -269,7 +280,8 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
                             minPossiblePrice = tmpPrice;
                         }
 
-                        if (minPriceProduct is { EnteredPrice: false })
+                        //both are set together
+                        if (minPriceProduct is { EnteredPrice: false } && minPossiblePrice is { } minPrice)
                         {
                             if (minPriceProduct.CallForPrice)
                             {
@@ -280,7 +292,7 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
                             {
                                 //calculate prices
                                 var finalPrice = (await _taxService.GetProductPrice(minPriceProduct,
-                                        minPossiblePrice.Value, priceIncludesTax,
+                                        minPrice, priceIncludesTax,
                                         _contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore))
                                     .productprice;
 
@@ -318,7 +330,8 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
                 #region Simple product
 
                 //add to cart button
-                priceModel.DisableBuyButton = product.DisableBuyButton || !enableShoppingCart || !displayPrices;
+                priceModel.DisableBuyButton = product.DisableBuyButton || product.IsBuyNowOutbid() ||
+                                              !enableShoppingCart || !displayPrices;
 
                 //add to wishlist button
                 priceModel.DisableWishlistButton =
@@ -428,6 +441,21 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
                                     priceModel.Price =
                                         _priceFormatter.FormatPrice(finalPrice, _contextAccessor.WorkContext.WorkingCurrency);
                                     priceModel.PriceValue = finalPrice;
+
+                                    //the shown old price goes with the lowest price of the last 30 days, taxed and
+                                    //converted as the old price is
+                                    var lowestPrice = lowestPrices.TryGetValue(product.Id, out var lowestBasePrice)
+                                        ? await product.GetLowestPrice30Days(lowestBasePrice,
+                                            _contextAccessor.WorkContext.WorkingCurrency, priceIncludesTax,
+                                            _contextAccessor.WorkContext.CurrentCustomer,
+                                            _contextAccessor.StoreContext.CurrentStore, _taxService, _currencyService)
+                                        : null;
+                                    if (lowestPrice.HasValue)
+                                    {
+                                        priceModel.LowestPrice30Days = _priceFormatter.FormatPrice(lowestPrice.Value,
+                                            _contextAccessor.WorkContext.WorkingCurrency);
+                                        priceModel.LowestPrice30DaysValue = lowestPrice;
+                                    }
                                 }
                                 else
                                 {
@@ -464,13 +492,13 @@ public class GetProductOverviewHandler : IRequestHandler<GetProductOverview, IEn
         #endregion
     }
 
-    private async Task<IList<PictureModel>> PreparePictureModel(Product product, string name, int pictureSize)
+    private async Task<IList<PictureModel>> PreparePictureModel(Product product, string? name, int pictureSize)
     {
         #region Prepare product picture
 
         var result = new List<PictureModel>();
 
-        async Task<PictureModel> PreparePictureModel(ProductPicture productpicture)
+        async Task<PictureModel> PreparePictureModel(ProductPicture? productpicture)
         {
             var picture =
                 productpicture != null ? await _pictureService.GetPictureById(productpicture.PictureId) : null;

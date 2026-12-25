@@ -24,15 +24,18 @@ public class OrderReportService : IOrderReportService
     /// <param name="orderRepository">Order repository</param>
     /// <param name="productAlsoPurchasedRepository">Product also purchased repository</param>
     /// <param name="productRepository">Product repository</param>
+    /// <param name="merchandiseReturnRepository">Merchandise return repository</param>
     /// <param name="dateTimeService">Datetime helper</param>
     public OrderReportService(IRepository<Order> orderRepository,
         IRepository<ProductAlsoPurchased> productAlsoPurchasedRepository,
         IRepository<Product> productRepository,
+        IRepository<MerchandiseReturn> merchandiseReturnRepository,
         IDateTimeService dateTimeService)
     {
         _orderRepository = orderRepository;
         _productAlsoPurchasedRepository = productAlsoPurchasedRepository;
         _productRepository = productRepository;
+        _merchandiseReturnRepository = merchandiseReturnRepository;
         _dateTimeService = dateTimeService;
     }
 
@@ -43,6 +46,7 @@ public class OrderReportService : IOrderReportService
     private readonly IRepository<Order> _orderRepository;
     private readonly IRepository<ProductAlsoPurchased> _productAlsoPurchasedRepository;
     private readonly IRepository<Product> _productRepository;
+    private readonly IRepository<MerchandiseReturn> _merchandiseReturnRepository;
     private readonly IDateTimeService _dateTimeService;
 
     #endregion
@@ -60,7 +64,7 @@ public class OrderReportService : IOrderReportService
     /// <param name="startTimeUtc">Start date</param>
     /// <param name="endTimeUtc">End date</param>
     /// <returns>Result</returns>
-    public virtual async Task<IList<OrderByCountryReportLine>> GetCountryReport(string storeId = "", string vendorId = "",
+    public virtual async Task<IList<OrderByCountryReportLine>> GetCountryReport(string? storeId = "", string vendorId = "",
         int? os = null, PaymentStatus? ps = null, ShippingStatus? ss = null, DateTime? startTimeUtc = null, DateTime? endTimeUtc = null)
     {
         var query = from p in _orderRepository.Table
@@ -88,12 +92,12 @@ public class OrderReportService : IOrderReportService
         if (string.IsNullOrEmpty(vendorId))
         {
             var report = (from oq in query
-                    group oq by oq.BillingAddress.CountryId
+                    group oq by oq.BillingAddress != null ? oq.BillingAddress.CountryId : null
                     into result
                     select new {
                         CountryId = result.Key,
                         TotalOrders = result.Count(),
-                        SumOrders = result.Sum(o => o.OrderTotal / o.CurrencyRate)
+                        SumOrders = result.Sum(o => o.CurrencyRate > 0 ? o.OrderTotal / o.CurrencyRate : 0)
                     }
                 )
                 .OrderByDescending(x => x.SumOrders)
@@ -110,7 +114,7 @@ public class OrderReportService : IOrderReportService
             from item in p.OrderItems
             select new {
                 item.VendorId, OrderId = p.Id,
-                p.BillingAddress.CountryId,
+                CountryId = p.BillingAddress != null ? p.BillingAddress.CountryId : null,
                 item.PriceInclTax,
                 p.CurrencyRate
             };
@@ -123,7 +127,7 @@ public class OrderReportService : IOrderReportService
             into result
             select new {
                 result.Key.CountryId,
-                Amount = result.Sum(y => y.PriceInclTax / y.CurrencyRate)
+                Amount = result.Sum(y => y.CurrencyRate > 0 ? y.PriceInclTax / y.CurrencyRate : 0)
             };
 
         var vendorReport = (from vo in vendorOrders
@@ -152,7 +156,7 @@ public class OrderReportService : IOrderReportService
     /// <param name="startTimeUtc">Start date</param>
     /// <param name="endTimeUtc">End date</param>
     /// <returns>Result</returns>
-    public virtual async Task<IList<OrderByTimeReportLine>> GetOrderByTimeReport(string storeId,
+    public virtual async Task<IList<OrderByTimeReportLine>> GetOrderByTimeReport(string? storeId,
         DateTime? startTimeUtc = null,
         DateTime? endTimeUtc = null)
     {
@@ -180,7 +184,7 @@ public class OrderReportService : IOrderReportService
                     Year = g.Key.Year,
                     Month = g.Key.Month,
                     Count = g.Count(),
-                    Amount = g.Sum(x => x.OrderTotal / x.CurrencyRate)
+                    Amount = g.Sum(x => x.CurrencyRate > 0 ? x.OrderTotal / x.CurrencyRate : 0)
                 }));
 
             foreach (var item in query)
@@ -199,7 +203,7 @@ public class OrderReportService : IOrderReportService
                     Month = g.Key.Month,
                     Day = g.Key.Day,
                     Count = g.Count(),
-                    Amount = g.Sum(x => x.OrderTotal / x.CurrencyRate)
+                    Amount = g.Sum(x => x.CurrencyRate > 0 ? x.OrderTotal / x.CurrencyRate : 0)
                 }));
 
             foreach (var item in query)
@@ -234,14 +238,14 @@ public class OrderReportService : IOrderReportService
     /// <param name="ignoreCancelledOrders">A value indicating whether to ignore cancelled orders</param>
     /// <param name="tagId">Tag ident.</param>
     /// <returns>Result</returns>
-    public virtual async Task<OrderAverageReportLine> GetOrderAverageReportLine(string storeId = "",
+    public virtual async Task<OrderAverageReportLine> GetOrderAverageReportLine(string? storeId = "",
         string customerId = "",
         string vendorId = "", string salesEmployeeId = "", string billingCountryId = "",
-        string orderId = "", string paymentMethodSystemName = null,
+        string orderId = "", string? paymentMethodSystemName = null,
         int? os = null, PaymentStatus? ps = null, ShippingStatus? ss = null,
         DateTime? startTimeUtc = null, DateTime? endTimeUtc = null,
-        string billingEmail = null, string billingLastName = "", bool ignoreCancelledOrders = false,
-        string tagId = null)
+        string? billingEmail = null, string billingLastName = "", bool ignoreCancelledOrders = false,
+        string? tagId = null)
     {
         var builderquery = from p in _orderRepository.Table
             select p;
@@ -304,9 +308,9 @@ public class OrderReportService : IOrderReportService
         var query = builderquery
             .GroupBy(x => 1).Select(g => new OrderAverageReportLine {
                 CountOrders = g.Count(),
-                SumShippingExclTax = g.Sum(o => o.OrderShippingExclTax / o.CurrencyRate),
-                SumTax = g.Sum(o => o.OrderTax / o.CurrencyRate),
-                SumOrders = g.Sum(o => o.OrderTotal / o.CurrencyRate)
+                SumShippingExclTax = g.Sum(o => o.CurrencyRate > 0 ? o.OrderShippingExclTax / o.CurrencyRate : 0),
+                SumTax = g.Sum(o => o.CurrencyRate > 0 ? o.OrderTax / o.CurrencyRate : 0),
+                SumOrders = g.Sum(o => o.CurrencyRate > 0 ? o.OrderTotal / o.CurrencyRate : 0)
             });
 
         return await _orderRepository.FirstOrDefaultAsync(query) ?? new OrderAverageReportLine {
@@ -323,7 +327,7 @@ public class OrderReportService : IOrderReportService
     /// <param name="storeId">Store identifier</param>
     /// <param name="os">Order status</param>
     /// <returns>Result</returns>
-    public virtual async Task<OrderAverageReportLineSummary> OrderAverageReport(string storeId, int os)
+    public virtual async Task<OrderAverageReportLineSummary> OrderAverageReport(string? storeId, int os)
     {
         var item = new OrderAverageReportLineSummary {
             OrderStatus = os
@@ -407,7 +411,7 @@ public class OrderReportService : IOrderReportService
     /// <param name="showHidden">A value indicating whether to show hidden records</param>
     /// <returns>Result</returns>
     public virtual async Task<IPagedList<BestsellersReportLine>> BestSellersReport(
-        string storeId = "", string vendorId = "",
+        string? storeId = "", string vendorId = "",
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         int? os = null, PaymentStatus? ps = null, ShippingStatus? ss = null,
         string billingCountryId = "",
@@ -457,7 +461,7 @@ public class OrderReportService : IOrderReportService
 
         var queryItem = query.GroupBy(x => new { x.ProductId }).Select(x => new BestsellersReportLine {
             ProductId = x.Key.ProductId,
-            TotalAmount = x.Sum(y => y.PriceInclTax / y.CurrencyRate),
+            TotalAmount = x.Sum(y => y.CurrencyRate > 0 ? y.PriceInclTax / y.CurrencyRate : 0),
             TotalQuantity = x.Sum(y => y.Quantity)
         });
 
@@ -468,6 +472,101 @@ public class OrderReportService : IOrderReportService
         return await _orderRepository.PagedAsync(queryItemOrdered, pageIndex, pageSize);
     }
 
+    public virtual async Task<IPagedList<MerchandiseReturnReportLine>> MerchandiseReturnReport(
+        MerchandiseReturnReportGrouping groupBy, DateTime createdFromUtc, DateTime createdToUtc, string storeId = "",
+        string vendorId = "", int pageIndex = 0, int pageSize = int.MaxValue)
+    {
+        //a rejected or cancelled return gives nothing back
+        var query = _merchandiseReturnRepository.Table.Where(x =>
+            x.CreatedOnUtc >= createdFromUtc && x.CreatedOnUtc <= createdToUtc &&
+            x.MerchandiseReturnStatusId != (int)MerchandiseReturnStatus.Rejected &&
+            x.MerchandiseReturnStatusId != (int)MerchandiseReturnStatus.Cancelled);
+        if (!string.IsNullOrEmpty(storeId))
+            query = query.Where(x => x.StoreId == storeId);
+        if (!string.IsNullOrEmpty(vendorId))
+            query = query.Where(x => x.VendorId == vendorId);
+        var returns = await _merchandiseReturnRepository.ToListAsync(query
+            .Select(x => new { x.Id, x.OrderId, x.VendorId, x.MerchandiseReturnItems }));
+
+        //each item returned, with the return it belongs to
+        var returned = returns.SelectMany(x => x.MerchandiseReturnItems.Select(item =>
+            (Return: x.Id, Item: item, Vendor: x.VendorId ?? "", x.OrderId))).ToList();
+        IEnumerable<(string Key, string? Name, string Return, int Quantity)> keyed = groupBy switch {
+            //a return item from before reasons were kept by identifier is counted by the text the customer chose
+            MerchandiseReturnReportGrouping.Reason => returned.Select(x =>
+                (string.IsNullOrEmpty(x.Item.ReasonId) ? x.Item.ReasonForReturn?.Trim() ?? "" : x.Item.ReasonId,
+                    x.Item.ReasonForReturn?.Trim(), x.Return, x.Item.Quantity)),
+            MerchandiseReturnReportGrouping.Vendor => returned.Select(x =>
+                (x.Vendor, (string?)null, x.Return, x.Item.Quantity)),
+            _ => await ByProduct(returned.Select(x => (x.OrderId, x.Item.OrderItemId, x.Return, x.Item.Quantity))
+                .ToList())
+        };
+
+        var lines = keyed.GroupBy(x => x.Key)
+            .Select(x => new MerchandiseReturnReportLine {
+                Key = x.Key,
+                Name = x.First().Name,
+                ReturnCount = x.Select(y => y.Return).Distinct().Count(),
+                Quantity = x.Sum(y => y.Quantity)
+            })
+            .OrderByDescending(x => x.Quantity).ThenBy(x => x.Key, StringComparer.Ordinal)
+            .ToList();
+        var page = new PagedList<MerchandiseReturnReportLine>(lines, pageIndex, pageSize);
+
+        if (groupBy == MerchandiseReturnReportGrouping.Product && page.Count > 0)
+        {
+            var sold = await SoldQuantities(page.Select(x => x.Key).OfType<string>().ToList(), createdFromUtc,
+                createdToUtc, storeId, vendorId);
+            foreach (var line in page)
+                line.SoldQuantity = line.Key != null ? sold.GetValueOrDefault(line.Key) : 0;
+        }
+
+        return page;
+    }
+
+    /// <summary>
+    ///     The product of each item returned, read from the orders of the returns
+    /// </summary>
+    private async Task<IEnumerable<(string Key, string? Name, string Return, int Quantity)>> ByProduct(
+        IList<(string OrderId, string OrderItemId, string Return, int Quantity)> returned)
+    {
+        var orderIds = returned.Select(x => x.OrderId).Distinct().ToList();
+        var orders = await _orderRepository.ToListAsync(_orderRepository.Table
+            .Where(x => orderIds.Contains(x.Id))
+            .Select(x => new { x.OrderItems }));
+        var products = orders.SelectMany(x => x.OrderItems).GroupBy(x => x.Id)
+            .ToDictionary(x => x.Key, x => x.First().ProductId);
+        var keyed = new List<(string Key, string? Name, string Return, int Quantity)>();
+        foreach (var x in returned)
+            if (products.TryGetValue(x.OrderItemId, out var productId))
+                keyed.Add((productId ?? "", null, x.Return, x.Quantity));
+        return keyed;
+    }
+
+    /// <summary>
+    ///     The units of the products sold by the orders placed in the period, neither deleted nor cancelled
+    /// </summary>
+    private async Task<Dictionary<string, int>> SoldQuantities(IList<string> productIds, DateTime createdFromUtc,
+        DateTime createdToUtc, string storeId, string vendorId)
+    {
+        var orders = _orderRepository.Table.Where(o =>
+            !o.Deleted && o.OrderStatusId != (int)OrderStatusSystem.Cancelled &&
+            o.CreatedOnUtc >= createdFromUtc && o.CreatedOnUtc <= createdToUtc);
+        if (!string.IsNullOrEmpty(storeId))
+            orders = orders.Where(o => o.StoreId == storeId);
+
+        var items = from o in orders
+            from item in o.OrderItems
+            where productIds.Contains(item.ProductId)
+            select new { item.ProductId, item.VendorId, item.Quantity };
+        if (!string.IsNullOrEmpty(vendorId))
+            items = items.Where(x => x.VendorId == vendorId);
+
+        var sold = await _orderRepository.ToListAsync(items.GroupBy(x => x.ProductId)
+            .Select(x => new { ProductId = x.Key, Quantity = x.Sum(y => y.Quantity) }));
+        return sold.ToDictionary(x => x.ProductId, x => x.Quantity);
+    }
+
 
     /// <summary>
     ///     Gets a report of orders in the last days
@@ -476,8 +575,8 @@ public class OrderReportService : IOrderReportService
     /// <param name="storeId">Store ident</param>
     /// <param name="salesEmployeeId">Sales employee ident</param>
     /// <returns>ReportPeriodOrder</returns>
-    public virtual async Task<ReportPeriodOrder> GetOrderPeriodReport(int days, string storeId = "",
-        string salesEmployeeId = "")
+    public virtual async Task<ReportPeriodOrder> GetOrderPeriodReport(int days, string? storeId = "",
+        string? salesEmployeeId = "")
     {
         var currentdate = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, DateTime.UtcNow.Day);
         var date = days != 0
@@ -490,7 +589,7 @@ public class OrderReportService : IOrderReportService
                              && (string.IsNullOrEmpty(salesEmployeeId) || o.SeId == salesEmployeeId)
             group o by 1
             into g
-            select new ReportPeriodOrder { Amount = g.Sum(x => x.OrderTotal / x.CurrencyRate), Count = g.Count() };
+            select new ReportPeriodOrder { Amount = g.Sum(x => x.CurrencyRate > 0 ? x.OrderTotal / x.CurrencyRate : 0), Count = g.Count() };
 
         var report = await _orderRepository.FirstOrDefaultAsync(query) ?? new ReportPeriodOrder();
         report.Date = date;
@@ -537,7 +636,7 @@ public class OrderReportService : IOrderReportService
     /// <param name="pageSize">Page size</param>
     /// <param name="showHidden">A value indicating whether to show hidden records</param>
     /// <returns>Products</returns>
-    public virtual async Task<IPagedList<Product>> ProductsNeverSold(string storeId = "", string vendorId = "",
+    public virtual async Task<IPagedList<Product>> ProductsNeverSold(string? storeId = "", string vendorId = "",
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         int pageIndex = 0, int pageSize = int.MaxValue, bool showHidden = false)
     {

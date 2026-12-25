@@ -19,10 +19,12 @@ using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Directory;
 using Grand.Domain.Discounts;
+using Grand.Domain.Media;
 using Grand.Domain.Seo;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
 using Grand.SharedKernel.Extensions;
+using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Catalog;
@@ -65,7 +67,8 @@ public class ProductViewModelService(
     IStockMovementService stockMovementService,
     ISettingService settingService,
     IProductUnitService productUnitService,
-    IWarehouseLocationService locationService)
+    IWarehouseLocationService locationService,
+    IProductReservationService productReservationService)
     : IProductViewModelService
 {
     private StockSource ManualEditSource(Product product)
@@ -74,20 +77,48 @@ public class ProductViewModelService(
             CustomerId: contextAccessor.WorkContext.CurrentCustomer.Id);
     }
 
-    public virtual async Task<string> StockChangeRefused(ProductModel model)
+    public virtual async Task<string?> StockChangeRefused(ProductModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        if (!await StockDocumentOnly(model))
+        var message = await StockChangeRefusedMessage(model);
+        if (message == null)
             return null;
 
         //an unticked warehouse gives up the stock it held
         var changed = model.StockQuantity != model.OriginalStockQuantity ||
                       model.ProductWarehouseInventoryModels.Any(x =>
                           (x.WarehouseUsed ? x.StockQuantity : 0) != x.OriginalStockQuantity);
-        return changed
-            ? translationService.GetResource("Admin.Catalog.Products.StockChangesOnlyThroughDocuments")
+        return changed ? translationService.GetResource(message) : null;
+    }
+
+    /// <summary>
+    ///     Why the form's stock cannot change: an external system owns it, or stock changes only through documents
+    /// </summary>
+    private async Task<string?> StockChangeRefusedMessage(ProductModel model)
+    {
+        var stored = !string.IsNullOrEmpty(model.Id) ? await productService.GetProductById(model.Id) : null;
+        var externallyManagedWarehouseIds = await warehouseService.ExternallyManagedWarehouseIds();
+        //as stored, or as the form makes it: moving the product into such a warehouse with a new stock is refused too
+        if ((stored != null && InventoryTracking.ExternallyManaged(stored, externallyManagedWarehouseIds)) ||
+            (model.UseMultipleWarehouses
+                ? model.ProductWarehouseInventoryModels.Any(x =>
+                    x.WarehouseUsed && x.WarehouseId != null && externallyManagedWarehouseIds.Contains(x.WarehouseId))
+                : externallyManagedWarehouseIds.Contains(model.WarehouseId ?? "")))
+            return "Admin.Catalog.Products.StockChangesThroughExternalSystem";
+
+        return await StockDocumentOnly(model)
+            ? "Admin.Catalog.Products.StockChangesOnlyThroughDocuments"
             : null;
+    }
+
+    /// <summary>
+    ///     Whether the product's stock lies in a warehouse managed by an external system
+    /// </summary>
+    private async Task<bool> ExternallyManaged(Product product)
+    {
+        return product != null &&
+               InventoryTracking.ExternallyManaged(product, await warehouseService.ExternallyManagedWarehouseIds());
     }
 
     /// <summary>
@@ -107,7 +138,7 @@ public class ProductViewModelService(
                InventoryTracking.Tracked(stored);
     }
 
-    public virtual async Task<string> TrackingChangeRefused(Product product, ProductModel model)
+    public virtual async Task<string?> TrackingChangeRefused(Product? product, ProductModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
 
@@ -135,6 +166,16 @@ public class ProductViewModelService(
             : message;
     }
 
+    public virtual async Task<string?> IntervalUnitChangeRefused(Product product, ProductModel model)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(model);
+
+        return await productReservationService.IntervalUnitChangeRefused(product, (IntervalUnit)model.IntervalUnitId)
+            ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CannotChangeInterval")
+            : null;
+    }
+
     //serial numbers listed under a bucket: the rest are counted, and the list screen shows them all
     private const int SerialNumbersShown = 50;
 
@@ -160,7 +201,7 @@ public class ProductViewModelService(
                 { ProductId = product.Id, Status = SerialNumberStatus.InStock, StoreId = storeId });
 
         //the units shown that are kept in a location, named once all of them are known
-        var located = new List<(UnitInBucketModel Unit, string LocationId, string WarehouseId)>();
+        var located = new List<(UnitInBucketModel Unit, string LocationId, string? WarehouseId)>();
 
         foreach (var bucket in (await productUnitService.Buckets(product))
                  .Where(x => ownWarehouseIds == null || ownWarehouseIds.Contains(x.WarehouseId ?? "")))
@@ -212,7 +253,7 @@ public class ProductViewModelService(
                 unit.Location = location.Code;
     }
 
-    public virtual async Task PrepareProductModel(ProductModel model, Product product,
+    public virtual async Task PrepareProductModel(ProductModel model, Product? product,
         bool setPredefinedValues, bool excludeProperties)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -222,7 +263,7 @@ public class ProductViewModelService(
         model.BaseDimensionIn = (await measureService.GetMeasureDimensionById(measureSettings.BaseDimensionId))?.Name;
         var inventorySettings = await settingService.LoadSetting<InventorySettings>();
         model.StockChangesOnlyThroughDocuments = product != null
-            ? InventoryTracking.StockDocumentOnly(product, inventorySettings)
+            ? InventoryTracking.StockDocumentOnly(product, inventorySettings) || await ExternallyManaged(product)
             : inventorySettings.StockChangesOnlyThroughDocuments;
         //the stock each bucket holds in batches or serial numbers, and without them
         if (product != null && InventoryTracking.Tracked(product))
@@ -245,6 +286,11 @@ public class ProductViewModelService(
                 ? dateTimeService.ConvertToUserTime(product.UpdatedOnUtc.Value, DateTimeKind.Utc)
                 : null;
 
+            //the calendar lists the slots from the store's today on
+            if (product.ProductTypeId == ProductType.Reservation)
+                model.ReservationList.SearchFrom = DateTime.UtcNow
+                    .ToStoreTime(await productReservationService.GetTimeZone(product)).Date;
+
             //parent grouped product
             var parentGroupedProduct = await productService.GetProductById(product.ParentGroupedProductId);
             if (parentGroupedProduct != null)
@@ -252,12 +298,6 @@ public class ProductViewModelService(
                 model.AssociatedToProductId = product.ParentGroupedProductId;
                 model.AssociatedToProductName = parentGroupedProduct.Name;
             }
-
-            //reservation
-            model.CalendarModel.ProductId = product.Id;
-            model.CalendarModel.Interval = product.Interval;
-            model.CalendarModel.IntervalUnit = (int)product.IntervalUnitId;
-            model.CalendarModel.IncBothDate = product.IncBothDate;
 
             model.AutoAddRequiredProducts = product.AutoAddRequiredProducts;
             //product attributes
@@ -423,7 +463,8 @@ public class ProductViewModelService(
         if (!product.UseMultipleWarehouses)
             return;
 
-        var warehouses = await warehouseService.GetAllWarehouses(product.Stores.Count == 1 ? product.Stores.First() : null);
+        //the same warehouses the form lists: a row left out here would not be saved
+        var warehouses = await warehouseService.GetAllWarehouses(scope.DefaultStoreId);
 
         var changes = new List<StockChange>();
         foreach (var warehouse in warehouses)
@@ -467,7 +508,7 @@ public class ProductViewModelService(
         model.Id = productReview.Id;
         model.StoreName = store != null ? store.Shortcut : "";
         model.ProductId = productReview.ProductId;
-        model.ProductName = product.Name;
+        model.ProductName = product?.Name;
         model.CustomerId = productReview.CustomerId;
         model.CustomerInfo = customer != null
             ? !string.IsNullOrEmpty(customer.Email)
@@ -607,8 +648,8 @@ public class ProductViewModelService(
         var items = new List<ProductModel>();
         //the brand and the first category of every row on the page, each looked up once: both
         //services read through the cache, and a page is 15 rows of mostly repeating ids
-        var brandNames = new Dictionary<string, string>();
-        var categoryNames = new Dictionary<string, string>();
+        var brandNames = new Dictionary<string, string?>();
+        var categoryNames = new Dictionary<string, string?>();
         foreach (var x in products)
         {
             var productModel = x.ToModel(dateTimeService);
@@ -701,6 +742,9 @@ public class ProductViewModelService(
     {
         //product
         var product = model.ToEntity(dateTimeService);
+        //files are uploaded once the product is saved
+        product.DownloadId = null;
+        product.SampleDownloadId = null;
 
         // VendorId: forced onto new products when scope.DefaultVendorId is set - mirrors Vendor's original
         // InsertProductModel, which always set product.VendorId = CurrentVendor?.Id explicitly and ignored
@@ -746,8 +790,42 @@ public class ProductViewModelService(
         return product;
     }
 
+    /// <summary>
+    ///     Puts the stored values into the fields the panel's product form does not show, whatever was posted for
+    ///     them. The main panel shows every field; the store and vendor forms leave out the ones below. Tags are not
+    ///     here: UpdateProductModel leaves them alone where the form has none.
+    /// </summary>
+    private void KeepFieldsNotShown(Product product, ProductModel model)
+    {
+        var vendorPanel = scope.DefaultVendorId is not null;
+        if (!vendorPanel && scope.DefaultStoreId is null) return;
+
+        model.VendorId = product.VendorId;
+        model.CustomerGroups = product.CustomerGroups.ToArray();
+        model.Stores = product.Stores.ToArray();
+        if (!vendorPanel) return;
+
+        model.ShowOnHomePage = product.ShowOnHomePage;
+        model.BestSeller = product.BestSeller;
+        model.DisplayOrder = product.DisplayOrder;
+        model.SelectedDiscountIds = product.AppliedDiscounts.ToArray();
+        model.IsDownload = product.IsDownload;
+        model.DownloadId = product.DownloadId;
+        model.UnlimitedDownloads = product.UnlimitedDownloads;
+        model.MaxNumberOfDownloads = product.MaxNumberOfDownloads;
+        model.DownloadExpirationDays = product.DownloadExpirationDays;
+        model.DownloadActivationTypeId = (int)product.DownloadActivationTypeId;
+        model.HasSampleDownload = product.HasSampleDownload;
+        model.SampleDownloadId = product.SampleDownloadId;
+        model.HasUserAgreement = product.HasUserAgreement;
+        model.UserAgreementText = product.UserAgreementText;
+        model.UserFields = product.UserFields.ToList();
+    }
+
     public virtual async Task<Product> UpdateProductModel(Product product, ProductModel model)
     {
+        KeepFieldsNotShown(product, model);
+
         var prevDownloadId = product.DownloadId;
         var prevSampleDownloadId = product.SampleDownloadId;
         var storedProductCost = product.ProductCost;
@@ -757,6 +835,11 @@ public class ProductViewModelService(
         if (model.ProductCost.Equals(model.OriginalProductCost))
             product.ProductCost = storedProductCost;
         product.AutoAddRequiredProducts = model.AutoAddRequiredProducts;
+        //the ids come from the request: a file is taken only when it is the product's own
+        product.DownloadId = await downloadService.OwnedDownloadId(product.DownloadId, prevDownloadId,
+            DownloadType.Product, product.Id);
+        product.SampleDownloadId = await downloadService.OwnedDownloadId(product.SampleDownloadId,
+            prevSampleDownloadId, DownloadType.Product, product.Id);
 
         // VendorId: re-forced to scope.DefaultVendorId (when set) after mapping, not merely left alone -
         // AdminShared's shared ProductProfile does not ignore ProductModel.VendorId -> Product.VendorId, so
@@ -791,6 +874,9 @@ public class ProductViewModelService(
             }
 
         await productService.UpdateProduct(product);
+        //UpdateProduct leaves the interval out, so only the panels, whose Save checks the unit, change it
+        await productService.UpdateProductField(product, x => x.Interval, product.Interval);
+        await productService.UpdateProductField(product, x => x.IntervalUnitId, product.IntervalUnitId);
 
         //stock, kept in one place: a product kept per warehouse has its stock in the rows below
         if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && !product.UseMultipleWarehouses &&
@@ -800,28 +886,21 @@ public class ProductViewModelService(
 
         //search engine name
         await seNameService.SaveSeName(product);
-        //tags
-        await SaveProductTags(product, ParseProductTags(model.ProductTags));
+        //tags, which the vendor form does not show
+        if (scope.DefaultVendorId is null)
+            await SaveProductTags(product, ParseProductTags(model.ProductTags));
         //warehouses
         await SaveProductWarehouseInventory(product, model.ProductWarehouseInventoryModels);
         //picture seo names
         await UpdatePictureSeoNames(product);
 
         //delete an old "download" file (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevDownloadId) && prevDownloadId != product.DownloadId)
-        {
-            var prevDownload = await downloadService.GetDownloadById(prevDownloadId);
-            if (prevDownload != null)
-                await downloadService.DeleteDownload(prevDownload);
-        }
+        if (prevDownloadId != product.DownloadId)
+            await downloadService.DeleteIfAttachmentOf(prevDownloadId, DownloadType.Product, product.Id);
 
         //delete an old "sample download" file (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevSampleDownloadId) && prevSampleDownloadId != product.SampleDownloadId)
-        {
-            var prevSampleDownload = await downloadService.GetDownloadById(prevSampleDownloadId);
-            if (prevSampleDownload != null)
-                await downloadService.DeleteDownload(prevSampleDownload);
-        }
+        if (prevSampleDownloadId != product.SampleDownloadId)
+            await downloadService.DeleteIfAttachmentOf(prevSampleDownloadId, DownloadType.Product, product.Id);
 
         return product;
     }
@@ -830,20 +909,9 @@ public class ProductViewModelService(
     {
         await productService.DeleteProduct(product);
 
-        //delete an "download" file
-        if (!string.IsNullOrEmpty(product.DownloadId))
-        {
-            var download = await downloadService.GetDownloadById(product.DownloadId);
-            if (download != null)
-                await downloadService.DeleteDownload(download);
-        }
-
-        if (!string.IsNullOrEmpty(product.SampleDownloadId))
-        {
-            var sampledownload = await downloadService.GetDownloadById(product.SampleDownloadId);
-            if (sampledownload != null)
-                await downloadService.DeleteDownload(sampledownload);
-        }
+        //delete the "download" files the product owns
+        await downloadService.DeleteIfAttachmentOf(product.DownloadId, DownloadType.Product, product.Id);
+        await downloadService.DeleteIfAttachmentOf(product.SampleDownloadId, DownloadType.Product, product.Id);
     }
 
     public virtual async Task DeleteSelected(IEnumerable<string> selectedIds)
@@ -944,6 +1012,8 @@ public class ProductViewModelService(
     public virtual async Task UpdateBulkEdit(IEnumerable<BulkEditProductModel> products)
     {
         var inventorySettings = await settingService.LoadSetting<InventorySettings>();
+        //read once: every product below is checked against the same set of externally managed warehouses
+        var externallyManagedWarehouseIds = await warehouseService.ExternallyManagedWarehouseIds();
         foreach (var pModel in products)
         {
             //update
@@ -952,13 +1022,16 @@ public class ProductViewModelService(
             {
                 //the grid shows no earlier value: the stored one is what it changes
                 var stockChanged = pModel.StockQuantity != product.StockQuantity;
-                var stockChangesOnlyThroughDocuments = InventoryTracking.StockDocumentOnly(product, inventorySettings);
+                var stockChangesOnlyThroughDocuments = InventoryTracking.StockDocumentOnly(product, inventorySettings) ||
+                                                       InventoryTracking.ExternallyManaged(product,
+                                                           externallyManagedWarehouseIds);
 
                 product.Sku = pModel.Sku;
                 product.Price = pModel.Price;
                 product.OldPrice = pModel.OldPrice;
                 product.Published = pModel.Published;
-                product.Name = pModel.Name;
+                //a product keeps a name: a blank cell in the grid leaves it as it is
+                if (!string.IsNullOrEmpty(pModel.Name)) product.Name = pModel.Name;
                 product.ManageInventoryMethodId = (ManageInventoryMethod)pModel.ManageInventoryMethodId;
                 //a product that tracks no stock keeps it as a plain value
                 if (product.ManageInventoryMethodId is not (ManageInventoryMethod.ManageStock
@@ -1047,7 +1120,7 @@ public class ProductViewModelService(
         return categoriesIds;
     }
 
-    protected virtual string[] ParseProductTags(string productTags)
+    protected virtual string[] ParseProductTags(string? productTags)
     {
         var result = new List<string>();
         if (!string.IsNullOrWhiteSpace(productTags))
@@ -1081,7 +1154,7 @@ public class ProductViewModelService(
                         break;
                     }
 
-            if (!found) productTagsToRemove.Add(existingProductTagText);
+            if (!found && existingProductTagText != null) productTagsToRemove.Add(existingProductTagText);
         }
 
         foreach (var productTag in productTagsToRemove)

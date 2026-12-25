@@ -36,7 +36,7 @@
                         }
                     </cell-template>
                 </grid-column>
-                @*ValueRaw is HTML-encoded by the server (hyperlink values are kept as they are), so it is inserted as markup like before*@
+                @*ValueRaw is HTML-encoded by the server, so it is inserted as markup like before*@
                 <grid-column field="ValueRaw" title="@Loc[$"{Scope.ResourceKeyPrefix}.Catalog.Products.SpecificationAttributes.Fields.Value"]">
                     <cell-template>
                         @if (readOnly)

@@ -7,6 +7,7 @@ using Grand.Domain.Customers;
 using Grand.Infrastructure.Configuration;
 using Grand.Web.Common.Security.Authentication;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -31,9 +32,9 @@ public class CookieAuthenticationServiceTests
     private Mock<IOidcSessionService> _oidcSessionService;
     private Mock<IExternalSignInPolicy> _signInPolicy;
     private Mock<IOidcLinkService> _linkService;
+    private IDataProtectionProvider _dataProtectionProvider;
 
-    [TestInitialize]
-    public void Init()
+    public CookieAuthenticationServiceTests()
     {
         _customerServiceMock = new Mock<ICustomerService>();
 
@@ -51,6 +52,7 @@ public class CookieAuthenticationServiceTests
         _linkService.Setup(x => x.LinksMatchProvider()).ReturnsAsync(true);
         _signInPolicy.Setup(x => x.PasswordSignIn(It.IsAny<Customer>(), It.IsAny<SignInSurface>()))
             .ReturnsAsync(PasswordSignInDecision.Password);
+        _dataProtectionProvider = new EphemeralDataProtectionProvider();
         _cookieAuthService = NewService();
         //For mock HttpContext extension methods like SignOutAsync ,SignInAsync etc..
         _authServiceMock = new Mock<IAuthenticationService>();
@@ -78,7 +80,7 @@ public class CookieAuthenticationServiceTests
     public async Task SignIn_NullCustomer_ThrowException()
     {
         await Assert.ThrowsExactlyAsync<ArgumentNullException>(async () =>
-            await _cookieAuthService.SignIn(null, false));
+            await _cookieAuthService.SignIn(null!, false));
     }
 
 
@@ -115,12 +117,13 @@ public class CookieAuthenticationServiceTests
         var principals =
             new ClaimsPrincipal(new ClaimsIdentity(claims, GrandCookieAuthenticationDefaults.AuthenticationScheme));
         _authServiceMock.Setup(c => c.AuthenticateAsync(It.IsAny<HttpContext>(), It.IsAny<string>()))
-            .Returns(() => Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principals, ""))));
+            .ReturnsAsync(() => AuthenticateResult.Success(new AuthenticationTicket(principals, "")));
         _customerServiceMock.Setup(c => c.GetCustomerByUsername(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         _groupServiceMock.Setup(c => c.IsRegistered(It.IsAny<Customer>())).Returns(() => Task.FromResult(true));
 
         var customer = await _cookieAuthService.GetAuthenticatedCustomer();
+        Assert.IsNotNull(customer);
         Assert.AreEqual(customer.Username, expectedCustomer.Username);
     }
 
@@ -157,9 +160,9 @@ public class CookieAuthenticationServiceTests
         var principals =
             new ClaimsPrincipal(new ClaimsIdentity(claims, GrandCookieAuthenticationDefaults.AuthenticationScheme));
         _authServiceMock.Setup(c => c.AuthenticateAsync(It.IsAny<HttpContext>(), It.IsAny<string>()))
-            .Returns(() => Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principals, ""))));
+            .ReturnsAsync(() => AuthenticateResult.Success(new AuthenticationTicket(principals, "")));
         _customerServiceMock.Setup(c => c.GetCustomerByUsername(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         //guest
         _groupServiceMock.Setup(c => c.IsRegistered(It.IsAny<Customer>())).Returns(() => Task.FromResult(false));
         var customer = await _cookieAuthService.GetAuthenticatedCustomer();
@@ -191,7 +194,7 @@ public class CookieAuthenticationServiceTests
     [TestMethod]
     public async Task SignIn_WithOidcSession_AddsClaim()
     {
-        ClaimsPrincipal signedIn = null;
+        ClaimsPrincipal? signedIn = null;
         _authServiceMock.Setup(x => x.SignInAsync(It.IsAny<HttpContext>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(),
                 It.IsAny<AuthenticationProperties>()))
             .Callback((HttpContext _, string _, ClaimsPrincipal p, AuthenticationProperties _) => signedIn = p)
@@ -201,15 +204,77 @@ public class CookieAuthenticationServiceTests
 
         await _cookieAuthService.SignIn(customer, false, "session-1");
 
+        Assert.IsNotNull(signedIn);
         var claim = signedIn.FindFirst(OidcSessionDefaults.SessionIdClaimType);
+        Assert.IsNotNull(claim);
         Assert.AreEqual("session-1", claim.Value);
         Assert.AreEqual("grandnode", claim.Issuer);
     }
 
     private CookieAuthenticationService NewService() => new(_customerSettings, _customerServiceMock.Object,
         _groupServiceMock.Object, _httpAccessorMock.Object, _cookieOptionsFactory, _config,
-        _oidcSessionService.Object, _signInPolicy.Object, _linkService.Object,
+        _oidcSessionService.Object, _signInPolicy.Object, _linkService.Object, _dataProtectionProvider,
         NullLogger<CookieAuthenticationService>.Instance);
+
+    [TestMethod]
+    public async Task SetCustomerGuid_CookieIsNotTheBareGuid_AndReadsBack()
+    {
+        var customerGuid = Guid.NewGuid();
+
+        await _cookieAuthService.SetCustomerGuid(customerGuid);
+
+        //the old cookie is deleted first: the last header is the one the browser keeps
+        var setCookie = _httpContext.Response.Headers.SetCookie.Last();
+        Assert.StartsWith(".Grand.Customer=", setCookie);
+        Assert.DoesNotContain(customerGuid.ToString(), setCookie);
+
+        var value = setCookie.Split(";")[0].Split("=", 2)[1];
+        _httpContext.Request.Headers.Cookie = $".Grand.Customer={value}";
+        Assert.AreEqual(customerGuid.ToString(), await _cookieAuthService.GetCustomerGuid());
+    }
+
+    [TestMethod]
+    public async Task GetCustomerGuid_BareGuid_IsNotAccepted()
+    {
+        //a customer GUID is public (the shared wishlist URL): on its own it never identifies the guest
+        _httpContext.Request.Headers.Cookie = $".Grand.Customer={Guid.NewGuid()}";
+
+        Assert.IsNull(await _cookieAuthService.GetCustomerGuid());
+    }
+
+    [TestMethod]
+    public async Task GetCustomerGuid_ProtectedByAnotherKey_IsNotAccepted()
+    {
+        var otherStore = new EphemeralDataProtectionProvider().CreateProtector("Grand.Web.Customer.Guest");
+        _httpContext.Request.Headers.Cookie = $".Grand.Customer={otherStore.Protect(Guid.NewGuid().ToString())}";
+
+        Assert.IsNull(await _cookieAuthService.GetCustomerGuid());
+    }
+
+    [TestMethod]
+    public async Task GetCustomerGuid_NoCookie_Null()
+    {
+        Assert.IsNull(await _cookieAuthService.GetCustomerGuid());
+    }
+
+    [TestMethod]
+    public async Task GetLegacyCustomerGuid_BareGuid_ReturnsIt()
+    {
+        var customerGuid = Guid.NewGuid();
+        _httpContext.Request.Headers.Cookie = $".Grand.Customer={customerGuid}";
+
+        Assert.AreEqual(customerGuid.ToString(), await _cookieAuthService.GetLegacyCustomerGuid());
+    }
+
+    [TestMethod]
+    public async Task GetLegacyCustomerGuid_ProtectedCookie_Null()
+    {
+        await _cookieAuthService.SetCustomerGuid(Guid.NewGuid());
+        var value = _httpContext.Response.Headers.SetCookie.Last()?.Split(";")[0].Split("=", 2)[1];
+        _httpContext.Request.Headers.Cookie = $".Grand.Customer={value}";
+
+        Assert.IsNull(await _cookieAuthService.GetLegacyCustomerGuid());
+    }
 
     [TestMethod]
     public async Task GetAuthenticatedCustomer_NoSessionClaim_SessionServiceNotAsked()
@@ -322,6 +387,79 @@ public class CookieAuthenticationServiceTests
         _oidcSessionService.Verify(x => x.End("session-1", OidcSessionEndReason.SignOut), Times.Once);
     }
 
+    //a copy of the cookie taken before the sign-out is not accepted after it
+    [TestMethod]
+    public async Task SignOut_OnAllDevices_ReplacesThePasswordToken()
+    {
+        _customerSettings.SignOutOnAllDevices = true;
+        var customer = RegisteredCustomer();
+        _authServiceMock.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), GrandCookieAuthenticationDefaults.AuthenticationScheme))
+            .ReturnsAsync(Ticket());
+
+        await _cookieAuthService.SignOut();
+
+        _customerServiceMock.Verify(x => x.UpdateUserField(customer, SystemCustomerFieldNames.PasswordToken,
+            It.Is<string>(v => !string.IsNullOrEmpty(v) && v != "token"), It.IsAny<string>()), Times.Once);
+    }
+
+    //the API refresh token would renew the sessions the replaced password token just ended
+    [TestMethod]
+    public async Task SignOut_OnAllDevices_ClearsTheRefreshToken()
+    {
+        _customerSettings.SignOutOnAllDevices = true;
+        var customer = RegisteredCustomer();
+        _authServiceMock.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), GrandCookieAuthenticationDefaults.AuthenticationScheme))
+            .ReturnsAsync(Ticket());
+
+        await _cookieAuthService.SignOut();
+
+        _customerServiceMock.Verify(x => x.UpdateUserField(customer, SystemCustomerFieldNames.RefreshToken,
+            "", It.IsAny<string>()), Times.Once);
+    }
+
+    //a cookie whose token was replaced already does not end the sign-ins made after it
+    [TestMethod]
+    public async Task SignOut_OldCookie_PasswordTokenKept()
+    {
+        _customerSettings.SignOutOnAllDevices = true;
+        var customer = RegisteredCustomer();
+        customer.UserFields.Single(f => f.Key == SystemCustomerFieldNames.PasswordToken).Value = "newer";
+        _authServiceMock.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), GrandCookieAuthenticationDefaults.AuthenticationScheme))
+            .ReturnsAsync(Ticket());
+
+        await _cookieAuthService.SignOut();
+
+        _customerServiceMock.Verify(x => x.UpdateUserField(It.IsAny<Customer>(), SystemCustomerFieldNames.PasswordToken,
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    //by default the other devices stay signed in
+    [TestMethod]
+    public async Task SignOut_ThisDeviceOnly_PasswordTokenKept()
+    {
+        RegisteredCustomer();
+        _authServiceMock.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), GrandCookieAuthenticationDefaults.AuthenticationScheme))
+            .ReturnsAsync(Ticket());
+
+        await _cookieAuthService.SignOut();
+
+        _customerServiceMock.Verify(x => x.UpdateUserField(It.IsAny<Customer>(), SystemCustomerFieldNames.PasswordToken,
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task SignOut_NotSignedIn_PasswordTokenKept()
+    {
+        _customerSettings.SignOutOnAllDevices = true;
+        _authServiceMock.Setup(x => x.AuthenticateAsync(It.IsAny<HttpContext>(), GrandCookieAuthenticationDefaults.AuthenticationScheme))
+            .ReturnsAsync(AuthenticateResult.NoResult());
+
+        await _cookieAuthService.SignOut();
+
+        _customerServiceMock.Verify(x => x.UpdateUserField(It.IsAny<Customer>(), SystemCustomerFieldNames.PasswordToken,
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
     [TestMethod]
     public async Task HasOidcSession_SessionCookie_True()
     {
@@ -340,14 +478,14 @@ public class CookieAuthenticationServiceTests
 
     private (Customer customer, Func<ClaimsPrincipal> signedIn) PrepareSignIn(string customerId)
     {
-        ClaimsPrincipal signedIn = null;
+        ClaimsPrincipal? signedIn = null;
         _authServiceMock.Setup(x => x.SignInAsync(It.IsAny<HttpContext>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(),
                 It.IsAny<AuthenticationProperties>()))
             .Callback((HttpContext _, string _, ClaimsPrincipal p, AuthenticationProperties _) => signedIn = p)
             .Returns(Task.CompletedTask);
         var customer = new Customer { Id = customerId, Email = "a@b.c" };
         customer.UserFields.Add(new UserField { Key = SystemCustomerFieldNames.PasswordToken, Value = "token", StoreId = "" });
-        return (customer, () => signedIn);
+        return (customer, () => signedIn ?? throw new AssertFailedException("Nothing was signed in"));
     }
 
     //re-sign-in (password, e-mail or username change) keeps the session of a provider sign-in

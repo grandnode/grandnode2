@@ -1,4 +1,6 @@
-﻿namespace Grand.Business.Messages.Services;
+﻿using Grand.Domain.Orders;
+
+namespace Grand.Business.Messages.Services;
 
 public static class MessageTemplateNames
 {
@@ -13,6 +15,18 @@ public static class MessageTemplateNames
     public const string OrderApprovalDecided = "OrderApproval.Decided";
     public const string OrderApprovalStaffRequested = "OrderApproval.StaffRequested";
 
+    public const string RecurringPaymentCancelledCustomerNotification =
+        "RecurringPayment.Cancelled.CustomerNotification";
+
+    public const string RecurringPaymentCancelledStoreOwnerNotification =
+        "RecurringPayment.Cancelled.StoreOwnerNotification";
+
+    public const string RecurringPaymentFailedCustomerNotification =
+        "RecurringPayment.PaymentFailed.CustomerNotification";
+
+    public const string RecurringPaymentFailedStoreOwnerNotification =
+        "RecurringPayment.PaymentFailed.StoreOwnerNotification";
+
     public const string SendOrderPlacedStoreOwnerMessage = "OrderPlaced.StoreOwnerNotification";
     public const string SendOrderPaidStoreOwnerMessage = "OrderPaid.StoreOwnerNotification";
     public const string SendOrderCancelledStoreOwnerMessage = "OrderCancelled.StoreOwnerNotification";
@@ -23,6 +37,9 @@ public static class MessageTemplateNames
     public const string SendOrderCompletedCustomerMessage = "OrderCompleted.CustomerNotification";
     public const string SendOrderCancelledCustomerMessage = "OrderCancelled.CustomerNotification";
     public const string SendOrderRefundedCustomerMessage = "OrderRefunded.CustomerNotification";
+    public const string SendPaymentDueReminderCustomerMessage = "OrderPaymentDue.CustomerNotification";
+    public const string SendPaymentOverdueCustomerMessage = "OrderPaymentOverdue.CustomerNotification";
+    public const string SendReservationReminderCustomerMessage = "ReservationReminder.CustomerNotification";
 
     public const string SendOrderPlacedVendorMessage = "OrderPlaced.VendorNotification";
     public const string SendOrderPaidVendorMessage = "OrderPaid.VendorNotification";
@@ -47,4 +64,43 @@ public static class MessageTemplateNames
 
     public const string SendNewMerchandiseReturnCustomerMessage = "NewMerchandiseReturn.CustomerNotification";
     public const string SendNewMerchandiseReturnNoteAddedCustomerMessage = "Customer.NewMerchandiseReturnNote";
+
+    public const string SendNewMerchandiseReturnNoteAddedStoreOwnerMessage =
+        "NewMerchandiseReturnNote.StoreOwnerNotification";
+
+    public const string SendMerchandiseReturnAcceptedCustomerMessage =
+        "MerchandiseReturnAccepted.CustomerNotification";
+
+    public const string SendMerchandiseReturnReceivedCustomerMessage =
+        "MerchandiseReturnReceived.CustomerNotification";
+
+    public const string SendMerchandiseReturnRejectedCustomerMessage =
+        "MerchandiseReturnRejected.CustomerNotification";
+
+    public const string SendMerchandiseReturnCompletedCustomerMessage =
+        "MerchandiseReturnCompleted.CustomerNotification";
+
+    public const string SendGuestOrderLinkCustomerMessage =
+        "GuestOrderLink.CustomerNotification";
+
+    public const string SendContractWithdrawalLinkCustomerMessage =
+        "ContractWithdrawalLink.CustomerNotification";
+
+    public const string SendContractWithdrawalCustomerMessage =
+        "ContractWithdrawal.CustomerNotification";
+
+    /// <summary>
+    ///     The customer's message for a merchandise return that reached the status; null for a status told by the
+    ///     generic status changed message (a return opened again, a cancelled one)
+    /// </summary>
+    public static string? MerchandiseReturnStatusTemplate(MerchandiseReturnStatus status)
+    {
+        return status switch {
+            MerchandiseReturnStatus.Accepted => SendMerchandiseReturnAcceptedCustomerMessage,
+            MerchandiseReturnStatus.Received => SendMerchandiseReturnReceivedCustomerMessage,
+            MerchandiseReturnStatus.Rejected => SendMerchandiseReturnRejectedCustomerMessage,
+            MerchandiseReturnStatus.Completed => SendMerchandiseReturnCompletedCustomerMessage,
+            _ => null
+        };
+    }
 }

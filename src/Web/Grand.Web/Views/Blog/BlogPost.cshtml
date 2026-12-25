@@ -51,7 +51,7 @@
             @for (var i = 0; i < Model.Tags.Count; i++)
             {
                 var tag = Model.Tags[i];
-                <a class="btn btn-sm btn-light me-2 mb-2" href="@Url.RouteUrl("BlogByTag", new { tag })">@tag</a>
+                <a class="btn btn-sm btn-light me-2 mb-2" href="@Url.RouteUrl("BlogByTag", new { tag })" v-pre>@tag</a>
             }
         </div>
     }
@@ -69,8 +69,8 @@
                             <validation-provider tag="div" rules="required" v-slot="{ errors, classes }">
                                 <label for="CommentText" class="col-form-label">@Loc["Blog.Comments.CommentText"]:</label>
                                 <span class="required">*</span>
-                                <textarea name="CommentText" v-model="blog.CommentText" 
-                                    data-val-required="Enter comment"
+                                <textarea id="CommentText" name="CommentText" v-model="blog.CommentText" 
+                                    data-val-required="@Loc["Blog.Comments.CommentText.Required"]"
                                     v-bind:class="[classes , 'form-control']" autofocus="autofocus" rows="4"></textarea>
                                 <span class="field-validation-error">{{ errors[0] }}</span>
                             </validation-provider>

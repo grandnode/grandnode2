@@ -28,8 +28,7 @@ public class ExternalAuthenticationServiceTests
     private Mock<IGroupService> _groupServiceMock;
     private Mock<IMediator> _mediatorMock;
 
-    [TestInitialize]
-    public void Init()
+    public ExternalAuthenticationServiceTests()
     {
         _customerServiceMock = new Mock<ICustomerService>();
         _groupServiceMock = new Mock<IGroupService>();
@@ -42,7 +41,8 @@ public class ExternalAuthenticationServiceTests
         _externalAuthenticationService = CreateService(UserRegistrationType.Standard);
     }
 
-    private ExternalAuthenticationService CreateService(UserRegistrationType userRegistrationType)
+    private ExternalAuthenticationService CreateService(UserRegistrationType userRegistrationType,
+        bool usernamesEnabled = false)
     {
         var externalAuthenticationSetting = new ExternalAuthenticationSettings {
             ActiveAuthenticationMethodSystemNames = [
@@ -53,7 +53,8 @@ public class ExternalAuthenticationServiceTests
         return new ExternalAuthenticationService(_customerManagerServiceMock.Object, _customerServiceMock.Object,
             _groupServiceMock.Object, _mediatorMock.Object, _externalAuthenticationRecordRepository,
             _externalAuthenticationProviders,
-            new CustomerSettings { UserRegistrationType = userRegistrationType }, externalAuthenticationSetting);
+            new CustomerSettings { UserRegistrationType = userRegistrationType, UsernamesEnabled = usernamesEnabled },
+            externalAuthenticationSetting);
     }
 
 
@@ -109,9 +110,9 @@ public class ExternalAuthenticationServiceTests
     public void LoadActiveAuthenticationProviders_NullCustomerOrStore_Throws()
     {
         Assert.ThrowsExactly<ArgumentNullException>(() =>
-            _externalAuthenticationService.LoadActiveAuthenticationProviders(null, new Store()));
+            _externalAuthenticationService.LoadActiveAuthenticationProviders(null!, new Store()));
         Assert.ThrowsExactly<ArgumentNullException>(() =>
-            _externalAuthenticationService.LoadActiveAuthenticationProviders(new Customer(), null));
+            _externalAuthenticationService.LoadActiveAuthenticationProviders(new Customer(), null!));
     }
 
     [TestMethod]
@@ -119,10 +120,10 @@ public class ExternalAuthenticationServiceTests
     {
         Assert.ThrowsExactly<ArgumentNullException>(() =>
             _externalAuthenticationService.AuthenticationProviderIsAvailable("ExternalAuthenticationProviderTest",
-                null, new Store()));
+                null!, new Store()));
         Assert.ThrowsExactly<ArgumentNullException>(() =>
             _externalAuthenticationService.AuthenticationProviderIsAvailable("ExternalAuthenticationProviderTest",
-                new Customer(), null));
+                new Customer(), null!));
     }
 
     [TestMethod]
@@ -165,6 +166,69 @@ public class ExternalAuthenticationServiceTests
         Assert.AreEqual("guest", _externalAuthenticationRecordRepository.Table.Single().CustomerId);
         Assert.AreEqual(ExternalAuthStatus.Registered, result.Status);
         Assert.AreSame(guest, result.Customer);
+    }
+
+    [TestMethod]
+    public async Task Authenticate_UnknownIdentityWithEmailOfExistingCustomer_RegistersNobody()
+    {
+        _customerServiceMock.Setup(c => c.GetCustomerByEmail("taken@test.com", "store1"))
+            .ReturnsAsync(new Customer { Id = "existing", Email = "taken@test.com" });
+        var guest = new Customer { Id = "guest" };
+        var parameters = new ExternalAuthParam {
+            ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "new", Email = "taken@test.com"
+        };
+
+        var result =
+            await _externalAuthenticationService.Authenticate(parameters, guest, new Store { Id = "store1" }, new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.EmailAlreadyExists, result.Status);
+        Assert.IsNull(result.Customer);
+        _customerManagerServiceMock.Verify(m => m.RegisterCustomer(It.IsAny<RegistrationRequest>()), Times.Never);
+        Assert.IsFalse(_externalAuthenticationRecordRepository.Table.Any());
+    }
+
+    [TestMethod]
+    public async Task Authenticate_UnknownIdentityWithEmailUsedAsUsername_RegistersNobody()
+    {
+        _customerServiceMock.Setup(c => c.GetCustomerByUsername("taken@test.com", "store1"))
+            .ReturnsAsync(new Customer { Id = "existing", Username = "taken@test.com", Email = "other@test.com" });
+        var parameters = new ExternalAuthParam {
+            ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "new", Email = "taken@test.com"
+        };
+
+        var result = await CreateService(UserRegistrationType.Standard, usernamesEnabled: true)
+            .Authenticate(parameters, new Customer { Id = "guest" }, new Store { Id = "store1" }, new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.EmailAlreadyExists, result.Status);
+        _customerManagerServiceMock.Verify(m => m.RegisterCustomer(It.IsAny<RegistrationRequest>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Authenticate_UnknownIdentityWithoutEmail_RegistersNobody()
+    {
+        var parameters = new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "new" };
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, new Customer { Id = "guest" },
+            new Store { Id = "store1" }, new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.EmailRequired, result.Status);
+        _customerManagerServiceMock.Verify(m => m.RegisterCustomer(It.IsAny<RegistrationRequest>()), Times.Never);
+        Assert.IsFalse(_externalAuthenticationRecordRepository.Table.Any());
+    }
+
+    [TestMethod]
+    public async Task Authenticate_UnknownIdentityWithEmailOfExistingCustomerAndRegistrationDisabled_IsEmailAlreadyExists()
+    {
+        _customerServiceMock.Setup(c => c.GetCustomerByEmail("taken@test.com", "store1"))
+            .ReturnsAsync(new Customer { Id = "existing", Email = "taken@test.com" });
+        var parameters = new ExternalAuthParam {
+            ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "new", Email = "taken@test.com"
+        };
+
+        var result = await CreateService(UserRegistrationType.Disabled)
+            .Authenticate(parameters, new Customer { Id = "guest" }, new Store { Id = "store1" }, new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.EmailAlreadyExists, result.Status);
     }
 
     [TestMethod]
@@ -242,7 +306,7 @@ public class ExternalAuthenticationServiceTests
     {
         //Act
         await _externalAuthenticationService.AssociateCustomer(new Customer(),
-            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest" });
+            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "1" });
         //Assert
         Assert.IsTrue(_externalAuthenticationRecordRepository.Table.Any());
     }
@@ -253,7 +317,7 @@ public class ExternalAuthenticationServiceTests
         //Arrange
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "1" });
         //Act
@@ -269,7 +333,7 @@ public class ExternalAuthenticationServiceTests
     {
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "AbC-123" });
 
@@ -284,7 +348,7 @@ public class ExternalAuthenticationServiceTests
     {
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "AbC-123" });
 
@@ -299,7 +363,7 @@ public class ExternalAuthenticationServiceTests
     {
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "AbC-123" });
 
@@ -332,7 +396,7 @@ public class ExternalAuthenticationServiceTests
         await _externalAuthenticationService.AssociateCustomer(customer, externalAuthParam);
         //Act
         await _externalAuthenticationService.DeleteExternalAuthentication(
-            _externalAuthenticationRecordRepository.Table.FirstOrDefault(x =>
+            _externalAuthenticationRecordRepository.Table.First(x =>
                 x.ExternalIdentifier == externalAuthParam.Identifier));
         //Assert
         Assert.IsFalse(_externalAuthenticationRecordRepository.Table.Any());

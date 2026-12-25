@@ -14,6 +14,7 @@ using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Messages;
 using Grand.Domain.Orders;
+using Grand.Domain.Stores;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Configuration;
@@ -23,9 +24,7 @@ using Grand.Web.AdminShared.Models.Customers;
 using Grand.Web.Common.Localization;
 using Grand.Web.Common.Models;
 using Grand.Web.Common.Security.Oidc;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.Extensions.DependencyInjection;
 using System.Text;
 
 namespace Grand.Web.AdminShared.Services;
@@ -42,7 +41,6 @@ public class CustomerViewModelService : ICustomerViewModelService
     private readonly ICustomerTagService _customerTagService;
     private readonly IDateTimeService _dateTimeService;
     private readonly IGroupService _groupService;
-    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly LoyaltyPointsSettings _loyaltyPointsSettings;
     private readonly INewsLetterSubscriptionService _newsLetterSubscriptionService;
     private readonly ISalesEmployeeService _salesEmployeeService;
@@ -57,6 +55,11 @@ public class CustomerViewModelService : ICustomerViewModelService
     private readonly IPriceFormatter _priceFormatter;
     private readonly ICurrencyService _currencyService;
     private readonly ICompanyCreditService _companyCreditService;
+    private readonly IVatService _vatService;
+    private readonly IEmailAccountService _emailAccountService;
+    private readonly EmailAccountSettings _emailAccountSettings;
+    private readonly IQueuedEmailService _queuedEmailService;
+    private readonly IExternalAuthenticationService _externalAuthenticationService;
 
     public CustomerViewModelService(
         ICustomerService customerService,
@@ -72,7 +75,6 @@ public class CustomerViewModelService : ICustomerViewModelService
         IAffiliateService affiliateService,
         ICustomerTagService customerTagService,
         ISalesEmployeeService salesEmployeeService,
-        IHttpContextAccessor httpContextAccessor,
         CustomerSettings customerSettings,
         TaxSettings taxSettings,
         LoyaltyPointsSettings loyaltyPointsSettings,
@@ -82,7 +84,12 @@ public class CustomerViewModelService : ICustomerViewModelService
         IAdminDataScope<Customer> scope,
         IPriceFormatter priceFormatter,
         ICurrencyService currencyService,
-        ICompanyCreditService companyCreditService)
+        ICompanyCreditService companyCreditService,
+        IVatService vatService,
+        IEmailAccountService emailAccountService,
+        EmailAccountSettings emailAccountSettings,
+        IQueuedEmailService queuedEmailService,
+        IExternalAuthenticationService externalAuthenticationService)
     {
         _companyCreditService = companyCreditService;
         _priceFormatter = priceFormatter;
@@ -107,12 +114,17 @@ public class CustomerViewModelService : ICustomerViewModelService
         _affiliateService = affiliateService;
         _customerTagService = customerTagService;
         _salesEmployeeService = salesEmployeeService;
-        _httpContextAccessor = httpContextAccessor;
+        _vatService = vatService;
+        _emailAccountService = emailAccountService;
+        _emailAccountSettings = emailAccountSettings;
+        _queuedEmailService = queuedEmailService;
+        _externalAuthenticationService = externalAuthenticationService;
     }
 
     public virtual async Task<CustomerListModel> PrepareCustomerListModel()
     {
-        var registered = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Registered);
+        var registered = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Registered)
+                         ?? throw new InvalidOperationException("The Registered customer group is missing");
         var customerGroups = await _groupService.GetAllCustomerGroups(showHidden: true);
         var model = new CustomerListModel {
             UsernamesEnabled = _customerSettings.UsernamesEnabled,
@@ -123,14 +135,14 @@ public class CustomerViewModelService : ICustomerViewModelService
                 { Text = cr.Name, Value = cr.Id.ToString(), Selected = cr.Id == registered.Id }).ToList(),
             AvailableCustomerTags = (await _customerTagService.GetAllCustomerTags())
                 .Select(ct => new SelectListItem { Text = ct.Name, Value = ct.Id.ToString() }).ToList(),
-            SearchCustomerGroupIds = new List<string> { customerGroups.FirstOrDefault(x => x.Id == registered.Id)?.Id }
+            SearchCustomerGroupIds = customerGroups.Where(x => x.Id == registered.Id).Select(x => x.Id).Take(1).ToList()
         };
         return model;
     }
 
     public virtual async Task<(IEnumerable<CustomerModel> customerModelList, int totalCount)> PrepareCustomerList(
         CustomerListModel model,
-        string[] searchCustomerGroupIds, string[] searchCustomerTagIds, int pageIndex, int pageSize,
+        string[] searchCustomerGroupIds, string[]? searchCustomerTagIds, int pageIndex, int pageSize,
         string storeId = "")
     {
         var salesEmployeeId = _contextAccessor.WorkContext.CurrentCustomer.SeId;
@@ -169,10 +181,14 @@ public class CustomerViewModelService : ICustomerViewModelService
         return (customermodellist, customers.TotalCount);
     }
 
-    public virtual async Task PrepareCustomerModel(CustomerModel model, Customer customer, bool excludeProperties)
+    public virtual async Task PrepareCustomerModel(CustomerModel model, Customer? customer, bool excludeProperties)
     {
         var hasStaffStore = !string.IsNullOrEmpty(_contextAccessor.WorkContext.CurrentCustomer.StaffStoreId);
-        var allStores = hasStaffStore ? [await _storeService.GetStoreById(_contextAccessor.WorkContext.CurrentCustomer.StaffStoreId)] : await _storeService.GetAllStores();
+        IList<Store> allStores = hasStaffStore
+            ? await _storeService.GetStoreById(_contextAccessor.WorkContext.CurrentCustomer.StaffStoreId) is { } staffStore
+                ? [staffStore]
+                : []
+            : await _storeService.GetAllStores();
         if (customer != null)
         {
             model.Id = customer.Id;
@@ -202,6 +218,7 @@ public class CustomerViewModelService : ICustomerViewModelService
                 foreach (var item in customer.CustomerTags)
                 {
                     var ct = await _customerTagService.GetCustomerTagById(item);
+                    if (ct == null) continue;
                     result.Append(ct.Name);
                     result.Append(", ");
                 }
@@ -371,7 +388,7 @@ public class CustomerViewModelService : ICustomerViewModelService
     ///     The owner id the posted owner email stands for. The owner already linked is kept when its email is
     ///     posted back unchanged; otherwise the email is looked up in the same store scope the validator used.
     /// </summary>
-    private async Task<string> ResolveOwnerId(Customer customer, CustomerModel model)
+    private async Task<string> ResolveOwnerId(Customer? customer, CustomerModel model)
     {
         if (string.IsNullOrWhiteSpace(model.Owner))
             return string.Empty;
@@ -386,8 +403,7 @@ public class CustomerViewModelService : ICustomerViewModelService
                 return customer.OwnerId;
         }
 
-        var storeId = _customerConfig.RegisterCustomersPerStore ? model.StoreId : "";
-        var owner = await _customerService.GetCustomerByEmail(ownerEmail, storeId);
+        var owner = await _customerService.GetCustomerByEmail(ownerEmail, model.StoreId);
         return owner?.Id ?? customer?.OwnerId ?? string.Empty;
     }
 
@@ -600,11 +616,9 @@ public class CustomerViewModelService : ICustomerViewModelService
             {
                 if (!model.VatNumber.Equals(prevVatNumber, StringComparison.OrdinalIgnoreCase))
                 {
-                    var checkVatService =
-                        _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<IVatService>();
                     await _customerService.UpdateUserField(customer,
                         SystemCustomerFieldNames.VatNumberStatusId,
-                        (int)(await checkVatService.GetVatNumberStatus(model.VatNumber)).status);
+                        (int)(await _vatService.GetVatNumberStatus(model.VatNumber)).status);
                 }
             }
             else
@@ -712,16 +726,6 @@ public class CustomerViewModelService : ICustomerViewModelService
     public virtual async Task DeleteCustomer(Customer customer)
     {
         await _customerService.DeleteCustomer(customer);
-
-        //remove newsletter subscription (if exists)
-        foreach (var store in await _storeService.GetAllStores())
-        {
-            var subscription =
-                await _newsLetterSubscriptionService.GetNewsLetterSubscriptionByEmailAndStoreId(customer.Email,
-                    store.Id);
-            if (subscription != null)
-                await _newsLetterSubscriptionService.DeleteNewsLetterSubscription(subscription);
-        }
     }
 
     public virtual async Task DeleteSelected(IEnumerable<string> selectedIds)
@@ -734,15 +738,8 @@ public class CustomerViewModelService : ICustomerViewModelService
 
     public async Task SendEmail(Customer customer, CustomerModel.SendEmailModel model)
     {
-        var emailAccountService =
-            _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<IEmailAccountService>();
-        var emailAccountSettings =
-            _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<EmailAccountSettings>();
-        var queuedEmailService =
-            _httpContextAccessor.HttpContext!.RequestServices.GetRequiredService<IQueuedEmailService>();
-
-        var emailAccount = await emailAccountService.GetEmailAccountById(emailAccountSettings.DefaultEmailAccountId) ??
-                           (await emailAccountService.GetAllEmailAccounts()).FirstOrDefault();
+        var emailAccount = await _emailAccountService.GetEmailAccountById(_emailAccountSettings.DefaultEmailAccountId) ??
+                           (await _emailAccountService.GetAllEmailAccounts()).FirstOrDefault();
         if (emailAccount == null)
             throw new GrandException("Email account can't be loaded");
 
@@ -759,12 +756,12 @@ public class CustomerViewModelService : ICustomerViewModelService
                 ? null
                 : _dateTimeService.ConvertToUtcTime(model.DontSendBeforeDate.Value)
         };
-        await queuedEmailService.InsertQueuedEmail(email);
+        await _queuedEmailService.InsertQueuedEmail(email);
     }
 
     #region Utilities
 
-    protected virtual string[] ParseCustomerTags(string customerTags)
+    protected virtual string[] ParseCustomerTags(string? customerTags)
     {
         var result = new List<string>();
         if (!string.IsNullOrWhiteSpace(customerTags))
@@ -789,8 +786,10 @@ public class CustomerViewModelService : ICustomerViewModelService
         {
             var found = false;
             var existingCustomerTagName = await _customerTagService.GetCustomerTagById(existingCustomerTag);
+            //a tag deleted meanwhile has nothing left to remove
+            if (existingCustomerTagName == null) continue;
             foreach (var newCustomerTag in customerTags)
-                if (existingCustomerTagName.Name.Equals(newCustomerTag, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(existingCustomerTagName.Name, newCustomerTag, StringComparison.OrdinalIgnoreCase))
                 {
                     found = true;
                     break;
@@ -844,12 +843,10 @@ public class CustomerViewModelService : ICustomerViewModelService
         Customer customer)
     {
         ArgumentNullException.ThrowIfNull(customer);
-        var openAuthenticationService = _httpContextAccessor.HttpContext!.RequestServices
-            .GetRequiredService<IExternalAuthenticationService>();
         var result = new List<CustomerModel.AssociatedExternalAuthModel>();
-        foreach (var record in await openAuthenticationService.GetExternalIdentifiers(customer))
+        foreach (var record in await _externalAuthenticationService.GetExternalIdentifiers(customer))
         {
-            var method = openAuthenticationService.LoadAuthenticationProviderBySystemName(record.ProviderSystemName);
+            var method = _externalAuthenticationService.LoadAuthenticationProviderBySystemName(record.ProviderSystemName);
             //the resource server makes OpenID Connect links without the sign-in plugin: they are listed (and can be
             //removed) all the same
             var isOidcLink = record.ProviderSystemName == OidcResourceServerDefaults.ProviderSystemName;
@@ -919,7 +916,7 @@ public class CustomerViewModelService : ICustomerViewModelService
             });
     }
 
-    protected virtual async Task PrepareCustomerAttributeModel(CustomerModel model, Customer customer)
+    protected virtual async Task PrepareCustomerAttributeModel(CustomerModel model, Customer? customer)
     {
         var customerAttributes = await _customerAttributeService.GetAllCustomerAttributes();
         foreach (var attribute in customerAttributes)

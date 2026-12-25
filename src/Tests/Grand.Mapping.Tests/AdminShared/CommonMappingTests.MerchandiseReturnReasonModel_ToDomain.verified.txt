@@ -2,5 +2,7 @@
   Name: Defective,
   DisplayOrder: 1,
   LimitedToStores: false,
+  FreeReturnShipping: false,
+  PhotoRequired: false,
   Id: ObjectId_1
 }

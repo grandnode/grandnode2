@@ -18,7 +18,7 @@ public interface IPdfService
     ///     be printed
     /// </param>
     /// <returns>A download ident</returns>
-    Task<string> SaveOrderToBinary(Order order, string languageId, string vendorId = "");
+    Task<string> SaveOrderToBinary(Order order, string? languageId, string vendorId = "");
 
     /// <summary>
     ///     Print orders to PDF
@@ -31,7 +31,7 @@ public interface IPdfService
     ///     be printed
     /// </param>
     /// <param name="cancellationToken">Stops the work before the PDF is generated</param>
-    Task PrintOrdersToPdf(Stream stream, IList<Order> orders, string languageId = "", string vendorId = "",
+    Task PrintOrdersToPdf(Stream stream, IList<Order> orders, string? languageId = "", string? vendorId = "",
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -41,6 +41,18 @@ public interface IPdfService
     /// <param name="shipments">Shipments</param>
     /// <param name="languageId">Language identifier; 0 to use a language used when placing an order</param>
     /// <param name="cancellationToken">Stops the work before the PDF is generated</param>
-    Task PrintPackagingSlipsToPdf(Stream stream, IList<Shipment> shipments, string languageId = "",
+    Task PrintPackagingSlipsToPdf(Stream stream, IList<Shipment> shipments, string? languageId = "",
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Print the document a customer sends with the items of a merchandise return: what is returned, why, and
+    ///     where it goes
+    /// </summary>
+    /// <param name="stream">Stream</param>
+    /// <param name="merchandiseReturn">Merchandise return</param>
+    /// <param name="order">The order of the return</param>
+    /// <param name="languageId">Language identifier; empty to use the language the order was placed in</param>
+    /// <param name="cancellationToken">Stops the work before the PDF is generated</param>
+    Task PrintMerchandiseReturnToPdf(Stream stream, MerchandiseReturn merchandiseReturn, Order order,
+        string? languageId = "", CancellationToken cancellationToken = default);
 }

@@ -14,15 +14,14 @@ public class LoginWebValidator : BaseGrandValidator<LoginWebModel>
     public LoginWebValidator(
         IEnumerable<IValidatorConsumer<LoginWebModel>> validators,
         FrontendAPIConfig apiConfig,
+        CustomerSettings customerSettings,
         ICustomerService customerService,
         ICustomerManagerService customerManagerService,
         IContextAccessor contextAccessor,
-        CustomerConfig customerConfig)
+        ICustomerLoginAttemptService customerLoginAttemptService)
         : base(validators)
     {
-        var storeId = customerConfig.RegisterCustomersPerStore
-            ? contextAccessor.StoreContext.CurrentStore.Id
-            : "";
+        var storeId = contextAccessor.StoreContext.CurrentStore.Id;
 
         if (!apiConfig.Enabled)
         {
@@ -32,18 +31,39 @@ public class LoginWebValidator : BaseGrandValidator<LoginWebModel>
         {
             RuleFor(x => x.Email).NotEmpty().WithMessage("Email is required");
             RuleFor(x => x.Password).NotEmpty().WithMessage("Password is required");
-            RuleFor(x => x).MustAsync(async (x, _) =>
+            RuleFor(x => x).MustAsync(async (x, cancellationToken) =>
             {
-                if (!string.IsNullOrEmpty(x.Email))
+                if (!string.IsNullOrEmpty(x.Email) && !string.IsNullOrEmpty(x.Password))
                 {
                     var customer = await customerService.GetCustomerByEmail(x.Email.ToLowerInvariant(), storeId);
-                    if (customer is { Active: true } && !customer.IsSystemAccount())
+                    if (customer is { Active: true, Deleted: false } && !customer.IsSystemAccount())
                     {
-                        var base64EncodedBytes = Convert.FromBase64String(x.Password);
-                        var password = Encoding.UTF8.GetString(base64EncodedBytes);
-                        var result = await customerManagerService.LoginCustomer(x.Email, password, storeId,
+                        string password;
+                        try
+                        {
+                            password = Encoding.UTF8.GetString(Convert.FromBase64String(x.Password ?? ""));
+                        }
+                        catch (FormatException)
+                        {
+                            return false;
+                        }
+
+                        //a locked-out account cannot sign in here either, and a wrong password counts toward the
+                        //lockout, as on the storefront login page
+                        if (await customerLoginAttemptService.CheckPassword(customer, password) !=
+                            CustomerLoginResults.Successful)
+                            return false;
+
+                        //LoginCustomer looks the customer up by username when usernames are enabled
+                        var result = await customerManagerService.LoginCustomer(
+                            customerSettings.UsernamesEnabled ? customer.Username : x.Email, password, storeId,
                             SignInSurface.FrontendApi);
-                        return result == CustomerLoginResults.Successful;
+                        if (result != CustomerLoginResults.Successful)
+                            return false;
+
+                        //a successful sign-in clears the failed attempts, as the login page's does
+                        await customerLoginAttemptService.SignedIn(customer);
+                        return true;
                     }
                 }
 

@@ -22,8 +22,7 @@ public class GetOrderApprovalHandlersTests
     private GetOrderApprovalsHandler _listHandler;
     private Grand.Domain.Stores.Store _store;
 
-    [TestInitialize]
-    public void Init()
+    public GetOrderApprovalHandlersTests()
     {
         _store = new Grand.Domain.Stores.Store { Id = "s1" };
         _approvals = new Mock<IOrderApprovalService>();
@@ -54,9 +53,9 @@ public class GetOrderApprovalHandlersTests
         };
     }
 
-    private Task<Grand.Web.Models.Orders.OrderApprovalModel> Details(Customer who, string id = "a1")
+    private Task<Grand.Web.Models.Orders.OrderApprovalModel?> Details(Customer who, string id = "a1")
     {
-        return _detailsHandler.Handle(new GetOrderApproval { Customer = who, Store = _store, Id = id },
+        return _detailsHandler.Handle(new GetOrderApproval { Language = new Grand.Domain.Localization.Language(), Customer = who, Store = _store, Id = id },
             CancellationToken.None);
     }
 
@@ -76,6 +75,7 @@ public class GetOrderApprovalHandlersTests
 
         var model = await Details(new Customer { Id = "owner" });
 
+        Assert.IsNotNull(model);
         CollectionAssert.AreEqual(new[] { "over the limit" }, model.Reasons.ToArray());
     }
 
@@ -120,6 +120,7 @@ public class GetOrderApprovalHandlersTests
 
         var model = await Details(new Customer { Id = "buyer", OwnerId = "owner" });
 
+        Assert.IsNotNull(model);
         Assert.AreEqual("o1", model.OrderId);
         Assert.AreEqual(1007, model.OrderNumber);
         Assert.IsTrue(model.CanViewOrder);
@@ -133,6 +134,7 @@ public class GetOrderApprovalHandlersTests
 
         var model = await Details(new Customer { Id = "appr", OwnerId = "owner", SubAccountRole = SubAccountRole.Approver });
 
+        Assert.IsNotNull(model);
         Assert.AreEqual(1007, model.OrderNumber);
         Assert.IsFalse(model.CanViewOrder);
     }
@@ -144,7 +146,7 @@ public class GetOrderApprovalHandlersTests
         _customers.Setup(c => c.GetCustomersByIds(It.IsAny<string[]>()))
             .ReturnsAsync([new Customer { Id = "buyer", Email = "b@x.test" }]);
 
-        var model = await _listHandler.Handle(new GetOrderApprovals {
+        var model = await _listHandler.Handle(new GetOrderApprovals { Language = new Grand.Domain.Localization.Language(),
             Customer = new Customer { Id = "owner" }, Store = _store
         }, CancellationToken.None);
 
@@ -172,6 +174,7 @@ public class GetOrderApprovalHandlersTests
 
         var model = await Details(new Customer { Id = "owner" });
 
+        Assert.IsNotNull(model);
         Assert.IsTrue(model.CanDecide);
         Assert.IsFalse(model.CanWithdraw);
         Assert.AreEqual("b@x.test", model.Buyer);
@@ -196,6 +199,7 @@ public class GetOrderApprovalHandlersTests
 
         var model = await Details(new Customer { Id = "owner" });
 
+        Assert.IsNotNull(model);
         Assert.IsFalse(model.CanDecide);
     }
 
@@ -206,6 +210,7 @@ public class GetOrderApprovalHandlersTests
 
         var model = await Details(new Customer { Id = "buyer", OwnerId = "owner" });
 
+        Assert.IsNotNull(model);
         Assert.IsFalse(model.CanWithdraw);
     }
 
@@ -223,7 +228,7 @@ public class GetOrderApprovalHandlersTests
         _customers.Setup(c => c.GetCustomersByIds(It.IsAny<string[]>()))
             .ReturnsAsync([new Customer { Id = "buyer", Email = "b@x.test" }]);
 
-        var model = await _listHandler.Handle(new GetOrderApprovals {
+        var model = await _listHandler.Handle(new GetOrderApprovals { Language = new Grand.Domain.Localization.Language(),
             Customer = new Customer { Id = "owner" }, Store = _store
         }, CancellationToken.None);
 
@@ -242,7 +247,7 @@ public class GetOrderApprovalHandlersTests
     {
         _approvals.Setup(a => a.GetForCompany("owner", "s1", 0, 10)).ReturnsAsync(Page());
 
-        var model = await _listHandler.Handle(new GetOrderApprovals {
+        var model = await _listHandler.Handle(new GetOrderApprovals { Language = new Grand.Domain.Localization.Language(),
             Customer = new Customer { Id = "appr", OwnerId = "owner", SubAccountRole = SubAccountRole.Approver },
             Store = _store
         }, CancellationToken.None);
@@ -256,7 +261,7 @@ public class GetOrderApprovalHandlersTests
     {
         _approvals.Setup(a => a.GetForCustomer("buyer", "s1", 1, 10)).ReturnsAsync(Page(Approval()));
 
-        var model = await _listHandler.Handle(new GetOrderApprovals {
+        var model = await _listHandler.Handle(new GetOrderApprovals { Language = new Grand.Domain.Localization.Language(),
             Customer = new Customer { Id = "buyer", OwnerId = "owner" }, Store = _store,
             Command = new Grand.Web.Models.Orders.OrderPagingModel { PageNumber = 2 }
         }, CancellationToken.None);
@@ -273,7 +278,7 @@ public class GetOrderApprovalHandlersTests
     {
         _approvals.Setup(a => a.GetForCompany("owner", "s1", 0, 50)).ReturnsAsync(Page());
 
-        await _listHandler.Handle(new GetOrderApprovals {
+        await _listHandler.Handle(new GetOrderApprovals { Language = new Grand.Domain.Localization.Language(),
             Customer = new Customer { Id = "owner" }, Store = _store,
             Command = new Grand.Web.Models.Orders.OrderPagingModel { PageSize = 100000 }
         }, CancellationToken.None);

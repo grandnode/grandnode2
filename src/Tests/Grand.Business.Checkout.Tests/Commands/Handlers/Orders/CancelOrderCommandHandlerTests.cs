@@ -6,9 +6,13 @@ using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Data;
 using Grand.Domain.Orders;
+using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
+using Grand.SharedKernel;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -27,10 +31,10 @@ public class CancelOrderCommandHandlerTests
     private Mock<IPaymentTransactionService> _paymentTransactionService;
     private Mock<IProductReservationService> _productReservationMock;
     private Mock<IProductService> _productServiceMock;
+    private Mock<IResourceLock> _resourceLockMock;
     private Mock<IShipmentService> _shipmentServiceMock;
 
-    [TestInitialize]
-    public void Init()
+    public CancelOrderCommandHandlerTests()
     {
         _mediatorMock = new Mock<IMediator>();
         _orderServiceMock = new Mock<IOrderService>();
@@ -42,17 +46,47 @@ public class CancelOrderCommandHandlerTests
         _discountServiceMock = new Mock<IDiscountService>();
         _paymentService = new Mock<IPaymentService>();
         _paymentTransactionService = new Mock<IPaymentTransactionService>();
+        _resourceLockMock = new Mock<IResourceLock>();
+        _resourceLockMock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IAsyncDisposable>());
         _handler = new CancelOrderCommandHandler(_mediatorMock.Object, _orderServiceMock.Object,
             _shipmentServiceMock.Object,
             _productServiceMock.Object, _inventoryMock.Object, _productReservationMock.Object, _auctionMock.Object,
-            _discountServiceMock.Object, _paymentService.Object, _paymentTransactionService.Object);
+            _discountServiceMock.Object, _paymentService.Object, _paymentTransactionService.Object,
+            _resourceLockMock.Object, new Mock<ILogger<CancelOrderCommandHandler>>().Object);
+    }
+
+    //a double click, or the scheduled task and the staff: the second caller read the order before the first one
+    //cancelled it
+    [TestMethod]
+    public async Task Handle_StoredOrderCancelledMeanwhile_NothingGivenBackTwice()
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        order.OrderItems.Add(new OrderItem { ProductId = "p1", Quantity = 2 });
+        _orderServiceMock.Setup(c => c.GetOrderById("id"))
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Cancelled });
+
+        var result = await _handler.Handle(new CancelOrderCommand { Order = order }, default);
+
+        Assert.IsFalse(result);
+        _resourceLockMock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "OrderCancel:id"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedGiftVouchersCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _inventoryMock.Verify(c => c.AdjustReserved(It.IsAny<Grand.Domain.Catalog.Product>(), It.IsAny<int>(),
+            It.IsAny<IList<Grand.Domain.Common.CustomAttribute>>(), It.IsAny<string>()), Times.Never);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [TestMethod]
     public void Handle_OrderNull_ThrowException()
     {
         var command = new CancelOrderCommand {
-            Order = null
+            Order = null!
         };
         Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _handler.Handle(command, default));
     }
@@ -80,6 +114,70 @@ public class CancelOrderCommandHandlerTests
         _productReservationMock.Verify(c => c.CancelReservationsByOrderId("id"), Times.Once);
         _auctionMock.Verify(c => c.CancelBidByOrder("id"), Times.Once);
         _discountServiceMock.Verify(c => c.CancelDiscount("id"), Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.Is<ReturnBackRedeemedGiftVouchersCommand>(x => x.Order.Id == "id"),
+            default), Times.Once);
         _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), default));
+    }
+
+    [TestMethod]
+    public async Task Handle_PaymentMethodUninstalled_CompletesTheCancellationAndAddsANote()
+    {
+        var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        var payment = new PaymentTransaction { PaymentMethodSystemName = "Payments.Uninstalled" };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        _paymentService.Setup(c => c.CancelPayment(payment))
+            .ThrowsAsync(new GrandException("Payment method couldn't be loaded"));
+
+        var result = await _handler.Handle(new CancelOrderCommand { Order = order }, default);
+
+        Assert.IsTrue(result);
+        _orderServiceMock.Verify(c => c.InsertOrderNote(It.Is<OrderNote>(x =>
+            x.OrderId == "id" && !x.DisplayToCustomer && x.Note != null && x.Note.Contains("Payments.Uninstalled"))), Times.Once);
+        _mediatorMock.Verify(c => c.Publish(It.Is<OrderCancelledEvent>(x => x.Order == order), default), Times.Once);
+    }
+
+    //a provider that leaves its transaction Pending (a redirect session still open) must not let a late payment
+    //mark the cancelled order paid
+    [TestMethod]
+    public async Task Handle_PaymentStillPending_CancelsTheStoredTransactionUnderThePaymentLock()
+    {
+        var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
+        var stored = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        _paymentTransactionService.Setup(c => c.GetById("t1")).ReturnsAsync(stored);
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _paymentService.Verify(c => c.CancelPayment(payment), Times.Once);
+        Assert.AreEqual(TransactionStatus.Canceled, stored.TransactionStatus);
+        _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(stored), Times.Once);
+        _resourceLockMock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "PaymentTransaction:t1"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    //a paid order cancelled before shipping (a withdrawal) must stay refundable; a payment the provider already
+    //closed, or one recorded meanwhile by a webhook, is left as stored
+    [TestMethod]
+    [DataRow(TransactionStatus.Paid)]
+    [DataRow(TransactionStatus.PartialPaid)]
+    [DataRow(TransactionStatus.Authorized)]
+    [DataRow(TransactionStatus.Canceled)]
+    [DataRow(TransactionStatus.Voided)]
+    public async Task Handle_PaymentNotPending_LeavesTheTransactionAsStored(TransactionStatus status)
+    {
+        var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        //the caller's copy was read while still Pending
+        var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        _paymentTransactionService.Setup(c => c.GetById("t1"))
+            .ReturnsAsync(new PaymentTransaction { Id = "t1", TransactionStatus = status });
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
     }
 }

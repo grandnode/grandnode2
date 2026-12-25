@@ -219,7 +219,7 @@ public class GetInfoHandler : IRequestHandler<GetInfo, CustomerInfoModel>
                 Id = ear.Id,
                 Email = ear.Email,
                 ExternalIdentifier = ear.ExternalDisplayIdentifier,
-                AuthMethodName = authMethod.FriendlyName,
+                AuthMethodName = authMethod?.FriendlyName,
                 CanRemove = !(_loginConfig.ProviderOnly &&
                               ear.ProviderSystemName == OidcResourceServerDefaults.ProviderSystemName)
             });

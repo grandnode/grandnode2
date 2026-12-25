@@ -3,7 +3,6 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
-using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Models;
 using Grand.Infrastructure.Validators;
 using Grand.Mediator;
@@ -28,8 +27,7 @@ public class RegisterValidatorExternalTests
     private Mock<IExternalRegistrationContext> _external;
     private Mock<ICustomerService> _customerService;
 
-    [TestInitialize]
-    public void Init()
+    public RegisterValidatorExternalTests()
     {
         _external = new Mock<IExternalRegistrationContext>();
         _customerService = new Mock<ICustomerService>();
@@ -61,7 +59,7 @@ public class RegisterValidatorExternalTests
             translation.Object, new Mock<ICountryService>().Object, new CustomerSettings(),
             new CaptchaSettings(), new Mock<IHttpContextAccessor>().Object,
             new Mock<IGoogleReCaptchaValidator>().Object, mediator.Object, attrParser.Object,
-            _customerService.Object, groupService.Object, ctx.Object, new CustomerConfig(), _external.Object);
+            _customerService.Object, groupService.Object, ctx.Object, _external.Object);
     }
 
     [TestMethod]
@@ -83,7 +81,7 @@ public class RegisterValidatorExternalTests
     [TestMethod]
     public async Task NoPending_NoPassword_Invalid_EvenWithFormFlag()
     {
-        _external.Setup(x => x.GetPending()).ReturnsAsync((ExternalRegistrationIdentity)null);
+        _external.Setup(x => x.GetPending()).ReturnsAsync((ExternalRegistrationIdentity?)null);
         var result = await Validator().ValidateAsync(new RegisterModel { Email = "a@b.c", ExternalRegistration = true });
         Assert.IsTrue(result.Errors.Any(e => e.PropertyName == nameof(RegisterModel.Password)));
     }

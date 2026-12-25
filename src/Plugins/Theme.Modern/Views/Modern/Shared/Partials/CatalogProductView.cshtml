@@ -27,10 +27,10 @@
                 <img class="card-img hover-img" src="@Model.SecondPictureModel.ImageUrl" alt="@Model.SecondPictureModel.AlternateText" loading="lazy">
             }
         </a>
-        <a title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" data-url="@Model.QuickViewUrl">
+        <button type="button" title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" data-url="@Model.QuickViewUrl">
             <i class="b-icon bi bi-search" aria-hidden="true"></i>
             <span>@Loc["Products.QuickView"]</span>
-        </a>
+        </button>
         <div class="mdn-card__badges">
             @if (discount.HasValue)
             {
@@ -39,7 +39,7 @@
             @if (!string.IsNullOrEmpty(Model.Flag))
             {
                 <div class="product-label">
-                    <div class="badge text-bg-info">@Model.Flag</div>
+                    <div class="badge text-bg-info" v-pre>@Model.Flag</div>
                 </div>
             }
         </div>
@@ -65,13 +65,13 @@
     </div>
     <div class="card-body">
         <h3 class="card-title mb-0">
-            <a href="@Url.RouteUrl("Product", new { Model.SeName })">
+            <a href="@Url.RouteUrl("Product", new { Model.SeName })" v-pre>
                 @Model.Name
             </a>
         </h3>
         @if (Model.ShowSku && !string.IsNullOrEmpty(Model.Sku))
         {
-            <span class="sku">@Model.Sku</span>
+            <span class="sku" v-pre>@Model.Sku</span>
         }
         <div class="prices-rating">
             @if (Model.ReviewOverviewModel.AllowCustomerReviews)
@@ -105,7 +105,7 @@
                         {
                             <div class="d-inline-flex flex-wrap justify-content-center">
                                 <label class="ended-label">@Loc["ShoppingCart.Auctionends"]:</label>
-                                <div class="count-date">@Model.EndTimeLocalTime.Value.ToString(CultureInfo.InvariantCulture)</div>
+                                <div class="count-date">@Model.EndTimeLocalTime?.ToString(CultureInfo.InvariantCulture)</div>
                             </div>
                         }
                     </div>
@@ -133,6 +133,12 @@
                     {
                         <div class="old-price price">
                             @Model.ProductPrice.OldPrice
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(Model.ProductPrice.LowestPrice30Days))
+                    {
+                        <div class="lowest-price w-100 small text-muted">
+                            @Loc["Products.Price.LowestPrice30Days"]: @Model.ProductPrice.LowestPrice30Days
                         </div>
                     }
                 </div>
@@ -182,7 +188,7 @@
                     {
                         <tr class="attr">
                             <td>
-                                <div class="spec-name">
+                                <div class="spec-name" v-pre>
                                     @{
                                         var groupList = item.ToList();
                                     }
@@ -193,7 +199,7 @@
                                 <div class="spec-value">
                                     @foreach (var spec in groupList)
                                     {
-                                        <span>
+                                        <span v-pre>
                                             @Html.Raw(spec.ValueRaw)
                                         </span>
                                     }
@@ -215,7 +221,7 @@
                     {
                         <tr class="attr">
                             <td>
-                                <div class="attr-name">
+                                <div class="attr-name" v-pre>
                                     @item.Name
                                 </div>
                             </td>
@@ -229,8 +235,8 @@
                                             case AttributeControlType.RadioList:
                                             case AttributeControlType.Checkboxes:
                                             case AttributeControlType.ReadonlyCheckboxes:
-                                                <a class="btn btn-sm btn-light name" href="@Url.RouteUrl("Product", new { Model.SeName })?@item.Name=@Html.Raw(spec.Name)">
-                                                    @Html.Raw(spec.Name)
+                                                <a class="btn btn-sm btn-light name" href="@Url.RouteUrl("Product", new { Model.SeName })?@item.Name=@spec.Name" v-pre>
+                                                    @spec.Name
                                                 </a>
                                                 break;
                                             case AttributeControlType.ColorSquares:
@@ -242,7 +248,7 @@
                                                 }
                                                 else
                                                 {
-                                                    <a class="btn btn-sm btn-light name color-container" title="@spec.Name" href="@Url.RouteUrl("Product", new { Model.SeName })?@item.Name=@Html.Raw(spec.Name)">
+                                                    <a class="btn btn-sm btn-light name color-container" title="@spec.Name" href="@Url.RouteUrl("Product", new { Model.SeName })?@item.Name=@spec.Name">
                                                         <span class="color" style="background-color:@spec.ColorSquaresRgb;">&nbsp;</span>
                                                     </a>
                                                 }
@@ -257,7 +263,7 @@
                                                 }
                                                 else
                                                 {
-                                                    <a class="btn btn-sm btn-light p-1 name image-container" href="@Url.RouteUrl("Product", new { Model.SeName })?@item.Name=@Html.Raw(spec.Name)">
+                                                    <a class="btn btn-sm btn-light p-1 name image-container" href="@Url.RouteUrl("Product", new { Model.SeName })?@item.Name=@spec.Name">
                                                         <img src="@spec.ImageSquaresPictureModel?.ImageUrl" alt="@spec.Name"/>
                                                     </a>
                                                 }

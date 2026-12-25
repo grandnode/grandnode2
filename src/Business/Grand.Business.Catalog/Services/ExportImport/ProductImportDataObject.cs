@@ -1,4 +1,5 @@
 ﻿using Grand.Business.Core.Dto;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Collections;
@@ -46,7 +47,7 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
     private readonly IStockMovementService _stockMovementService;
     private readonly ISettingService _settingService;
     private readonly ILogger<ProductImportDataObject> _logger;
-    private readonly Func<string, CancellationToken, Task<DownloadedImage>> _downloadImage;
+    private readonly Func<string, CancellationToken, Task<DownloadedImage?>> _downloadImage;
 
     /// <param name="downloadImage">Test seam; the default downloads through <see cref="DownloadUrl.DownloadImage" /></param>
     public ProductImportDataObject(
@@ -70,7 +71,7 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
         IStockMovementService stockMovementService,
         ISettingService settingService,
         ILogger<ProductImportDataObject> logger,
-        Func<string, CancellationToken, Task<DownloadedImage>> downloadImage = null)
+        Func<string, CancellationToken, Task<DownloadedImage?>>? downloadImage = null)
     {
         _productService = productService;
         _pictureService = pictureService;
@@ -126,24 +127,27 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
     ///     Row: unknown Id rejected, Sku matching only when no Id is given. Panel (XLSX): by Id, then by Sku; an unknown Id
     ///     creates the product with that Id.
     /// </summary>
-    private Task<ImportBatchResult> Import(IReadOnlyList<ProductDto> rows, bool dryRun, ImportMode mode,
+    private async Task<ImportBatchResult> Import(IReadOnlyList<ProductDto> rows, bool dryRun, ImportMode mode,
         CancellationToken cancellationToken = default)
     {
         //the cap protects the row API; the panel's spreadsheet import downloads every picture
         var budget = mode == ImportMode.Row ? new PictureBudget() : null;
-        return ImportRows.RunBatch(rows, dryRun, r => r.Id, Key,
-            (row, dto) => ImportRow(row, dto, dryRun, mode, budget, cancellationToken), mode == ImportMode.Row,
-            _logger, cancellationToken);
+        //read once: every row below is checked against the same set of externally managed warehouses
+        var externallyManagedWarehouseIds = await _warehouseService.ExternallyManagedWarehouseIds();
+        return await ImportRows.RunBatch(rows, dryRun, r => r.Id, Key,
+            (row, dto) => ImportRow(row, dto, dryRun, mode, budget, externallyManagedWarehouseIds, cancellationToken),
+            mode == ImportMode.Row, _logger, cancellationToken);
     }
 
     private async Task<ImportRowResult> ImportRow(int row, ProductDto dto, bool dryRun, ImportMode mode,
-        PictureBudget budget, CancellationToken cancellationToken)
+        PictureBudget? budget, ICollection<string> externallyManagedWarehouseIds,
+        CancellationToken cancellationToken)
     {
         var errors = new List<string>();
         var warnings = new List<string>();
         var key = Key(dto);
 
-        Product existing = null;
+        Product? existing = null;
         if (!string.IsNullOrEmpty(dto.Id))
             existing = await _productService.GetProductById(dto.Id);
         if (existing == null && (string.IsNullOrEmpty(dto.Id) || mode == ImportMode.Panel))
@@ -160,7 +164,8 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
             (nameof(dto.FullDescription), dto.FullDescription)));
         errors.AddRange(_htmlGuard.PlainTextErrors((nameof(dto.Name), dto.Name), (nameof(dto.SeName), dto.SeName),
             (nameof(dto.MetaKeywords), dto.MetaKeywords), (nameof(dto.MetaDescription), dto.MetaDescription),
-            (nameof(dto.MetaTitle), dto.MetaTitle), (nameof(dto.Sku), dto.Sku)));
+            (nameof(dto.MetaTitle), dto.MetaTitle), (nameof(dto.Sku), dto.Sku),
+            (nameof(dto.SafetyInformation), dto.SafetyInformation)));
 
         //Sku is what a row without Id is matched on, so the row API keeps it unique
         if (mode == ImportMode.Row && existing != null && !string.IsNullOrEmpty(dto.Sku) &&
@@ -181,6 +186,17 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
             dto.StockQuantity = null;
             dto.ReservedQuantity = null;
             warnings.Add($"Stock columns are ignored: {InventoryTracking.StockDocumentsOnlyMessage}.");
+        }
+        //as stored, or as the row makes it: a row moving a product kept in one warehouse into such a warehouse
+        else if ((dto.StockQuantity.HasValue || dto.ReservedQuantity.HasValue) &&
+                 ((existing != null && InventoryTracking.ExternallyManaged(existing, externallyManagedWarehouseIds)) ||
+                  (!(dto.UseMultipleWarehouses ?? existing?.UseMultipleWarehouses ?? false) &&
+                   !string.IsNullOrEmpty(dto.WarehouseId) &&
+                   externallyManagedWarehouseIds.Contains(dto.WarehouseId))))
+        {
+            dto.StockQuantity = null;
+            dto.ReservedQuantity = null;
+            warnings.Add("Stock columns are ignored: the stock of this product is managed by an external system.");
         }
 
         var references = await ResolveReferences(dto, warnings);
@@ -319,7 +335,7 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
         return new References(brandMissing, categoryIds, collectionIds);
     }
 
-    private static IEnumerable<string> SplitIds(string ids)
+    private static IEnumerable<string> SplitIds(string? ids)
     {
         return string.IsNullOrEmpty(ids)
             ? []
@@ -438,13 +454,13 @@ public class ProductImportDataObject : IImportDataObject<ProductDto>, IRowImport
         }
     }
 
-    private async Task<List<DownloadedImage>> DownloadProductPictures(ProductDto productDto, PictureBudget budget,
+    private async Task<List<DownloadedImage>> DownloadProductPictures(ProductDto productDto, PictureBudget? budget,
         List<string> warnings, CancellationToken cancellationToken)
     {
         //PictureUrls, when sent, replaces Picture1..3
-        IEnumerable<string> urls = productDto.PictureUrls is { Count: > 0 }
-            ? productDto.PictureUrls
-            : new[] { productDto.Picture1, productDto.Picture2, productDto.Picture3 };
+        IEnumerable<string?> urls = productDto.PictureUrls is { Count: > 0 }
+            ? (IEnumerable<string?>)productDto.PictureUrls
+            : new string?[] { productDto.Picture1, productDto.Picture2, productDto.Picture3 };
 
         var images = new List<DownloadedImage>();
         foreach (var pictureUrl in urls)

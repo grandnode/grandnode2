@@ -101,7 +101,7 @@ Prices, ids, and stored strings must not depend on the request's culture.
 ## Web layer
 
 ### Never put business logic in a controller
-→ A `Grand.Mediator` command or query handler.
+→ Business rules go to a business service, or to a `Grand.Mediator` command when the use case coordinates several services. View-model building goes to a storefront query handler or an admin `I<Thing>ViewModelService`; web-layer form handling to a storefront command handler. Where each host puts it: "Grand.Mediator — when to use it" in `.ai/knowledge/architecture.md`.
 
 ### Never trust an id from a request
 A posted `vendorId`, `storeId`, or `customerId` is attacker-controlled.
@@ -122,6 +122,14 @@ There is no request, so there is no ambient context — it is null or stale.
 
 ### Never remove a widget zone from a view
 It silently disables every installed widget on that page and is a breaking change for third-party plugins.
+
+### Never use `HttpContext` outside the web layer, and never pass it as a method parameter
+`HttpContext` is the ambient web request. Passing it as a parameter smuggles the whole request into a method that needs only one value, and a business service that reads it stops being callable from a scheduled task, a migration or the message queue.
+→ Outside the web layer, pass the specific value (store id, language, customer, `CancellationToken`). Inside it, touch the request only where the request itself is the data: controllers, middleware, filters, tag helpers, model binders, the `IStartupApplication` pipeline, and a web-layer service whose job is the request's cookies or headers (such as `IGuestOrderGrantService`), which injects `IHttpContextAccessor`. A service that needs one value from the request takes that value instead.
+
+### Never resolve services from `IServiceProvider` or `HttpContext.RequestServices` in feature code
+It is the service-locator anti-pattern: dependencies stop being constructor-injected, which hides lifetimes and test seams.
+→ Constructor injection, or `[FromServices]` on the parameter of the one action that needs the dependency. `IMigration.UpgradeProcess(IServiceProvider)` requires it by signature, and the mediator and the plugin loader resolve handlers dynamically — that is infrastructure, not a licence for feature code. Code that still resolves services this way is debt to remove when it is touched, not a pattern to copy.
 
 ---
 

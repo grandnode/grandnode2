@@ -2,8 +2,10 @@ using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Media;
 using Grand.Domain.Messages;
 using Grand.Domain.Permissions;
+using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Messages;
@@ -76,7 +78,6 @@ public abstract class BaseMessageTemplateController(
                 if (existingStoreTemplate != null)
                 {
                     ModelState.AddModelError("Name", translationService.GetResource("Admin.Content.MessageTemplates.Fields.Name.AlreadyExists"));
-                    model.HasAttachedDownload = !string.IsNullOrEmpty(model.AttachedDownloadId);
                     model.AllowedTokens = messageTokenProvider.GetListOfAllowedTokens();
                     foreach (var ea in await emailAccountService.GetAllEmailAccounts(scope.DefaultStoreId ?? ""))
                         model.AvailableEmailAccounts.Add(ea.ToModel());
@@ -85,8 +86,8 @@ public abstract class BaseMessageTemplateController(
             }
 
             var messageTemplate = model.ToEntity();
-            if (!model.HasAttachedDownload)
-                messageTemplate.AttachedDownloadId = "";
+            //an attachment is uploaded once the template is saved
+            messageTemplate.AttachedDownloadId = "";
             if (model.SendImmediately)
                 messageTemplate.DelayBeforeSend = null;
 
@@ -109,7 +110,6 @@ public abstract class BaseMessageTemplateController(
             return RedirectToAction("List");
         }
 
-        model.HasAttachedDownload = !string.IsNullOrEmpty(model.AttachedDownloadId);
         model.AllowedTokens = messageTokenProvider.GetListOfAllowedTokens();
         foreach (var ea in await emailAccountService.GetAllEmailAccounts(scope.DefaultStoreId ?? ""))
             model.AvailableEmailAccounts.Add(ea.ToModel());
@@ -178,12 +178,18 @@ public abstract class BaseMessageTemplateController(
             return RedirectToAction("List");
 
         var prevAttachment = messageTemplate.AttachedDownloadId;
+        //the name is the key the template is sent by: set on create, never changed by the edit form
+        var name = messageTemplate.Name;
 
         if (ModelState.IsValid)
         {
             messageTemplate = model.ToEntity(messageTemplate);
+            messageTemplate.Name = name;
             if (!model.HasAttachedDownload)
                 messageTemplate.AttachedDownloadId = "";
+            //the id comes from the request: a file is taken only when it is the template's own
+            messageTemplate.AttachedDownloadId = await downloadService.OwnedDownloadId(
+                messageTemplate.AttachedDownloadId, prevAttachment, DownloadType.MessageTemplate, messageTemplate.Id);
             if (model.SendImmediately)
                 messageTemplate.DelayBeforeSend = null;
 
@@ -193,12 +199,10 @@ public abstract class BaseMessageTemplateController(
                 messageTemplate.Stores = [scope.DefaultStoreId];
             }
 
-            if (!string.IsNullOrEmpty(prevAttachment) && prevAttachment != messageTemplate.AttachedDownloadId)
-            {
-                var attachment = await downloadService.GetDownloadById(prevAttachment);
-                if (attachment != null)
-                    await downloadService.DeleteDownload(attachment);
-            }
+            //a copied template shares the attachment of the one it was copied from, which keeps it
+            if (prevAttachment != messageTemplate.AttachedDownloadId)
+                await downloadService.DeleteIfAttachmentOf(prevAttachment, DownloadType.MessageTemplate,
+                    messageTemplate.Id);
 
             await messageTemplateService.UpdateMessageTemplate(messageTemplate);
 
@@ -213,10 +217,11 @@ public abstract class BaseMessageTemplateController(
             return RedirectToAction("List");
         }
 
-        model.HasAttachedDownload = !string.IsNullOrEmpty(model.AttachedDownloadId);
+        model.Name = name;
         model.AllowedTokens = messageTokenProvider.GetListOfAllowedTokens();
         foreach (var ea in await emailAccountService.GetAllEmailAccounts(scope.DefaultStoreId ?? ""))
             model.AvailableEmailAccounts.Add(ea.ToModel());
+        model.CanCopy = string.IsNullOrEmpty(scope.DefaultStoreId) || !messageTemplate.LimitedToStores;
 
         return View(model);
     }
@@ -238,12 +243,8 @@ public abstract class BaseMessageTemplateController(
 
         await messageTemplateService.DeleteMessageTemplate(messageTemplate);
 
-        if (!string.IsNullOrEmpty(messageTemplate.AttachedDownloadId))
-        {
-            var attachment = await downloadService.GetDownloadById(messageTemplate.AttachedDownloadId);
-            if (attachment != null)
-                await downloadService.DeleteDownload(attachment);
-        }
+        await downloadService.DeleteIfAttachmentOf(messageTemplate.AttachedDownloadId, DownloadType.MessageTemplate,
+            messageTemplate.Id);
 
         Success(translationService.GetResource("Admin.Content.MessageTemplates.Deleted"));
         return RedirectToAction("List");

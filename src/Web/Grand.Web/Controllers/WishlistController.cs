@@ -11,10 +11,12 @@ using Grand.SharedKernel.Extensions;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
+using Grand.Web.Common.Startup;
 using Grand.Web.Features.Models.ShoppingCart;
 using Grand.Web.Models.ShoppingCart;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Grand.Web.Common.Extensions;
 using Grand.Web.Common.Localization;
 
@@ -188,7 +190,7 @@ public class WishlistController : BasePublicController
     }
 
     [DenySystemAccount]
-    [HttpGet]
+    [HttpPost]
     public virtual async Task<IActionResult> DeleteItemFromWishlist(string shoppingCartId)
     {
         if (!await _permissionService.Authorize(StandardPermission.EnableShoppingCart))
@@ -208,6 +210,7 @@ public class WishlistController : BasePublicController
         return Json(new { success = true, message = "" });
     }
 
+    [EnableRateLimiting(GrandCommonStartup.StorefrontFormRateLimitPolicy)]
     [HttpPost]
     [DenySystemAccount]
     public virtual async Task<IActionResult> EmailWishlist(WishlistEmailAFriendModel model,
@@ -224,6 +227,9 @@ public class WishlistController : BasePublicController
 
         if (ModelState.IsValid)
         {
+            //the validator requires them
+            ArgumentException.ThrowIfNullOrEmpty(model.YourEmailAddress);
+            ArgumentException.ThrowIfNullOrEmpty(model.FriendEmail);
             //email
             await catalogMessageProviderService.SendWishlistEmailAFriendMessage(_contextAccessor.WorkContext.CurrentCustomer,
                 _contextAccessor.StoreContext.CurrentStore,

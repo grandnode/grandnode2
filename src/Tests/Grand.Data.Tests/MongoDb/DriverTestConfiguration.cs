@@ -47,4 +47,15 @@ public static class DriverTestConfiguration
     ///     The database namespace.
     /// </value>
     public static DatabaseNamespace DatabaseNamespace { get; }
+
+    /// <summary>
+    ///     Drops the database of this test process. A database named in MONGO_URI is left as it is.
+    /// </summary>
+    public static void DropDatabase()
+    {
+        if (!__client.IsValueCreated || !string.IsNullOrEmpty(CoreTestConfiguration.ConnectionString.DatabaseName))
+            return;
+
+        Client.DropDatabase(DatabaseNamespace.DatabaseName);
+    }
 }

@@ -80,7 +80,8 @@ public class CourseController : BaseAdminController
     {
         if (!ModelState.IsValid) return Json(new DataSourceResult { Errors = ModelState.SerializeErrors() });
 
-        var level = await _courseLevelService.GetById(model.Id);
+        var level = await _courseLevelService.GetById(model.Id)
+            ?? throw new ArgumentException("No level found with the specified id");
         level = model.ToEntity(level);
         await _courseLevelService.Update(level);
 
@@ -299,7 +300,8 @@ public class CourseController : BaseAdminController
     {
         if (!ModelState.IsValid) return Json(new DataSourceResult { Errors = ModelState.SerializeErrors() });
 
-        var subject = await _courseSubjectService.GetById(model.Id);
+        var subject = await _courseSubjectService.GetById(model.Id)
+            ?? throw new ArgumentException("No subject found with the specified id");
         subject = model.ToEntity(subject);
         await _courseSubjectService.Update(subject);
 
@@ -326,6 +328,11 @@ public class CourseController : BaseAdminController
         var subject = await _courseSubjectService.GetById(id);
         if (subject == null)
             throw new ArgumentException("No subject found with the specified id");
+
+        //a lesson left without its subject is not listed in the course any more
+        var lessons = await _courseLessonService.GetByCourseId(subject.CourseId);
+        if (lessons.Any(x => x.SubjectId == subject.Id))
+            return ErrorForKendoGridJson(_translationService.GetResource("Admin.Courses.Course.Subject.HasLessons"));
 
         await _courseSubjectService.Delete(subject);
 
@@ -383,6 +390,8 @@ public class CourseController : BaseAdminController
         }
 
         //If we got this far, something failed, redisplay form
+        //a lesson is added on its course's page, which posts the course id
+        ArgumentException.ThrowIfNullOrEmpty(model.CourseId);
         model = await _courseViewModelService.PrepareCourseLessonModel(model.CourseId, model);
 
         return View(model);

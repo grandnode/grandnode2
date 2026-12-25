@@ -1,5 +1,3 @@
-#nullable enable
-
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.ExportImport;
@@ -50,8 +48,7 @@ public abstract class BaseCustomerManagementController(
     [HttpPost]
     public async Task<IActionResult> Impersonate(string id, [FromServices] IAuditEventRecorder auditEventRecorder)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         if (!await permissionService.Authorize(StandardPermission.AllowCustomerImpersonation))
         {
@@ -59,7 +56,7 @@ public abstract class BaseCustomerManagementController(
             return RedirectToAction("Edit", new { id = customer.Id });
         }
 
-        if (!await GroupService.IsAdmin(ContextAccessor.WorkContext.CurrentCustomer) && await GroupService.IsAdmin(customer))
+        if (await IsAdministratorOutOfReach(customer))
         {
             Error("A non-admin user cannot impersonate as an administrator");
             return RedirectToAction("Edit", new { id = customer.Id });
@@ -75,8 +72,7 @@ public abstract class BaseCustomerManagementController(
     [HttpPost]
     public async Task<IActionResult> RemoveAffiliate(string id)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         customer.AffiliateId = "";
         await CustomerService.UpdateCustomerField(customer.Id, x => x.AffiliateId, customer.AffiliateId);
@@ -87,8 +83,31 @@ public abstract class BaseCustomerManagementController(
     [HttpPost]
     public async Task<IActionResult> DeleteSelected(ICollection<string> selectedIds)
     {
-        if (selectedIds != null) await CustomerViewModelService.DeleteSelected(selectedIds.ToList());
+        if (selectedIds == null || selectedIds.Count == 0) return Json(new { Result = true });
+
+        var allowedIds = (await LoadAuthorizedCustomers(selectedIds)).Select(x => x.Id).ToList();
+        if (allowedIds.Count > 0) await CustomerViewModelService.DeleteSelected(allowedIds);
         return Json(new { Result = true });
+    }
+
+    /// <summary>
+    ///     The customers among <paramref name="ids" /> the caller may act on in bulk: those inside the
+    ///     data scope, minus administrators when the caller is not one (as Delete and Impersonate).
+    ///     Others are skipped silently, like BaseProductController's bulk actions.
+    /// </summary>
+    private async Task<IList<Customer>> LoadAuthorizedCustomers(IEnumerable<string> ids)
+    {
+        var customers = await CustomerService.GetCustomersByIds(ids.ToArray());
+
+        var allowed = new List<Customer>();
+        foreach (var customer in customers)
+        {
+            if (!await Scope.HasAccess(customer)) continue;
+            if (await IsAdministratorOutOfReach(customer)) continue;
+            allowed.Add(customer);
+        }
+
+        return allowed;
     }
 
     #endregion
@@ -116,9 +135,15 @@ public abstract class BaseCustomerManagementController(
             zipPostalCode: model.SearchZipPostalCode,
             loadOnlyWithShoppingCart: false);
 
+        //the same rule as the selected export: administrators stay out of a non-administrator's file
+        var exported = new List<Customer>();
+        foreach (var customer in customers)
+            if (!await IsAdministratorOutOfReach(customer))
+                exported.Add(customer);
+
         try
         {
-            var bytes = await exportManager.Export(customers, HttpContext.RequestAborted);
+            var bytes = await exportManager.Export(exported, HttpContext.RequestAborted);
             return File(bytes, "text/xls", "customers.xlsx");
         }
         catch (Exception exc) when (!IsRequestAborted(exc))
@@ -133,11 +158,11 @@ public abstract class BaseCustomerManagementController(
     [AuditExport("Customer")]
     public async Task<IActionResult> ExportExcelSelected(string selectedIds)
     {
-        var customers = new List<Customer>();
+        IList<Customer> customers = [];
         if (selectedIds != null)
         {
-            var ids = selectedIds.Split([','], StringSplitOptions.RemoveEmptyEntries).ToArray();
-            customers.AddRange(await CustomerService.GetCustomersByIds(ids));
+            var ids = selectedIds.Split([','], StringSplitOptions.RemoveEmptyEntries);
+            customers = await LoadAuthorizedCustomers(ids);
         }
 
         var bytes = await exportManager.Export(customers, HttpContext.RequestAborted);

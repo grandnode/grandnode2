@@ -18,7 +18,6 @@ using Grand.Domain.Media;
 using Grand.Domain.News;
 using Grand.Domain.Orders;
 using Grand.Domain.Permissions;
-using Grand.Domain.PushNotifications;
 using Grand.Domain.Security;
 using Grand.Domain.Seo;
 using Grand.Domain.Stores;
@@ -171,12 +170,12 @@ public class SettingController(
         //system-wide, whatever store scope the page shows: a store-scoped row would never be read
         var inventorySettings = await settingService.LoadSetting<InventorySettings>();
         inventorySettings.StockChangesOnlyThroughDocuments = model.Inventory.StockChangesOnlyThroughDocuments;
-        inventorySettings.ReceiptNumberPrefix = model.Inventory.ReceiptNumberPrefix;
-        inventorySettings.TransferNumberPrefix = model.Inventory.TransferNumberPrefix;
-        inventorySettings.AdjustmentNumberPrefix = model.Inventory.AdjustmentNumberPrefix;
-        inventorySettings.StockCountNumberPrefix = model.Inventory.StockCountNumberPrefix;
-        inventorySettings.ReturnReceiptNumberPrefix = model.Inventory.ReturnReceiptNumberPrefix;
-        inventorySettings.AssignmentNumberPrefix = model.Inventory.AssignmentNumberPrefix;
+        inventorySettings.ReceiptNumberPrefix = model.Inventory.ReceiptNumberPrefix ?? "";
+        inventorySettings.TransferNumberPrefix = model.Inventory.TransferNumberPrefix ?? "";
+        inventorySettings.AdjustmentNumberPrefix = model.Inventory.AdjustmentNumberPrefix ?? "";
+        inventorySettings.StockCountNumberPrefix = model.Inventory.StockCountNumberPrefix ?? "";
+        inventorySettings.ReturnReceiptNumberPrefix = model.Inventory.ReturnReceiptNumberPrefix ?? "";
+        inventorySettings.AssignmentNumberPrefix = model.Inventory.AssignmentNumberPrefix ?? "";
         inventorySettings.ExpiryWarningDays = Math.Max(0, model.Inventory.ExpiryWarningDays);
         await settingService.SaveSetting(inventorySettings, "");
 
@@ -425,7 +424,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> MerchandiseReturnReasonDelete(string id)
     {
-        var rrr = await merchandiseReturnService.GetMerchandiseReturnReasonById(id);
+        var rrr = await merchandiseReturnService.GetMerchandiseReturnReasonById(id)
+            ?? throw new ArgumentException("No merchandise return reason found with the specified id");
         await merchandiseReturnService.DeleteMerchandiseReturnReason(rrr);
 
         Success(translationService.GetResource("Admin.Settings.Order.MerchandiseReturnReasons.Deleted"));
@@ -543,7 +543,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> MerchandiseReturnActionDelete(string id)
     {
-        var rra = await merchandiseReturnService.GetMerchandiseReturnActionById(id);
+        var rra = await merchandiseReturnService.GetMerchandiseReturnActionById(id)
+            ?? throw new ArgumentException("No merchandise return action found with the specified id");
         await merchandiseReturnService.DeleteMerchandiseReturnAction(rra);
 
         Success(translationService.GetResource("Admin.Settings.Order.MerchandiseReturnActions.Deleted"));
@@ -714,25 +715,27 @@ public class SettingController(
         //security settings
         var securitySettings = await settingService.LoadSetting<SecuritySettings>(storeScope);
 
-        securitySettings.AdminAreaAllowedIpAddresses ??= [];
-        securitySettings.AdminAreaAllowedIpAddresses.Clear();
-        if (!string.IsNullOrEmpty(model.SecuritySettings.AdminAreaAllowedIpAddresses))
-            foreach (var s in model.SecuritySettings.AdminAreaAllowedIpAddresses.Split([','],
-                         StringSplitOptions.RemoveEmptyEntries))
-                if (!string.IsNullOrWhiteSpace(s))
-                    securitySettings.AdminAreaAllowedIpAddresses.Add(s.Trim());
+        var allowedIpAddresses = (model.SecuritySettings.AdminAreaAllowedIpAddresses ?? "")
+            .Split([','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        //a list without the address the admin saves from would shut them out of the admin panel at once: keep the old one
+        var currentIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+        if (allowedIpAddresses.Count > 0 && !allowedIpAddresses.Contains(currentIp, StringComparer.OrdinalIgnoreCase))
+            Error(string.Format(translationService.GetResource("Admin.Settings.GeneralCommon.AdminAreaAllowedIpAddresses.WithoutOwn"), currentIp));
+        else
+            securitySettings.AdminAreaAllowedIpAddresses = allowedIpAddresses;
 
         await settingService.SaveSetting(securitySettings);
 
         //captcha settings
         var captchaSettings = await settingService.LoadSetting<CaptchaSettings>(storeScope);
         captchaSettings = model.SecuritySettings.ToEntity(captchaSettings);
-        await settingService.SaveSetting(captchaSettings);
         if (captchaSettings.Enabled &&
             (string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPublicKey) ||
              string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPrivateKey)))
-            //captcha is enabled but the keys are not entered
+            //a captcha without its keys would reject every form it protects, the login included: keep the old one
             Error("Captcha is enabled but the appropriate keys are not entered");
+        else
+            await settingService.SaveSetting(captchaSettings, storeScope);
 
         //PDF settings
         var pdfSettings = await settingService.LoadSetting<PdfSettings>(storeScope);
@@ -753,63 +756,6 @@ public class SettingController(
         await SaveSelectedTabIndex();
 
         return RedirectToAction("GeneralCommon");
-    }
-
-    public async Task<IActionResult> PushNotifications()
-    {
-        var storeScope = await GetActiveStore();
-        var settings = await settingService.LoadSetting<PushNotificationsSettings>(storeScope);
-        var model = settings.ToModel();
-
-        return View(model);
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> PushNotifications(PushNotificationsSettingsModel model,
-        [FromServices] IMediaFileStore mediaFileStore)
-    {
-        var storeScope = await GetActiveStore();
-        var settings = await settingService.LoadSetting<PushNotificationsSettings>(storeScope);
-        settings = model.ToEntity(settings);
-
-        await settingService.SaveSetting(settings);
-
-        //now clear cache
-        await ClearCache();
-
-        //save to file
-        await SavePushNotificationsToFile(model);
-
-        Success(translationService.GetResource("Admin.Configuration.Updated"));
-        return await PushNotifications();
-
-        async Task SavePushNotificationsToFile(PushNotificationsSettingsModel model)
-        {
-            const string fileName = "firebase-messaging-sw.js";
-
-            //read from the media path, or the template shipped in wwwroot the first time
-            if (await mediaFileStore.GetFileInfo(fileName) == null)
-                throw new ArgumentNullException($"{fileName} not exist");
-
-            var lines = (await mediaFileStore.ReadAllText(fileName)).Split(["\r\n", "\n"], StringSplitOptions.None);
-            lines = UpdateFileLines(lines, model);
-            await mediaFileStore.WriteAllText(fileName, string.Join(Environment.NewLine, lines));
-        }
-    }
-
-    private static string[] UpdateFileLines(string[] lines, PushNotificationsSettingsModel model)
-    {
-        for (var i = 0; i < lines.Length; i++)
-        {
-            if (lines[i].Contains("apiKey")) lines[i] = $"apiKey: \"{model.PushApiKey}\",";
-            if (lines[i].Contains("authDomain")) lines[i] = $"authDomain: \"{model.AuthDomain}\",";
-            if (lines[i].Contains("databaseURL")) lines[i] = $"databaseURL: \"{model.DatabaseUrl}\",";
-            if (lines[i].Contains("projectId")) lines[i] = $"projectId: \"{model.ProjectId}\",";
-            if (lines[i].Contains("storageBucket")) lines[i] = $"storageBucket: \"{model.StorageBucket}\",";
-            if (lines[i].Contains("messagingSenderId")) lines[i] = $"messagingSenderId: \"{model.SenderId}\",";
-            if (lines[i].Contains("appId")) lines[i] = $"appId: \"{model.AppId}\",";
-        }
-        return lines;
     }
 
     public async Task<IActionResult> AdminSearch()

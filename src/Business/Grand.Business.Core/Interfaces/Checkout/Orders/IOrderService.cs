@@ -17,7 +17,7 @@ public interface IOrderService
     /// </summary>
     /// <param name="orderItemGuid">Order item identifier</param>
     /// <returns>Order item</returns>
-    Task<OrderItem> GetOrderItemByGuid(Guid orderItemGuid);
+    Task<OrderItem?> GetOrderItemByGuid(Guid orderItemGuid);
 
     #endregion
 
@@ -28,28 +28,28 @@ public interface IOrderService
     /// </summary>
     /// <param name="orderId">The order identifier</param>
     /// <returns>Order</returns>
-    Task<Order> GetOrderById(string orderId);
+    Task<Order?> GetOrderById(string? orderId);
 
     /// <summary>
     ///     Gets an order
     /// </summary>
     /// <param name="orderItemId">The order item identifier</param>
     /// <returns>Order</returns>
-    Task<Order> GetOrderByOrderItemId(string orderItemId);
+    Task<Order?> GetOrderByOrderItemId(string orderItemId);
 
     /// <summary>
     ///     Gets an order
     /// </summary>
     /// <param name="orderNumber">The order number</param>
     /// <returns>Order</returns>
-    Task<Order> GetOrderByNumber(int orderNumber);
+    Task<Order?> GetOrderByNumber(int orderNumber);
 
     /// <summary>
     ///     Gets orders by code
     /// </summary>
     /// <param name="code">The order code</param>
     /// <returns>Order</returns>
-    Task<IList<Order>> GetOrdersByCode(string code);
+    Task<IList<Order>> GetOrdersByCode(string? code);
 
     /// <summary>
     ///     Get orders by identifiers
@@ -63,7 +63,7 @@ public interface IOrderService
     /// </summary>
     /// <param name="orderGuid">The order identifier</param>
     /// <returns>Order</returns>
-    Task<Order> GetOrderByGuid(Guid orderGuid);
+    Task<Order?> GetOrderByGuid(Guid orderGuid);
 
     /// <summary>
     ///     Search orders
@@ -99,16 +99,16 @@ public interface IOrderService
     /// <param name="purchaseOrderNumber">Buyer's purchase order number, matched exactly; null to load all orders</param>
     /// <param name="overdueOnly">Load only orders bought on credit whose payment is overdue</param>
     /// <returns>Orders</returns>
-    Task<IPagedList<Order>> SearchOrders(string storeId = "",
-        string vendorId = "", string customerId = "",
-        string productId = "", string affiliateId = "", string warehouseId = "",
-        string billingCountryId = "", string ownerId = "", string salesEmployeeId = "",
-        string paymentMethodSystemName = null,
+    Task<IPagedList<Order>> SearchOrders(string? storeId = "",
+        string? vendorId = "", string? customerId = "",
+        string? productId = "", string? affiliateId = "", string? warehouseId = "",
+        string? billingCountryId = "", string? ownerId = "", string? salesEmployeeId = "",
+        string? paymentMethodSystemName = null,
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
         int? os = null, PaymentStatus? ps = null, ShippingStatus? ss = null,
-        string billingEmail = null, string billingLastName = "", string orderGuid = null,
-        string orderCode = null, int pageIndex = 0, int pageSize = int.MaxValue, string orderTagId = "",
-        string purchaseOrderNumber = null, bool overdueOnly = false);
+        string? billingEmail = null, string? billingLastName = "", string? orderGuid = null,
+        string? orderCode = null, int pageIndex = 0, int pageSize = int.MaxValue, string? orderTagId = "",
+        string? purchaseOrderNumber = null, bool overdueOnly = false);
 
     /// <summary>
     ///     Inserts an order
@@ -121,6 +121,24 @@ public interface IOrderService
     /// </summary>
     /// <param name="order">The order</param>
     Task UpdateOrder(Order order);
+
+    /// <summary>
+    ///     Counts a download of an order item against what is stored, so downloads at the same time neither lose a
+    ///     count nor pass the limit
+    /// </summary>
+    /// <param name="orderItemId">The order item identifier</param>
+    /// <param name="maxNumberOfDownloads">The allowed number of downloads; null when unlimited</param>
+    /// <returns>false when the order item is gone or already reached the allowed number of downloads</returns>
+    Task<bool> CountDownload(string orderItemId, int? maxNumberOfDownloads);
+
+    /// <summary>
+    ///     Updates the purchase order number and the payment due date of an order. A new due date is a new term: the
+    ///     payment reminder and the overdue notice are sent again
+    /// </summary>
+    /// <param name="order">The order</param>
+    /// <param name="purchaseOrderNumber">Purchase order number</param>
+    /// <param name="paymentDueDateUtc">Payment due date (a calendar day, UTC), or null when the order is paid at once</param>
+    Task UpdatePaymentTerms(Order order, string? purchaseOrderNumber, DateTime? paymentDueDateUtc);
 
     #endregion
 
@@ -151,7 +169,7 @@ public interface IOrderService
     /// </summary>
     /// <param name="orderNoteId">Order note identifier</param>
     /// <returns>OrderNote</returns>
-    Task<OrderNote> GetOrderNote(string orderNoteId);
+    Task<OrderNote?> GetOrderNote(string orderNoteId);
 
 
     /// <summary>

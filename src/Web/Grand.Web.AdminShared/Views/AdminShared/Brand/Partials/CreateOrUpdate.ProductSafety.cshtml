@@ -1,0 +1,22 @@
+﻿@model BrandModel
+@* What EU product safety law asks every product page to name: who makes the product and how to
+   reach them, and the responsible person in the EU when the maker is established outside it.
+   Shown on the page of every product of this brand; all fields are plain text and optional. *@
+<admin-card title="@Loc["Admin.Catalog.Brands.Manufacturer"]">
+    <div class="grand-fields grand-fields--2col">
+        <admin-field asp-for="Manufacturer.Name"/>
+        <admin-field asp-for="Manufacturer.ElectronicAddress"/>
+        <admin-field asp-for="Manufacturer.PostalAddress">
+            <admin-textarea asp-for="Manufacturer.PostalAddress"></admin-textarea>
+        </admin-field>
+    </div>
+</admin-card>
+<admin-card title="@Loc["Admin.Catalog.Brands.ResponsiblePerson"]">
+    <div class="grand-fields grand-fields--2col">
+        <admin-field asp-for="ResponsiblePerson.Name"/>
+        <admin-field asp-for="ResponsiblePerson.ElectronicAddress"/>
+        <admin-field asp-for="ResponsiblePerson.PostalAddress">
+            <admin-textarea asp-for="ResponsiblePerson.PostalAddress"></admin-textarea>
+        </admin-field>
+    </div>
+</admin-card>

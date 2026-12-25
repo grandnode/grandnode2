@@ -38,8 +38,7 @@ public class ExternalAuthenticationControllerScimTests
     private readonly Customer _currentCustomer = new() { Id = "me" };
     private ExternalAuthenticationController _controller;
 
-    [TestInitialize]
-    public void Init()
+    public ExternalAuthenticationControllerScimTests()
     {
         _controller = new ExternalAuthenticationController(new Mock<IExternalAuthenticationService>().Object,
             new ExternalAuthenticationSettings(), new Mock<ISettingService>().Object, new Mock<IServiceProvider>().Object);
@@ -75,7 +74,7 @@ public class ExternalAuthenticationControllerScimTests
     private Task<IActionResult> Scim(string token = Token, bool moduleOn = true, string clientId = "shop") =>
         _controller.Scim(new ScimConfig { Token = token }, new OidcLoginConfig { ClientId = clientId },
             new OidcResourceServerConfig { Authority = "https://idp.example.com" },
-            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> {
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
                 ["FeatureManagement:Grand.Module.Scim"] = moduleOn.ToString()
             }).Build(),
             _users.Object, _customers.Object);
@@ -92,7 +91,7 @@ public class ExternalAuthenticationControllerScimTests
         Assert.AreEqual(5, model.ManagedAccounts);
         Assert.AreEqual("jan@example.com", model.Conflicts.Single().Email);
         foreach (var property in typeof(ScimModel).GetProperties().Where(x => x.PropertyType == typeof(string)))
-            Assert.IsFalse(((string)property.GetValue(model))?.Contains(Token) ?? false, property.Name);
+            Assert.IsFalse(Assert.IsInstanceOfType<string>(property.GetValue(model))?.Contains(Token) ?? false, property.Name);
     }
 
     [TestMethod]
@@ -147,7 +146,7 @@ public class ExternalAuthenticationControllerScimTests
     [TestMethod]
     public async Task ScimGroupEdit_Post_Valid_SavesAndRedirects()
     {
-        _groups.Setup(x => x.SetMapping("sg1", "g-admin", null, null)).ReturnsAsync(ScimOutcome.Ok);
+        _groups.Setup(x => x.SetMapping("sg1", "g-admin", "", "")).ReturnsAsync(ScimOutcome.Ok);
         _groups.Setup(x => x.Get("sg1")).ReturnsAsync(new ScimGroupResult(ScimOutcome.Ok,
             new ScimGroupView("sg1", "Shop admins", null, [], DateTime.UtcNow, null)));
 
@@ -155,7 +154,7 @@ public class ExternalAuthenticationControllerScimTests
             _groups.Object, _stores.Object, _vendors.Object, _translation.Object, _customerGroups.Object, _context.Object);
 
         Assert.AreEqual("Scim", ((RedirectToActionResult)result).ActionName);
-        _groups.Verify(x => x.SetMapping("sg1", "g-admin", null, null), Times.Once);
+        _groups.Verify(x => x.SetMapping("sg1", "g-admin", "", ""), Times.Once);
     }
 
     //only an administrator gives the Administrators role, as on the customer edit screen

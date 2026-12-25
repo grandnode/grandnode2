@@ -13,7 +13,16 @@
     <div class="grand-reveal">
         <admin-field asp-for="IsDownload"/>
         <div class="grand-reveal__body grand-fields grand-fields--2col">
-            <admin-field asp-for="DownloadId" id="pnlDownloadFile"/>
+            <admin-field asp-for="DownloadId" id="pnlDownloadFile">
+                @if (string.IsNullOrEmpty(Model.Id))
+                {
+                    <div class="form-control-plaintext">@Loc["Admin.Catalog.SaveBeforeEdit"]</div>
+                }
+                else
+                {
+                    <admin-input asp-for="DownloadId"/>
+                }
+            </admin-field>
             <admin-field asp-for="DownloadActivationTypeId" id="pnlDownloadActivationType" asp-items="EnumTranslationService.ToSelectList((DownloadActivationType)Model.DownloadActivationTypeId)"/>
             @* the maximum is asked only while downloads are not unlimited, so the two share a row *@
             <admin-field asp-for="UnlimitedDownloads" id="pnlUnlimitedDownloads"/>
@@ -31,7 +40,16 @@
             <div class="grand-reveal">
                 <admin-field asp-for="HasSampleDownload" id="pnlHasSampleDownload"/>
                 <div class="grand-reveal__body grand-fields grand-fields--2col">
-                    <admin-field asp-for="SampleDownloadId" id="pnlSampleDownloadFile"/>
+                    <admin-field asp-for="SampleDownloadId" id="pnlSampleDownloadFile">
+                        @if (string.IsNullOrEmpty(Model.Id))
+                        {
+                            <div class="form-control-plaintext">@Loc["Admin.Catalog.SaveBeforeEdit"]</div>
+                        }
+                        else
+                        {
+                            <admin-input asp-for="SampleDownloadId"/>
+                        }
+                    </admin-field>
                 </div>
             </div>
         </div>

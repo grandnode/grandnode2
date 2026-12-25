@@ -5,6 +5,11 @@ namespace Grand.Domain.Orders;
 public class OrderSettings : ISettings
 {
     /// <summary>
+    ///     The most days before the due date a payment reminder can be sent
+    /// </summary>
+    public const int MaxPaymentReminderDaysBefore = 365;
+
+    /// <summary>
     ///     Gets or sets a value indicating whether customer can make re-order
     /// </summary>
     public bool IsReOrderAllowed { get; set; }
@@ -81,6 +86,32 @@ public class OrderSettings : ISettings
     public bool MerchandiseReturns_PickupDateRequired { get; set; }
 
     /// <summary>
+    ///     Gets or sets a value indicating whether the merchandise return form leaves out the requested action; the
+    ///     default shows it, also for a stored settings row without the field
+    /// </summary>
+    public bool MerchandiseReturns_HideRequestedAction { get; set; }
+
+    /// <summary>
+    ///     Gets or sets a value indicating whether customers add photos to the items they return and images to their
+    ///     messages; off, no reason asks for a photo. New stores allow it; existing ones keep the setting's default
+    /// </summary>
+    public bool MerchandiseReturns_AllowToUploadFiles { get; set; }
+
+    /// <summary>
+    ///     Gets or sets a value indicating whether a customer who ordered without an account may ask for a link to the
+    ///     order's e-mail address that opens the order and its returns. Off by default: the store decides to send such
+    ///     links
+    /// </summary>
+    public bool AllowGuestOrderAccess { get; set; }
+
+    /// <summary>
+    ///     Gets or sets a value indicating whether the storefront offers the withdrawal from the contract: the footer link
+    ///     and the form. Independent of MerchandiseReturnsEnabled, though the return period and products that cannot be
+    ///     returned still apply. New stores offer it; existing ones keep the setting's default
+    /// </summary>
+    public bool ContractWithdrawalEnabled { get; set; }
+
+    /// <summary>
     ///     Gets or sets a number of days that the Merchandise Return Link will be available for customers after order placing.
     /// </summary>
     public int NumberOfDaysMerchandiseReturnAvailable { get; set; }
@@ -91,8 +122,8 @@ public class OrderSettings : ISettings
     public MerchandiseReturnPeriodStart MerchandiseReturnPeriodStart { get; set; }
 
     /// <summary>
-    ///     Gets or sets who pays for a merchandise return. Optional - informational only, published in the
-    ///     store's structured data (MerchantReturnPolicy.returnFees); nothing in checkout enforces it
+    ///     Gets or sets who pays for a merchandise return. Optional - published in the store's structured data
+    ///     (MerchantReturnPolicy.returnFees). Free makes every return method cost the customer nothing
     /// </summary>
     public MerchandiseReturnFees MerchandiseReturnFees { get; set; }
 
@@ -158,4 +189,10 @@ public class OrderSettings : ISettings
     ///     Gets or sets a page size
     /// </summary>
     public int PageSize { get; set; }
+
+    /// <summary>
+    ///     Gets or sets how many days before the due date of an order bought on credit the customer is reminded to pay
+    ///     (0 - on the due date)
+    /// </summary>
+    public int PaymentReminderDaysBefore { get; set; } = 3;
 }

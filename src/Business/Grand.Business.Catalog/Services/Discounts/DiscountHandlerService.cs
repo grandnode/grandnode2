@@ -53,9 +53,9 @@ public class DiscountHandlerService : IDiscountHandlerService
         foreach (var appliedDiscount in appliedDiscounts)
         {
             var discount = await _discountService.GetDiscountById(appliedDiscount);
-            if (discount == null) continue;
+            if (discount == null || discount.DiscountTypeId != discountType) continue;
             var validDiscount = await _discountValidationService.ValidateDiscount(discount, customer, store, currency);
-            if (validDiscount.IsValid && discount.DiscountTypeId == discountType)
+            if (validDiscount.IsValid)
                 allowedDiscounts.Add(new ApplyDiscount {
                     CouponCode = validDiscount.CouponCode,
                     DiscountId = discount.Id,

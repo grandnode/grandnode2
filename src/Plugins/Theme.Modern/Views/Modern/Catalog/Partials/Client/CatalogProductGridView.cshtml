@@ -19,10 +19,10 @@
             <img class="card-img hover-img" :src="product.SecondPictureModel.ImageUrl" :alt="product.SecondPictureModel.AlternateText" loading="lazy">
         </template>
     </a>
-    <a title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="product.QuickViewUrl">
+    <button type="button" title="@Loc["Products.QuickView"]" class="btn btn-secondary quick-view-button" data-bs-target="ModalQuickView" data-cart-action="quickview" :data-url="product.QuickViewUrl">
         <i class="b-icon bi bi-search" aria-hidden="true"></i>
         <span>@Loc["Products.QuickView"]</span>
-    </a>
+    </button>
     <div class="mdn-card__badges">
         <template v-if="product.ProductType != 40 && product.ProductPrice.OldPriceValue > product.ProductPrice.PriceValue && product.ProductPrice.PriceValue > 0 && Math.round((1 - product.ProductPrice.PriceValue / product.ProductPrice.OldPriceValue) * 100) >= 1">
             <span class="mdn-badge mdn-badge--sale">&minus;{{ Math.round((1 - product.ProductPrice.PriceValue / product.ProductPrice.OldPriceValue) * 100) }}%</span>
@@ -63,7 +63,7 @@
         <template v-if="product.ReviewOverviewModel.AllowCustomerReviews">
             <div class="rating">
                 <template v-if="product.ReviewOverviewModel.TotalReviews > 0">
-                    <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" aria-label="Rating" no-border size="sm" show-value precision="2" readonly inline :value="product.ReviewOverviewModel.RatingSum / product.ReviewOverviewModel.TotalReviews"></b-form-rating>
+                    <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" aria-label="@Loc["Reviews.Fields.Rating"]" no-border size="sm" show-value precision="2" readonly inline :value="product.ReviewOverviewModel.RatingSum / product.ReviewOverviewModel.TotalReviews"></b-form-rating>
                 </template>
                 <template v-else>
                     <b-form-rating :id="'rating-inline-grid-' + product.Id" class="p-0" variant="warning" no-border size="sm" show-value precision="2" readonly inline :value="0"></b-form-rating>
@@ -120,6 +120,11 @@
                 <template v-if="product.ProductPrice.OldPrice !== null">
                     <div class="old-price price">
                         {{product.ProductPrice.OldPrice}}
+                    </div>
+                </template>
+                <template v-if="product.ProductPrice.LowestPrice30Days">
+                    <div class="lowest-price w-100 small text-muted">
+                        @Loc["Products.Price.LowestPrice30Days"]: {{product.ProductPrice.LowestPrice30Days}}
                     </div>
                 </template>
             </div>

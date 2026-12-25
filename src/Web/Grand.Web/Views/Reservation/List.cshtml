@@ -1,0 +1,71 @@
+@model CustomerReservationListModel
+@inject IPageHeadBuilder pagebuilder
+@{
+    Layout = "_TwoColumns";
+
+    //title
+    pagebuilder.AddTitleParts(Loc["Account.Reservations"]);
+}
+
+@section left
+{
+    @await Component.InvokeAsync("CustomerNavigation", new { selectedTabId = AccountNavigationEnum.Reservations })
+}
+
+<div class="page account-page reservations-page ps-lg-3 pt-lg-0 pt-3">
+    <h1 class="h2 generalTitle">@Loc["Account.Reservations"]</h1>
+    @if (Model.Reservations.Any())
+    {
+        <div class="table-responsive">
+            <table class="table hover-table reservations-table">
+                <thead>
+                <tr>
+                    <th scope="col">@Loc["Account.Reservations.Product"]</th>
+                    <th scope="col">@Loc["Account.Reservations.Date"]</th>
+                    <th scope="col">@Loc["Account.Reservations.Option"]</th>
+                    <th scope="col">@Loc["Account.Reservations.Order"]</th>
+                </tr>
+                </thead>
+                <tbody>
+                @for (var i = 0; i < Model.Reservations.Count; i++)
+                {
+                    var reservation = Model.Reservations[i];
+                    //the upcoming ones come first, then the past ones: a heading where a part begins on the page
+                    if (i == 0 || reservation.IsPast != Model.Reservations[i - 1].IsPast)
+                    {
+                        <tr class="reservations-group">
+                            <th scope="rowgroup" colspan="4" class="text-body-secondary">
+                                @(reservation.IsPast ? Loc["Account.Reservations.Past"] : Loc["Account.Reservations.Upcoming"])
+                            </th>
+                        </tr>
+                    }
+                    <tr class="reservation-row @(reservation.IsPast ? "reservation-past" : "reservation-upcoming")">
+                        <td v-pre>
+                            @if (!string.IsNullOrEmpty(reservation.ProductSeName))
+                            {
+                                <a href="@Url.RouteUrl("Product", new { SeName = reservation.ProductSeName })">@reservation.ProductName</a>
+                            }
+                            else
+                            {
+                                @reservation.ProductName
+                            }
+                        </td>
+                        <td>@reservation.Date</td>
+                        <td v-pre>@reservation.Option</td>
+                        <td>
+                            <a class="reservation-order-link" href="@Url.RouteUrl("OrderDetails", new { orderId = reservation.OrderId })">@reservation.OrderNumber</a>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <page-navigation asp-query-param="pagenumber" asp-pagination="Model.PagingContext"/>
+    }
+    else
+    {
+        <div class="no-data alert alert-info my-3">
+            @Loc["Account.Reservations.NoReservations"]
+        </div>
+    }
+</div>

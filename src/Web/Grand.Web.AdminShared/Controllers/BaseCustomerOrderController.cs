@@ -1,5 +1,3 @@
-#nullable enable
-
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Customers;
@@ -18,22 +16,18 @@ public abstract class BaseCustomerOrderController(
     IOrderService orderService,
     IOrderViewModelService orderViewModelService,
     IRequestPermissionService permissionService,
-    IAdminDataScope<Customer> scope)
+    IAdminDataScope<Customer> scope,
+    IAdminDataScope<Order> orderScope)
     : BaseCustomerScopedController(customerService, scope)
 {
     [PermissionAuthorizeAction(PermissionActionName.Preview)]
     [HttpPost]
     public async Task<IActionResult> OrderList(string customerId, DataSourceRequest command)
     {
-        if (Scope.DefaultStoreId is not null)
-        {
-            var (_, denied) = await LoadAuthorizedCustomer(customerId);
-            if (denied != null) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
-        else if (!await permissionService.Authorize(StandardPermission.ManageOrders))
-        {
+        if (Scope.DefaultStoreId is null && !await permissionService.Authorize(StandardPermission.ManageOrders))
             return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+
+        if ((await LoadAuthorizedCustomer(customerId)).IsDenied) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var model = new OrderListModel {
             CustomerId = customerId, StoreId = Scope.DefaultStoreId ?? ""
@@ -47,21 +41,14 @@ public abstract class BaseCustomerOrderController(
     [HttpPost]
     public async Task<IActionResult> OrderDetails(string orderId)
     {
-        Order order;
-        if (Scope.DefaultStoreId is null)
-        {
-            if (!await permissionService.Authorize(StandardPermission.ManageOrders))
-                return Json(new DataSourceResult { Data = null, Total = 0 });
+        if (Scope.DefaultStoreId is null && !await permissionService.Authorize(StandardPermission.ManageOrders))
+            return Json(new DataSourceResult { Data = null, Total = 0 });
 
-            order = await orderService.GetOrderById(orderId);
-            if (order == null) throw new ArgumentException("No order found with the specified id");
-        }
-        else
-        {
-            order = await orderService.GetOrderById(orderId);
-            if (order == null || order.StoreId != Scope.DefaultStoreId)
-                return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        var order = await orderService.GetOrderById(orderId);
+        if (order == null && Scope.DefaultStoreId is null)
+            throw new ArgumentException("No order found with the specified id");
+        if (order == null || !await orderScope.HasAccess(order))
+            return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var ordermodel = new OrderModel();
         await orderViewModelService.PrepareOrderDetailsModel(ordermodel, order);

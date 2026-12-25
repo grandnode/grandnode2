@@ -60,7 +60,7 @@
                             <span>@order.OrderNumber</span>
                         </td>
                         <td>
-                            <span class="@order.OrderStatus.ToLower() badge status order-status">@order.OrderStatus</span>
+                            <span class="@order.OrderStatus?.ToLower() badge status order-status">@order.OrderStatus</span>
                         </td>
                         @if (supportRtl)
                         {
@@ -79,10 +79,10 @@
                         </td>
                         <td>
                             <div class="buttons d-flex flex-column">
-                                <input type="button" value="@Loc["Account.CustomerOrders.OrderDetails"]" class="btn btn-sm btn-info order-details-button" onclick="location = ('@Url.RouteUrl("OrderDetails", new { orderId = order.Id })')"/>
+                                <a href="@Url.RouteUrl("OrderDetails", new { orderId = order.Id })" class="btn btn-sm btn-info order-details-button">@Loc["Account.CustomerOrders.OrderDetails"]</a>
                                 @if (order.IsMerchandiseReturnAllowed)
                                 {
-                                    <input type="button" value="@Loc["Account.CustomerOrders.ReturnItems"]" class="btn btn-sm btn-warning text-white return-items-button mt-1" onclick="location = ('@Url.RouteUrl("MerchandiseReturn", new { orderId = order.Id })')"/>
+                                    <a href="@Url.RouteUrl("MerchandiseReturn", new { orderId = order.Id })" class="btn btn-sm btn-warning text-white return-items-button mt-1">@Loc["Account.CustomerOrders.ReturnItems"]</a>
                                 }
                             </div>
                         </td>

@@ -17,8 +17,7 @@ public class ExportImportMappingTests : VerifyBase
 {
     private IMapper _mapper;
 
-    [TestInitialize]
-    public void Setup()
+    public ExportImportMappingTests()
     {
         var config = new MapperConfiguration(cfg => {
             cfg.AddProfile<CategoryProfile>();
@@ -152,6 +151,7 @@ public class ExportImportMappingTests : VerifyBase
             Name = "Test Product",
             ShortDescription = "Short",
             FullDescription = "Full description",
+            SafetyInformation = "Keep away from children.",
             Sku = "SKU001",
             Published = true,
             VisibleIndividually = true,

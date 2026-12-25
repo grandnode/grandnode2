@@ -63,6 +63,10 @@
         /// </summary>
         Campaign = 130,
         /// <summary>
+        /// News item
+        /// </summary>
+        News = 140,
+        /// <summary>
         /// Customer 
         /// </summary>
         Customer = 150,

@@ -23,8 +23,7 @@ public class ApiMappingTests : VerifyBase
 {
     private IMapper _mapper;
 
-    [TestInitialize]
-    public void Setup()
+    public ApiMappingTests()
     {
         var config = new MapperConfiguration(cfg => {
             cfg.AddProfile<AddressProfile>();
@@ -88,6 +87,11 @@ public class ApiMappingTests : VerifyBase
             Name = "Nike",
             SeName = "nike",
             Description = "Sports brand",
+            Manufacturer = new SafetyContactDto { PostalAddress = "One Bowerman Drive, Beaverton", ElectronicAddress = "safety@nike.example" },
+            ResponsiblePerson = new SafetyContactDto {
+                Name = "Nike EU Rep", PostalAddress = "Colosseum 1, Hilversum",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             MetaTitle = "Nike",
             PageSize = 12,
             AllowCustomersToSelectPageSize = true,
@@ -107,6 +111,11 @@ public class ApiMappingTests : VerifyBase
             Name = "Nike",
             SeName = "nike",
             Description = "Sports brand",
+            Manufacturer = new SafetyContact { PostalAddress = "One Bowerman Drive, Beaverton", ElectronicAddress = "safety@nike.example" },
+            ResponsiblePerson = new SafetyContact {
+                Name = "Nike EU Rep", PostalAddress = "Colosseum 1, Hilversum",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             MetaTitle = "Nike",
             PageSize = 12,
             AllowCustomersToSelectPageSize = true,
@@ -198,6 +207,25 @@ public class ApiMappingTests : VerifyBase
             FreeShipping = true
         };
         return Verify(_mapper.Map<CustomerGroup>(dto));
+    }
+
+    [TestMethod]
+    public void CustomerGroupDto_ToEntity_KeepsStoredIsSystem()
+    {
+        var group = new CustomerGroup { Id = "cg-1", Name = "Administrators", SystemName = "Administrators", IsSystem = true };
+        var dto = new CustomerGroupDto { Id = "cg-1", Name = "Administrators", SystemName = "Administrators", IsSystem = false };
+
+        _mapper.Map(dto, group);
+
+        Assert.IsTrue(group.IsSystem);
+    }
+
+    [TestMethod]
+    public void CustomerGroupDto_ToEntity_NewGroupIsNotSystem()
+    {
+        var dto = new CustomerGroupDto { Name = "VIP Customers", SystemName = "Vip", IsSystem = true };
+
+        Assert.IsFalse(_mapper.Map<CustomerGroup>(dto).IsSystem);
     }
 
     [TestMethod]
@@ -438,6 +466,7 @@ public class ApiMappingTests : VerifyBase
             Name = "Test Product",
             ShortDescription = "Short",
             FullDescription = "Full description",
+            SafetyInformation = "Keep away from children.",
             Sku = "SKU001",
             Price = 29.99,
             Published = true,
@@ -455,6 +484,7 @@ public class ApiMappingTests : VerifyBase
             Name = "Test Product",
             ShortDescription = "Short",
             FullDescription = "Full description",
+            SafetyInformation = "Keep away from children.",
             Sku = "SKU001",
             Price = 29.99,
             Published = true,

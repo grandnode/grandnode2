@@ -17,25 +17,22 @@ public class OidcProfileSynchronizerTests
     private Mock<ICustomerService> _customers;
     private Mock<ILogger<OidcProfileSynchronizer>> _logger;
     private CustomerSettings _settings;
-    private CustomerConfig _config;
     private OidcLoginConfig _login;
     private Customer _customer;
 
-    [TestInitialize]
-    public void Init()
+    public OidcProfileSynchronizerTests()
     {
         _customers = new Mock<ICustomerService>();
         _logger = new Mock<ILogger<OidcProfileSynchronizer>>();
         _settings = new CustomerSettings { UsernamesEnabled = false };
-        _config = new CustomerConfig();
         _login = new OidcLoginConfig { SignInMode = OidcSignInMode.ProviderOnly };
         _customer = new Customer { Id = "c1", Email = "old@shop.com", Username = "old@shop.com" };
         _customer.UserFields.Add(new UserField { Key = SystemCustomerFieldNames.FirstName, Value = "John", StoreId = "" });
         _customer.UserFields.Add(new UserField { Key = SystemCustomerFieldNames.LastName, Value = "Doe", StoreId = "" });
     }
 
-    private Task Sync(string email = "old@shop.com", bool verified = true, string first = "John", string last = "Doe") =>
-        new OidcProfileSynchronizer(_customers.Object, _settings, _config, _login, _logger.Object)
+    private Task Sync(string email = "old@shop.com", bool verified = true, string first = "John", string? last = "Doe") =>
+        new OidcProfileSynchronizer(_customers.Object, _settings, _login, _logger.Object)
             .Sync(_customer, new ExternalRegistrationIdentity("OpenIdConnect", "sub-1", email, verified, first, last), "s1");
 
     private void VerifyEmail(string value, Times times) =>
@@ -83,7 +80,7 @@ public class OidcProfileSynchronizerTests
         Assert.AreEqual("old@shop.com", _customer.Email);
         _customers.Verify(x => x.UpdateUserField(_customer, SystemCustomerFieldNames.FirstName, "Jane", ""), Times.Once);
         _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
-            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [TestMethod]
@@ -96,7 +93,7 @@ public class OidcProfileSynchronizerTests
         VerifyEmail("emergency@shop.com", Times.Never());
         Assert.AreEqual("old@shop.com", _customer.Email);
         _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
-            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [TestMethod]
@@ -134,8 +131,8 @@ public class OidcProfileSynchronizerTests
         VerifyEmail("new@shop.com", Times.Never());
         Assert.AreEqual("old@shop.com", _customer.Email);
         _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("customer c2") && !v.ToString()!.Contains("@shop.com")),
-            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+            It.Is<It.IsAnyType>((v, _) => $"{v}".Contains("customer c2") && !$"{v}".Contains("@shop.com")),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [TestMethod]
@@ -148,18 +145,9 @@ public class OidcProfileSynchronizerTests
     }
 
     [TestMethod]
-    public async Task Email_PerStoreIdentity_LooksUpInStore()
+    public async Task Email_LooksUpInStore()
     {
-        _config.RegisterCustomersPerStore = true;
         await Sync("new@shop.com");
         _customers.Verify(x => x.GetCustomerByEmail("new@shop.com", "s1"), Times.Once);
-    }
-
-    [TestMethod]
-    public async Task Email_GlobalIdentity_LooksUpGlobally()
-    {
-        _config.RegisterCustomersPerStore = false;
-        await Sync("new@shop.com");
-        _customers.Verify(x => x.GetCustomerByEmail("new@shop.com", ""), Times.Once);
     }
 }

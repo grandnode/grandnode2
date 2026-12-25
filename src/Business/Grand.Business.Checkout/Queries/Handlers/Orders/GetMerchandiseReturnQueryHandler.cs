@@ -37,6 +37,10 @@ public class
         if (!string.IsNullOrEmpty(request.OrderId))
             query = query.Where(rr => request.OrderId == rr.OrderId);
 
+        //the sales employee of the order, copied to the return when it was made
+        if (!string.IsNullOrEmpty(request.SalesEmployeeId))
+            query = query.Where(rr => rr.SeId == request.SalesEmployeeId);
+
         if (request.Rs.HasValue)
         {
             var returnStatusId = (int)request.Rs.Value;
@@ -45,6 +49,21 @@ public class
 
         if (!string.IsNullOrEmpty(request.OrderItemId))
             query = query.Where(rr => rr.MerchandiseReturnItems.Any(x => x.OrderItemId == request.OrderItemId));
+
+        if (!string.IsNullOrEmpty(request.ReturnShippingProvider))
+            query = query.Where(rr =>
+                rr.ReturnShipping != null && rr.ReturnShipping.ProviderSystemName == request.ReturnShippingProvider);
+
+        if (!string.IsNullOrEmpty(request.ReasonId))
+            query = query.Where(rr => rr.MerchandiseReturnItems.Any(x => x.ReasonId == request.ReasonId));
+
+        if (request.OpenOnly)
+            query = query.Where(rr => rr.MerchandiseReturnStatusId == (int)MerchandiseReturnStatus.Pending ||
+                                      rr.MerchandiseReturnStatusId == (int)MerchandiseReturnStatus.Accepted ||
+                                      rr.MerchandiseReturnStatusId == (int)MerchandiseReturnStatus.Received);
+
+        if (request.ContractWithdrawalOnly)
+            query = query.Where(rr => rr.ContractWithdrawal);
 
         if (request.CreatedFromUtc.HasValue)
             query = query.Where(rr => request.CreatedFromUtc.Value <= rr.CreatedOnUtc);

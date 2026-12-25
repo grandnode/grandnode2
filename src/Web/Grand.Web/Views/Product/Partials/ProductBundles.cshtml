@@ -6,11 +6,11 @@
             <div class="row">
                 <div class="col-md-3 col-4 d-flex justify-content-center align-items-start pe-0">
                     <div class="img-fluid text-center">
-                        <img class="img-fluid" alt="@item.DefaultPictureModel.AlternateText" src="@item.DefaultPictureModel.ImageUrl" title="@item.DefaultPictureModel.Title"/>
+                        <img class="img-fluid" alt="@item.DefaultPictureModel?.AlternateText" src="@item.DefaultPictureModel?.ImageUrl" title="@item.DefaultPictureModel?.Title"/>
                     </div>
                 </div>
                 <div class="col-md-9 col-8">
-                    <h6 class="card-title">@item.Quantity x <a href="@Url.RouteUrl("Product", new { item.SeName })"> @item.Name </a>(@item.Price)</h6>
+                    <h6 class="card-title">@item.Quantity x <a href="@Url.RouteUrl("Product", new { item.SeName })" v-pre> @item.Name </a>(@item.Price)</h6>
                     <p class="card-text small" v-pre>@Html.Raw(item.ShortDescription)</p>
                 </div>
             </div>

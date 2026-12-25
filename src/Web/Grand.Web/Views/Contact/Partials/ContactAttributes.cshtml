@@ -12,7 +12,7 @@
             var controlName = $"attributes[{attribute.Id}]";
             var textPrompt = !string.IsNullOrEmpty(attribute.TextPrompt) ? attribute.TextPrompt : attribute.Name;
             <div id="@($"contact_attribute_label_{attribute.Id}")" class="col-12 px-0">
-                <span class="col-form-label text-prompt">
+                <span class="col-form-label text-prompt" v-pre>
                     @textPrompt
                 </span>
                 @if (attribute.IsRequired)
@@ -39,7 +39,7 @@
                             @foreach (var attributeValue in attribute.Values)
                             {
                                 var attributeName = attributeValue.Name;
-                                <option selected="@attributeValue.IsPreSelected" value="@(attributeValue.Id)">@attributeName</option>
+                                <option selected="@attributeValue.IsPreSelected" value="@(attributeValue.Id)" v-pre>@attributeName</option>
                             }
                         </select>
                     }
@@ -58,7 +58,7 @@
                                         <label class="form-check">
                                             <input class="form-check-input" id="@(controlId)_@(attributeValue.Id)" type="radio" name="@(controlName)" value="@attributeValue.Id" checked="@attributeValue.IsPreSelected"/>
                                             <span class="form-check-label"></span>
-                                            <span class="custom-control-description" for="@(controlId)_@(attributeValue.Id)">@attributeName</span>
+                                            <span class="custom-control-description" for="@(controlId)_@(attributeValue.Id)" v-pre>@attributeName</span>
                                         </label>
 
                                     </fieldset>
@@ -79,7 +79,7 @@
                                         <label class="form-check">
                                             <input class="form-check-input" id="@(controlId)_@(attributeValue.Id)" type="checkbox" name="@(controlName)" value="@(attributeValue.Id)" checked="@(attributeValue.IsPreSelected)" @(attribute.AttributeControlType == AttributeControlType.ReadonlyCheckboxes ? Html.Raw(" disabled=\"disabled\"") : null)/>
                                             <span class="form-check-label"></span>
-                                            <span class="custom-control-description" for="@(controlId)_@(attributeValue.Id)">@attributeName</span>
+                                            <span class="custom-control-description" for="@(controlId)_@(attributeValue.Id)" v-pre>@attributeName</span>
                                         </label>
                                     </li>
                                 }
@@ -90,7 +90,7 @@
 
                     case AttributeControlType.MultilineTextbox:
                     {
-                        <textarea id="@(controlId)" name="@(controlId)">@(attribute.DefaultValue)</textarea>
+                        <textarea id="@(controlId)" name="@(controlId)" v-pre>@(attribute.DefaultValue)</textarea>
                     }
                         break;
                     case AttributeControlType.Datepicker:
@@ -109,7 +109,7 @@
                         break;
                     case AttributeControlType.FileUpload:
                     {
-                        Download download = null;
+                        Download? download = null;
                         if (!string.IsNullOrEmpty(attribute.DefaultValue))
                         {
                             download = await downloadService.GetDownloadByGuid(new Guid(attribute.DefaultValue));

@@ -1,7 +1,12 @@
 ﻿@model MerchandiseReturnModel
 @inject IPageHeadBuilder pagebuilder
+@inject Grand.Domain.Media.MediaSettings mediaSettings
 @{
     Layout = "_SingleColumn";
+
+    //the image types the server takes for a photo; the form checks them, and the size and count, before the post
+    var photoTypes = Grand.SharedKernel.Extensions.FileExtensions.GetAllowedMediaFileTypes(mediaSettings.AllowedFileTypes);
+    var allowedPhotoTypes = string.Join(",", photoTypes);
 
     //title
     pagebuilder.AddTitleParts(Loc["Title.ReturnItems"]);
@@ -10,7 +15,8 @@
     <h1 class="text-center generalTitle h2">@string.Format(Loc["MerchandiseReturns.Title"], Model.OrderNumber)</h1>
     @if (!string.IsNullOrEmpty(Model.Result))
     {
-        <div class="result alert alert-info">
+        @* v-pre: texts from the database and providers are shown, never compiled as a template *@
+        <div class="result alert alert-info" v-pre>
             @Html.Raw(Model.Result)
         </div>
     }
@@ -18,13 +24,24 @@
     {
         @if (!string.IsNullOrEmpty(Model.Error))
         {
-            <div class="result alert alert-danger">
+            <div class="result alert alert-danger" v-pre>
                 @Model.Error
             </div>
         }
 
-        <validation-observer v-slot="{ handleSubmit }">
-            <form asp-route="MerchandiseReturn" method="post" ref="form" v-on:submit.prevent="handleSubmit(formSubmit)">
+        <validation-observer v-slot="{ handleSubmit, validate }">
+            @* with a return method, the form of the chosen one is checked before the submit *@
+            <form asp-route="MerchandiseReturn" method="post" enctype="multipart/form-data" ref="form" v-on:submit.prevent="handleSubmit(merchandisereturns.submit)">
+                @*
+                    Three steps of one form, posted once at the end. Without scripts every step is shown, as one
+                    long form, and the step buttons stay hidden.
+                *@
+                <ol class="return-steps list-inline d-flex gap-3 mt-2" style="display: none" v-show="true">
+                    <li class="list-inline-item" v-bind:class="{ 'fw-bold': merchandisereturns.step === 1 }">1. @Loc["MerchandiseReturns.Wizard.Items"]</li>
+                    <li class="list-inline-item" v-bind:class="{ 'fw-bold': merchandisereturns.step === 2 }">2. @Loc["MerchandiseReturns.Wizard.Method"]</li>
+                    <li class="list-inline-item" v-bind:class="{ 'fw-bold': merchandisereturns.step === 3 }">3. @Loc["MerchandiseReturns.Wizard.Summary"]</li>
+                </ol>
+                <section class="return-step return-step-items" v-show="merchandisereturns.step === 1">
                 <div class="mt-2">
                     <h2 class="h5 mt-3">
                         <strong>@Loc["MerchandiseReturns.SelectProduct(s)"]</strong>
@@ -45,9 +62,12 @@
                                 <th>
                                     @Loc["MerchandiseReturns.ReturnReason"]
                                 </th>
-                                <th>
-                                    @Loc["MerchandiseReturns.ReturnAction"]
-                                </th>
+                                @if (!Model.HideRequestedAction)
+                                {
+                                    <th>
+                                        @Loc["MerchandiseReturns.ReturnAction"]
+                                    </th>
+                                }
                             </tr>
                             </thead>
                             <tbody>
@@ -58,11 +78,11 @@
                                 {
                                     var item = Model.Items[j];
                                     <td>
-                                        <div class="product">
+                                        <div class="product" v-pre>
                                             <a href="@Url.RouteUrl("Product", new { SeName = item.ProductSeName })">@item.ProductName</a>
                                             @if (!string.IsNullOrEmpty(item.AttributeInfo))
                                             {
-                                                <a id="attributes-btn" class="btn btn-sm btn-outline-info" data-bs-toggle="tooltip" data-bs-placement="right" data-bs-html="true" title="@Html.Raw(item.AttributeInfo)">Attributes</a>
+                                                <button type="button" id="attributes-btn" class="btn btn-sm btn-outline-info" data-bs-toggle="tooltip" data-bs-placement="right" data-bs-html="true" title="@Html.Raw(item.AttributeInfo)">Attributes</button>
                                             }
                                             @if (!string.IsNullOrEmpty(item.VendorName))
                                             {
@@ -71,7 +91,7 @@
                                                 </div>
                                             }
                                         </div>
-                                        <div class="unit-price">
+                                        <div class="unit-price" v-pre>
                                             @item.UnitPrice
                                         </div>
                                         <div class="quantity">
@@ -80,7 +100,7 @@
                                             <validation-provider tag="div" rules="required" v-slot="{ errors, classes }">
                                                 <select data-val-required="@(string.Format(Loc["Fields.IsRequired"], Loc["MerchandiseReturns.Products.Quantity"]))"
                                                         v-bind:class="[classes , 'form-select form-control']" v-model="merchandisereturns.quantity_@(item.Id)"
-                                                        ref="quantity@(item.Id)"
+                                                        ref="quantity@(item.Id)" v-on:change="merchandisereturns.loadOffers($event)"
                                                         asp-for="@Model.Items[j].Quantity">
                                                     @for (var i = 0; i <= item.Quantity; i++)
                                                     {
@@ -95,25 +115,50 @@
                                                 var reasonsSelectList = Model.AvailableReturnReasons.Select(x => new SelectListItem
                                                 {
                                                     Text = x.Name,
-                                                    Value = x.Id.ToString()
+                                                    Value = x.Id
                                                 }).ToList();
                                             }
-                                            <select asp-for="@Model.Items[j].MerchandiseReturnReasonId"
-                                                    asp-items="@reasonsSelectList" class="form-control form-select return-reasons">
-                                            </select>
+                                            @* nothing chosen at first: the first reason may ship free, and taken
+                                               for granted it made every return free *@
+                                            <validation-provider tag="div" v-slot="{ errors, classes }"
+                                                                 v-bind:rules="@(Model.AvailableReturnReasons.Any() ? $"Number(merchandisereturns.quantity_{item.Id}) > 0 ? 'required' : ''" : "''")">
+                                                <select asp-for="@Model.Items[j].MerchandiseReturnReasonId"
+                                                        asp-items="@reasonsSelectList" class="form-control form-select return-reasons"
+                                                        v-bind:class="classes"
+                                                        data-val-required="@(string.Format(Loc["Fields.IsRequired"], Loc["MerchandiseReturns.ReturnReason"]))"
+                                                        v-on:change="merchandisereturns.loadOffers($event)">
+                                                    <option value="">@Loc["MerchandiseReturns.ReturnReason.Select"]</option>
+                                                </select>
+                                                <span class="field-validation-error">{{ errors[0] }}</span>
+                                            </validation-provider>
                                         </div>
-                                        <div>
-                                            @{
-                                                var actionsSelectList = Model.AvailableReturnActions.Select(x => new SelectListItem
-                                                {
-                                                    Text = x.Name,
-                                                    Value = x.Id.ToString()
-                                                }).ToList();
-                                            }
-                                            <select asp-for="@Model.Items[j].MerchandiseReturnActionId"
-                                                    asp-items="@actionsSelectList" class="form-control form-select return-actions">
-                                            </select>
-                                        </div>
+                                        @if (!Model.HideRequestedAction)
+                                        {
+                                            <div>
+                                                @{
+                                                    var actionsSelectList = Model.AvailableReturnActions.Select(x => new SelectListItem
+                                                    {
+                                                        Text = x.Name,
+                                                        Value = x.Id
+                                                    }).ToList();
+                                                }
+                                                @* optional: left empty, the return names no action; it never changes the cost *@
+                                                <select asp-for="@Model.Items[j].MerchandiseReturnActionId"
+                                                        asp-items="@actionsSelectList" class="form-control form-select return-actions" v-pre>
+                                                    <option value="">@Loc["MerchandiseReturns.ReturnAction.Select"]</option>
+                                                </select>
+                                            </div>
+                                        }
+                                        @* checked on the server with the rest of the return: type, size, count, and
+                                           whether the reason chosen asks for one *@
+                                        @if (Model.AllowToUploadFiles)
+                                        {
+                                            <div class="return-photos mt-1">
+                                                <label class="form-label small mb-0" for="photos-@(item.Id)">@Loc["MerchandiseReturns.Photos"]</label>
+                                                <input type="file" class="form-control form-control-sm" id="photos-@(item.Id)" name="photos.@(item.Id)" multiple accept="@allowedPhotoTypes"/>
+                                                <small class="text-muted">@Loc["MerchandiseReturns.Photos.Hint"]</small>
+                                            </div>
+                                        }
                                     </td>
                                 }
                             </tr>
@@ -124,7 +169,7 @@
                 <div class="form-fields">
                     <div class="form-group">
                         <label asp-for="Comments" class="col-form-label">@Loc["MerchandiseReturns.Comments"]:</label>
-                        <textarea asp-for="Comments" class="form-control comment"></textarea>
+                        <textarea asp-for="Comments" class="form-control comment" v-pre></textarea>
                         <span asp-validation-for="Comments"></span>
                     </div>
                     @if (Model.ShowPickupAddress)
@@ -168,7 +213,7 @@
                                                         addressLine += ", " + address.CountryName;
                                                     }
 
-                                                    <option selected="@(!Model.NewAddressPreselected && Model.ExistingAddresses[0].Id == address.Id)" value="@(address.Id)">@(addressLine)</option>
+                                                    <option selected="@(!Model.NewAddressPreselected && Model.ExistingAddresses[0].Id == address.Id)" value="@(address.Id)" v-pre>@(addressLine)</option>
                                                 }
                                                 <option value="" selected="@Model.NewAddressPreselected">@Loc["MerchandiseReturns.NewAddress"]</option>
                                             </select>
@@ -216,11 +261,88 @@
                         }
                     }
                 </div>
-                <div class="row">
-                    <div class="col-12 btn-group mt-1 mb-1">
-                        <input type="submit" name="submit-return-request" class="btn btn-secondary submit-return-request-button" value="@Loc["MerchandiseReturns.Submit"]"/>
-                    </div>
+                <span class="field-validation-error d-block" v-if="merchandisereturns.itemsError">{{ merchandisereturns.itemsError }}</span>
+                <div class="mt-2" style="display: none" v-show="true">
+                    <button type="button" class="btn btn-secondary" v-on:click="validate().then(ok => ok && merchandisereturns.toMethod())">@Loc["MerchandiseReturns.Wizard.Next"]</button>
                 </div>
+                </section>
+                <section class="return-step return-step-method" v-show="merchandisereturns.step === 2">
+                @if (Model.ReturnShippingEnabled)
+                {
+                    @*
+                        The options depend on the items, reasons and actions chosen, so they are loaded once a
+                        quantity is chosen. Their names and descriptions are text bindings: they come from
+                        resources the admin edits and must never be compiled as a template. The form of an option
+                        comes from the server as HTML and is inserted, not compiled, under the option.
+                    *@
+                    <div class="return-shipping mt-3" v-if="merchandisereturns.offers.length">
+                        <h2 class="h5 mt-3">
+                            <strong>@Loc["MerchandiseReturns.ReturnShipping.Title"]</strong>
+                        </h2>
+                        @* asked for once the customer is at this step: the items step goes on without it *@
+                        <validation-provider tag="div" v-bind:rules="merchandisereturns.step >= 2 ? 'required' : ''" v-slot="{ errors }">
+                            <div class="form-check return-shipping-option" v-for="offer in merchandisereturns.offers" v-bind:key="merchandisereturns.offerKey(offer)">
+                                <input type="radio" class="form-check-input" name="ReturnShippingOffer"
+                                       v-bind:id="'returnshipping-offer-' + merchandisereturns.offerKey(offer)"
+                                       v-bind:value="merchandisereturns.offerKey(offer)"
+                                       v-model="merchandisereturns.selectedKey"
+                                       v-on:change="merchandisereturns.selectOffer(offer)"
+                                       data-val-required="@Loc["MerchandiseReturns.ReturnShipping.Choose"]"/>
+                                <label class="form-check-label" v-bind:for="'returnshipping-offer-' + merchandisereturns.offerKey(offer)">
+                                    <span class="name fw-bold">{{ offer.Name }}</span>
+                                    <span class="cost ms-2">{{ offer.Cost }}</span>
+                                    <span class="parcels ms-1 text-muted" v-if="offer.ParcelsText">{{ offer.ParcelsText }}</span>
+                                    <span class="description d-block text-muted" v-if="offer.Description">{{ offer.Description }}</span>
+                                </label>
+                                <div class="return-shipping-form mt-2"
+                                     v-if="merchandisereturns.selectedKey === merchandisereturns.offerKey(offer) && merchandisereturns.formHtml"
+                                     v-on:change="merchandisereturns.formError = ''"
+                                     v-html="merchandisereturns.formHtml"></div>
+                            </div>
+                            <span class="field-validation-error">{{ errors[0] }}</span>
+                            <span class="field-validation-error d-block" v-if="merchandisereturns.formError">{{ merchandisereturns.formError }}</span>
+                        </validation-provider>
+                        <template v-if="merchandisereturns.selectedOffer">
+                            <input type="hidden" name="ReturnShippingProvider" v-bind:value="merchandisereturns.selectedOffer.ProviderSystemName"/>
+                            <input type="hidden" name="ReturnShippingOption" v-bind:value="merchandisereturns.selectedOffer.OptionCode"/>
+                        </template>
+                    </div>
+                }
+                @* why the return could not be submitted as it is, e.g. a quantity another return took meanwhile *@
+                <span class="field-validation-error d-block" v-if="merchandisereturns.estimateError">{{ merchandisereturns.estimateError }}</span>
+                <div class="mt-2 d-flex gap-2" style="display: none" v-show="true">
+                    <button type="button" class="btn btn-outline-secondary" v-on:click="merchandisereturns.back()">@Loc["MerchandiseReturns.Wizard.Back"]</button>
+                    <button type="button" class="btn btn-secondary" v-on:click="validate().then(ok => ok && merchandisereturns.toSummary())">@Loc["MerchandiseReturns.Wizard.Next"]</button>
+                </div>
+                </section>
+                <section class="return-step return-step-summary" v-show="merchandisereturns.step === 3">
+                    @*
+                        Text bindings only: the product and method names come from the database and the providers.
+                        The amounts are worked out on the server as the refund will be.
+                    *@
+                    <div class="return-summary mt-3" style="display: none" v-show="true">
+                        <ul class="list-unstyled mb-2">
+                            <li v-for="line in merchandisereturns.summaryItems" v-bind:key="line.id">{{ line.quantity }} × {{ line.name }}</li>
+                        </ul>
+                        <p class="mb-2" v-if="merchandisereturns.selectedOffer">@Loc["MerchandiseReturns.ReturnShipping.Title"]: {{ merchandisereturns.selectedOffer.Name }}</p>
+                        <div class="return-estimate card" v-if="merchandisereturns.estimate">
+                            <div class="card-body">
+                                <h2 class="h6">@Loc["MerchandiseReturns.Estimate.Title"]</h2>
+                                <div>@Loc["MerchandiseReturns.Estimate.ItemsAmount"]: {{ merchandisereturns.estimate.ItemsAmount }}</div>
+                                <div>@Loc["MerchandiseReturns.Estimate.ReturnShippingCost"]: {{ merchandisereturns.estimate.ReturnShippingCost }}</div>
+                                <div class="fw-bold">@Loc["MerchandiseReturns.Estimate.Title"]: {{ merchandisereturns.estimate.Amount }}</div>
+                                <p class="return-refund-destination mt-2 mb-0" v-if="merchandisereturns.estimate.ToPaymentMethod">@Loc["MerchandiseReturns.Estimate.Destination"]</p>
+                                <small class="text-muted d-block">@Loc["MerchandiseReturns.Estimate.Note"]</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-12 d-flex gap-2 mt-2 mb-1">
+                            <button type="button" class="btn btn-outline-secondary" style="display: none" v-show="true" v-on:click="merchandisereturns.back()">@Loc["MerchandiseReturns.Wizard.Back"]</button>
+                            <input type="submit" name="submit-return-request" class="btn btn-secondary submit-return-request-button" value="@Loc["MerchandiseReturns.Submit"]" v-bind:disabled="merchandisereturns.submitting"/>
+                        </div>
+                    </div>
+                </section>
             </form>
         </validation-observer>
     }
@@ -233,5 +355,22 @@
 <script type="application/json" data-grand-vm="merchandiseReturn">@Json.Serialize(new {
                                                                     showPickupDate = Model.ShowPickupDate,
                                                                     pickupDate = Model.PickupDate?.ToString("yyyy-MM-dd"),
-                                                                    itemIds = Model.Items.Select(item => item.Id)
+                                                                    itemIds = Model.Items.Select(item => item.Id),
+                                                                    items = Model.Items.Select(item => new { id = item.Id, name = item.ProductName }),
+                                                                    photoReasonIds = Model.AvailableReturnReasons.Where(x => x.PhotoRequired).Select(x => x.Id),
+                                                                    photosRequired = Loc["MerchandiseReturns.Photos.Required"].Value,
+                                                                    photosInvalid = Loc["MerchandiseReturns.Photos.Invalid"].Value,
+                                                                    nothingChosen = Loc["MerchandiseReturns.NoItemsSubmitted"].Value,
+                                                                    photoTypes,
+                                                                    maxPhotoBytes = Model.MaxPhotoBytes,
+                                                                    maxPhotosPerItem = Model.MaxPhotosPerItem,
+                                                                    maxPhotosPerSubmit = Model.MaxPhotosPerSubmit,
+                                                                    estimateUrl = Url.RouteUrl("MerchandiseReturnEstimate", new { orderId = Model.OrderId }),
+                                                                    returnShipping = Model.ReturnShippingEnabled,
+                                                                    choosePoint = Model.ReturnShippingEnabled
+                                                                        ? Loc["MerchandiseReturns.ReturnShipping.InStore.ChoosePoint"].Value
+                                                                        : null,
+                                                                    offersUrl = Model.ReturnShippingEnabled
+                                                                        ? Url.RouteUrl("MerchandiseReturnShippingOffers", new { orderId = Model.OrderId })
+                                                                        : null
                                                                 })</script>

@@ -48,7 +48,6 @@
             @if (!string.IsNullOrEmpty(Model.Id))
             {
                 <div class="form-control-plaintext">@Model.Name</div>
-                <input asp-for="Name" type="hidden"/>
             }
             else
             {
@@ -110,7 +109,14 @@
             <div class="grand-reveal__body grand-fields">
                 <div class="grand-field" id="pnlAttachedDownload">
                     <div class="grand-field__control">
-                        <admin-input asp-for="AttachedDownloadId"/>
+                        @if (string.IsNullOrEmpty(Model.Id))
+                        {
+                            <div class="form-control-plaintext">@Loc["Admin.Catalog.SaveBeforeEdit"]</div>
+                        }
+                        else
+                        {
+                            <admin-input asp-for="AttachedDownloadId"/>
+                        }
                     </div>
                     <span asp-validation-for="AttachedDownloadId"></span>
                 </div>

@@ -13,17 +13,17 @@ public class LoginModel : BaseModel
     [MaxLength(FieldSizeLimits.EmailMaxLength)]
     [DataType(DataType.EmailAddress)]
     [GrandResourceDisplayName("Account.Login.Fields.Email")]
-    public string Email { get; set; }
+    public string? Email { get; set; }
 
     public bool UsernamesEnabled { get; set; }
 
     [MaxLength(FieldSizeLimits.NameMaxLength)]
     [GrandResourceDisplayName("Account.Login.Fields.UserName")]
-    public string Username { get; set; }
+    public string? Username { get; set; }
 
     [DataType(DataType.Password)]
     [GrandResourceDisplayName("Account.Login.Fields.Password")]
-    public string Password { get; set; }
+    public string? Password { get; set; }
 
     [GrandResourceDisplayName("Account.Login.Fields.RememberMe")]
     public bool RememberMe { get; set; }
@@ -35,5 +35,10 @@ public class LoginModel : BaseModel
     public bool SignedInWithoutAccess { get; set; }
 
     public bool DisplayCaptcha { get; set; }
+
+    /// <summary>Set by the server only: the store lets guests open their orders by a link</summary>
+    [BindNever]
+    public bool DisplayGuestOrderLink { get; set; }
+
     public ICaptchaValidModel Captcha { get; set; } = new CaptchaModel();
 }
