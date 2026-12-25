@@ -50,7 +50,7 @@ public class LiquidProduct : Drop
 
     public double OldPrice => _product.OldPrice;
 
-    public string? Flag => _product.Flag;
+    public string? Flag => _product.GetTranslation(x => x.Flag, _language.Id);
 
     public string ProductURLForCustomer => $"{url}/{_product.GetSeName(_language.Id)}";
 

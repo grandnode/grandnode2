@@ -528,6 +528,7 @@
                 <admin-textarea asp-for="@Model.Locales[item].ShortDescription"></admin-textarea>
             </admin-field>
             <admin-field asp-for="@Model.Locales[item].FullDescription" asp-template="Editor"/>
+            <admin-field asp-for="@Model.Locales[item].Flag"/>
             <admin-field asp-for="@Model.Locales[item].SafetyInformation">
                 <admin-textarea asp-for="@Model.Locales[item].SafetyInformation"></admin-textarea>
             </admin-field>
@@ -543,6 +544,7 @@
                 <admin-textarea asp-for="ShortDescription"></admin-textarea>
             </admin-field>
             <admin-field asp-for="FullDescription" asp-template="Editor"/>
+            <admin-field asp-for="Flag"/>
             <admin-field asp-for="SafetyInformation">
                 <admin-textarea asp-for="SafetyInformation"></admin-textarea>
             </admin-field>
@@ -552,7 +554,6 @@
 
 <admin-card>
     <div class="grand-fields grand-fields--2col">
-        <admin-field asp-for="Flag"/>
         <admin-field asp-for="AdminComment">
             <admin-textarea asp-for="AdminComment"></admin-textarea>
         </admin-field>
