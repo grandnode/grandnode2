@@ -225,7 +225,10 @@ public class MerchandiseReturnRefundService(
         quote.MaxAmount = Math.Max(0, Math.Min(quote.Amount, Left(transaction, refunded, rounding)));
         if (quote.MaxAmount <= 0)
         {
-            quote.Error = MerchandiseReturnErrors.NothingToRefund;
+            //a payment not taken yet has nothing to refund, but not because it was refunded already
+            quote.Error = transaction.PaidAmount > 0
+                ? MerchandiseReturnErrors.NothingToRefund
+                : MerchandiseReturnErrors.RefundNotAllowed;
             return (quote, transaction, rounding);
         }
 
@@ -388,7 +391,7 @@ public class MerchandiseReturnRefundService(
     }
 
     /// <summary>
-    ///     What is left to refund of the payment. The refunds of the order's other returns not settled yet are kept off
+    ///     What is left to refund of what was paid. The refunds of the order's other returns not settled yet are kept off
     ///     it, whether the transaction counts them already or not: what is left is never more than it is
     /// </summary>
     private static double Left(PaymentTransaction transaction, IEnumerable<MerchandiseReturn> refunded,
@@ -397,7 +400,7 @@ public class MerchandiseReturnRefundService(
         var underWay = refunded.Select(x => x.Refund).OfType<MerchandiseReturnRefund>()
             .Where(x => x.RefundedOnUtc == null && x.PaymentTransactionId == transaction.Id)
             .Sum(x => x.Amount);
-        return rounding.Round(transaction.TransactionAmount - transaction.RefundedAmount - underWay);
+        return rounding.Round(transaction.AmountLeftToRefund() - underWay);
     }
 
     private static string Format(double amount)

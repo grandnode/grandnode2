@@ -1,4 +1,5 @@
-﻿using Grand.Business.Catalog.Queries.Handlers;
+﻿using Grand.Business.Catalog.Events.Handlers.Cache;
+using Grand.Business.Catalog.Queries.Handlers;
 using Grand.Business.Catalog.Services.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Queries.Catalog;
@@ -13,7 +14,9 @@ using Grand.Domain.Discounts;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
+using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Configuration;
+using Grand.Infrastructure.Events;
 using Grand.Infrastructure.Tests.Caching;
 using Grand.Mediator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -39,8 +42,7 @@ public class DiscountServiceTests
     private Mock<IStoreContext> _storeContextMock;
     private GetDiscountUsageHistoryQueryHandler handler;
 
-    [TestInitialize]
-    public void InitializeTests()
+    public DiscountServiceTests()
     {
         _repository = new MongoDBRepositoryTest<Discount>();
         _discountCouponRepository = new MongoDBRepositoryTest<DiscountCoupon>();
@@ -58,7 +60,7 @@ public class DiscountServiceTests
         _discountProviderLoader = new DiscountProviderLoader(_discountProviders, _discountAmountProviders);
         _discountValidationService =
             new DiscountValidationService(_discountProviderLoader, _discountCouponRepository,
-                _discountUsageHistoryRepository);
+                _discountUsageHistoryRepository, _cacheBase);
         _dicountService = new DiscountService(_cacheBase, _repository, _discountCouponRepository,
             _discountUsageHistoryRepository, _mediatorMock.Object, new AccessControlConfig(),
             new MongoResourceLockTest());
@@ -120,7 +122,7 @@ public class DiscountServiceTests
 
         //Assert
         Assert.IsNotNull(_repository.Table.FirstOrDefault(x => x.Name == "test"));
-        Assert.AreEqual("test", _repository.Table.FirstOrDefault(x => x.Name == "test").Name);
+        Assert.AreEqual("test", _repository.Table.First(x => x.Name == "test").Name);
     }
 
     [TestMethod]
@@ -138,7 +140,7 @@ public class DiscountServiceTests
 
         //Assert
         Assert.IsNotNull(_repository.Table.FirstOrDefault(x => x.Name == "test2"));
-        Assert.AreEqual("test2", _repository.Table.FirstOrDefault(x => x.Name == "test2").Name);
+        Assert.AreEqual("test2", _repository.Table.First(x => x.Name == "test2").Name);
     }
 
     [TestMethod]
@@ -377,7 +379,7 @@ public class DiscountServiceTests
 
         //Assert
         Assert.IsNotNull(_discountCouponRepository.Table.FirstOrDefault(x => x.Id == discountCoupon.Id));
-        Assert.IsTrue(_discountCouponRepository.Table.FirstOrDefault(x => x.Id == discountCoupon.Id).Used);
+        Assert.IsTrue(_discountCouponRepository.Table.First(x => x.Id == discountCoupon.Id).Used);
     }
 
     [TestMethod]
@@ -407,9 +409,9 @@ public class DiscountServiceTests
         await _dicountService.CancelDiscount("123");
 
         //Assert
-        Assert.IsTrue(_discountUsageHistoryRepository.Table.FirstOrDefault(x => x.Id == discountUsageHistory.Id)
+        Assert.IsTrue(_discountUsageHistoryRepository.Table.First(x => x.Id == discountUsageHistory.Id)
             .Canceled);
-        Assert.IsFalse(_discountCouponRepository.Table.FirstOrDefault(x => x.Id == discountCoupon.Id).Used);
+        Assert.IsFalse(_discountCouponRepository.Table.First(x => x.Id == discountCoupon.Id).Used);
     }
 
     [TestMethod]
@@ -901,19 +903,38 @@ public class DiscountServiceTests
     }
 
     [TestMethod]
-    public async Task ValidateDiscountTest_NTimes_SeesUsageRecordedInTheScope()
+    public async Task ValidateDiscountTest_NTimes_SeesUsageOnceTheHistoryEventClearsTheCount()
     {
         //Arrange
         var discount = await InsertLimitedDiscount(DiscountLimitationType.NTimes, 1);
         //Act - order placement validates, records the usage, and the next order validates again
         var first = await _discountValidationService.ValidateDiscount(discount, new Customer(), new Store(),
             new Currency { CurrencyCode = "USD" });
-        await InsertUsage(discount.Id, "customer1");
+        var usage = new DiscountUsageHistory { DiscountId = discount.Id, CustomerId = "customer1", OrderId = "order" };
+        await _discountUsageHistoryRepository.InsertAsync(usage);
+        await new DiscountCacheEventHandler(_cacheBase).Handle(new EntityInserted<DiscountUsageHistory>(usage),
+            CancellationToken.None);
         var second = await _discountValidationService.ValidateDiscount(discount, new Customer(), new Store(),
             new Currency { CurrencyCode = "USD" });
         //Assert
         Assert.IsTrue(first.IsValid);
         Assert.IsFalse(second.IsValid);
+    }
+
+    [TestMethod]
+    public async Task ValidateDiscountTest_NTimes_CachesTheUsageCount()
+    {
+        //Arrange
+        var discount = await InsertLimitedDiscount(DiscountLimitationType.NTimes, 2);
+        await InsertUsage(discount.Id, "customer1");
+        //Act
+        var result = await _discountValidationService.ValidateDiscount(discount, new Customer(), new Store(),
+            new Currency { CurrencyCode = "USD" });
+        //Assert
+        Assert.IsTrue(result.IsValid);
+        Assert.IsTrue(_cacheBase.TryGet<int>(string.Format(CacheKey.DISCOUNTS_USED_TIMES_KEY, discount.Id),
+            out var usedTimes));
+        Assert.AreEqual(1, usedTimes);
     }
 
     [TestMethod]
@@ -969,7 +990,7 @@ public class DiscountServiceTests
         return coupon;
     }
 
-    private static DiscountUsageHistory Usage(Discount discount, string customerId = "c1", string couponCode = null)
+    private static DiscountUsageHistory Usage(Discount discount, string customerId = "c1", string? couponCode = null)
     {
         return new DiscountUsageHistory {
             DiscountId = discount.Id, CustomerId = customerId, CouponCode = couponCode,
@@ -1038,6 +1059,7 @@ public class DiscountServiceTests
 
         Assert.AreEqual(1, results.Count(x => x));
         var stored = await _discountCouponRepository.GetByIdAsync(coupon.Id);
+        Assert.IsNotNull(stored);
         Assert.IsTrue(stored.Used);
         Assert.AreEqual(1, stored.Qty);
     }
@@ -1054,6 +1076,7 @@ public class DiscountServiceTests
 
         Assert.AreEqual(0, UsageCount(discount));
         var stored = await _discountCouponRepository.GetByIdAsync(coupon.Id);
+        Assert.IsNotNull(stored);
         Assert.IsFalse(stored.Used);
         Assert.AreEqual(0, stored.Qty);
     }

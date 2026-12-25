@@ -30,6 +30,13 @@
             <admin-label asp-for="MerchandiseReturnStatusId" asp-display-hint="false" class="grand-fact__label"/>
             <div class="grand-fact__value">@Model.MerchandiseReturnStatusStr</div>
         </div>
+        @if (Model.ContractWithdrawal)
+        {
+            <div>
+                <admin-label asp-for="ContractWithdrawal" asp-display-hint="false" class="grand-fact__label"/>
+                <div class="grand-fact__value"><span class="badge text-bg-warning">@Loc["Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal.Value"]</span></div>
+            </div>
+        }
     </div>
 </admin-card>
 <admin-card>

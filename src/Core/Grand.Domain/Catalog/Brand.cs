@@ -31,6 +31,16 @@ public class Brand : BaseEntity, ITranslationEntity, ISlugEntity, IGroupLinkEnti
     public string? BottomDescription { get; set; }
 
     /// <summary>
+    ///     Gets or sets the manufacturer of the brand's products; an empty name means the brand name
+    /// </summary>
+    public SafetyContact? Manufacturer { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the responsible person in the EU, for a manufacturer established outside the EU
+    /// </summary>
+    public SafetyContact? ResponsiblePerson { get; set; }
+
+    /// <summary>
     ///     Gets or sets a value of used brand layout identifier
     /// </summary>
     [AuditReference(typeof(BrandLayout))]

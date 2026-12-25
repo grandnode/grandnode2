@@ -6,22 +6,17 @@ namespace Grand.Business.Customers.Events.Handlers;
 
 public class CustomerLoggedInEventHandler : INotificationHandler<CustomerLoggedInEvent>
 {
-    private readonly ICustomerService _customerService;
+    private readonly ICustomerLoginAttemptService _customerLoginAttemptService;
 
-    public CustomerLoggedInEventHandler(ICustomerService customerService)
+    public CustomerLoggedInEventHandler(ICustomerLoginAttemptService customerLoginAttemptService)
     {
-        _customerService = customerService;
+        _customerLoginAttemptService = customerLoginAttemptService;
     }
 
     public async Task Handle(CustomerLoggedInEvent notification, CancellationToken cancellationToken)
     {
-        if (notification.Customer != null)
-        {
-            //save last login date
-            notification.Customer.FailedLoginAttempts = 0;
-            notification.Customer.CannotLoginUntilDateUtc = null;
-            notification.Customer.LastLoginDateUtc = DateTime.UtcNow;
-            await _customerService.UpdateCustomerLastLoginDate(notification.Customer);
-        }
+        if (notification.Customer == null) return;
+
+        await _customerLoginAttemptService.SignedIn(notification.Customer);
     }
 }

@@ -39,8 +39,7 @@ public class ProductControllerPreviewTests
     private Mock<IGuestCustomerPersistence> _guestPersistenceMock;
     private Mock<IRecentlyViewedProductsService> _recentlyViewedMock;
 
-    [TestInitialize]
-    public void Init()
+    public ProductControllerPreviewTests()
     {
         _customer = new Customer { Id = "c1" };
         var store = new Grand.Domain.Stores.Store { Id = "s1" };
@@ -69,17 +68,18 @@ public class ProductControllerPreviewTests
             .ReturnsAsync(new ProductDetailsModel());
         _mediatorMock.Setup(x => x.Send(It.IsAny<GetProductLayoutViewPath>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync("ProductLayout.Simple");
+        var catalogSettings = new CatalogSettings { AllowViewUnpublishedProductPage = false };
+        _mediatorMock.AnswerStorefrontProduct(_productServiceMock.Object, contextAccessorMock.Object,
+            _aclServiceMock.Object, _permissionServiceMock.Object, catalogSettings);
 
         _controller = new ProductController(
             _productServiceMock.Object,
             contextAccessorMock.Object,
             new Mock<IRequestTranslationService>().Object,
             _recentlyViewedMock.Object,
-            new Mock<IShoppingCartService>().Object,
-            _aclServiceMock.Object,
             _permissionServiceMock.Object,
             _mediatorMock.Object,
-            new CatalogSettings { AllowViewUnpublishedProductPage = false },
+            catalogSettings,
             new CaptchaSettings(),
             _guestPersistenceMock.Object,
             new Mock<ILogger<ProductController>>().Object) {

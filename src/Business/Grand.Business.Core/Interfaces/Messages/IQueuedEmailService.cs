@@ -18,6 +18,12 @@ public interface IQueuedEmailService
     Task UpdateQueuedEmail(QueuedEmail queuedEmail);
 
     /// <summary>
+    ///     Updates what a try of sending a queued email changes: its tries, sent date and next try date
+    /// </summary>
+    /// <param name="queuedEmail">Queued email</param>
+    Task UpdateSendTry(QueuedEmail queuedEmail);
+
+    /// <summary>
     ///     Deleted a queued email and its invoice
     /// </summary>
     /// <param name="queuedEmail">Queued email</param>
@@ -83,4 +89,12 @@ public interface IQueuedEmailService
     ///     Delete all queued emails and their invoices
     /// </summary>
     Task DeleteAllEmails();
+
+    /// <summary>
+    ///     Deletes the emails, and their invoices, sent before the date or created before it and given up after all
+    ///     tries; an email still waiting to be sent is kept
+    /// </summary>
+    /// <param name="olderThanUtc">Date (UTC) before which an email was sent; a given-up email counts from its created date</param>
+    /// <param name="maxSendTries">Tries after which the sending of an email is given up</param>
+    Task DeleteSentOrFailedOlderThan(DateTime olderThanUtc, int maxSendTries);
 }

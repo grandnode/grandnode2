@@ -1,6 +1,7 @@
 using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Domain.Permissions;
 using Grand.Infrastructure;
+using Grand.Web.Common.Extensions;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Filters;
 using Grand.Web.Common.Security.Authorization;
@@ -50,7 +51,7 @@ public class PaymentBrainTreeController : BasePaymentController
     ///     The store the current store manager is bound to. AuthorizeStore already rejects a
     ///     customer without one, so this is never empty here.
     /// </summary>
-    private string CurrentStoreId => _contextAccessor.WorkContext.CurrentCustomer.StaffStoreId;
+    private string CurrentStoreId => _contextAccessor.WorkContext.PanelStoreId();
 
     #endregion
 
@@ -61,7 +62,6 @@ public class PaymentBrainTreeController : BasePaymentController
         var brainTreePaymentSettings = await _settingService.LoadSetting<BrainTreePaymentSettings>(CurrentStoreId);
 
         var model = new ConfigurationModel {
-            Use3DS = brainTreePaymentSettings.Use3DS,
             UseSandBox = brainTreePaymentSettings.UseSandBox,
             PublicKey = brainTreePaymentSettings.PublicKey,
             PrivateKey = brainTreePaymentSettings.PrivateKey,
@@ -84,7 +84,6 @@ public class PaymentBrainTreeController : BasePaymentController
         var brainTreePaymentSettings = await _settingService.LoadSetting<BrainTreePaymentSettings>(CurrentStoreId);
 
         //save settings
-        brainTreePaymentSettings.Use3DS = model.Use3DS;
         brainTreePaymentSettings.UseSandBox = model.UseSandBox;
         brainTreePaymentSettings.PublicKey = model.PublicKey;
         brainTreePaymentSettings.PrivateKey = model.PrivateKey;

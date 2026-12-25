@@ -141,7 +141,13 @@ public abstract class BaseCategoryController(
 
         if (ModelState.IsValid)
         {
-            if (scope.DefaultStoreId is not null) model.Stores = [scope.DefaultStoreId];
+            if (scope.DefaultStoreId is not null)
+            {
+                model.Stores = [scope.DefaultStoreId];
+                //the store form does not show the customer groups: the stored ones stay
+                model.CustomerGroups = category.CustomerGroups.ToArray();
+            }
+
             category = await categoryViewModelService.UpdateCategoryModel(category, model);
             Success(translationService.GetResource("Admin.Catalog.Categories.Updated"));
             if (continueEditing)
@@ -292,6 +298,7 @@ public abstract class BaseCategoryController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ProductUpdate(CategoryModel.CategoryProductModel model)
     {
         var product = await productService.GetProductById(model.ProductId);
@@ -308,6 +315,7 @@ public abstract class BaseCategoryController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ProductDelete(CategoryModel.CategoryProductModel model)
     {
         var product = await productService.GetProductById(model.ProductId);

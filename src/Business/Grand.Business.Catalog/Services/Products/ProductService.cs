@@ -34,10 +34,12 @@ public class ProductService : IProductService
         IAclService aclService,
         IResourceLock resourceLock,
         StockLedger stockLedger,
-        IProductUnitService productUnitService
+        IProductUnitService productUnitService,
+        IProductPriceHistoryService productPriceHistoryService
     )
     {
         _productUnitService = productUnitService;
+        _productPriceHistoryService = productPriceHistoryService;
         _cacheBase = cacheBase;
         _productRepository = productRepository;
         _mediator = mediator;
@@ -59,6 +61,7 @@ public class ProductService : IProductService
     private readonly IResourceLock _resourceLock;
     private readonly StockLedger _stockLedger;
     private readonly IProductUnitService _productUnitService;
+    private readonly IProductPriceHistoryService _productPriceHistoryService;
 
     #endregion
 
@@ -322,9 +325,14 @@ public class ProductService : IProductService
             .Set(x => x.RecurringTotalCycles, product.RecurringTotalCycles)
             .Set(x => x.RequiredProductIds, product.RequiredProductIds)
             .Set(x => x.RequireOtherProducts, product.RequireOtherProducts)
+            .Set(x => x.ReservationHorizonDays, product.ReservationHorizonDays)
+            .Set(x => x.ReservationLeadTimeHours, product.ReservationLeadTimeHours)
+            .Set(x => x.ReservationMaximumDays, product.ReservationMaximumDays)
+            .Set(x => x.ReservationMinimumDays, product.ReservationMinimumDays)
             .Set(x => x.SampleDownloadId, product.SampleDownloadId)
             .Set(x => x.SeName, product.SeName)
             .Set(x => x.ShipSeparately, product.ShipSeparately)
+            .Set(x => x.SafetyInformation, product.SafetyInformation)
             .Set(x => x.ShortDescription, product.ShortDescription)
             .Set(x => x.ShowOnHomePage, product.ShowOnHomePage)
             .Set(x => x.BestSeller, product.BestSeller)
@@ -357,6 +365,10 @@ public class ProductService : IProductService
                 .Set(x => x.ReservedQuantity, product.ReservedQuantity);
 
         await _productRepository.UpdateOneAsync(x => x.Id == product.Id, update);
+
+        //the stored price is the one that applied until now
+        if (!oldProduct.Price.Equals(product.Price))
+            await _productPriceHistoryService.InsertPriceChange(product.Id, oldProduct.Price, product.Price);
 
         //another inventory method, warehouse mode or warehouse puts the stock in other buckets: their history starts
         //again
@@ -486,7 +498,7 @@ public class ProductService : IProductService
     /// <param name="ignoreAcl">Ignore acl</param>
     /// <param name="ignoreStore">Ignore store</param>
     /// <returns>Product number</returns>
-    public virtual int GetCategoryProductNumber(Customer customer, IList<string>? categoryIds = null,
+    public virtual async Task<int> GetCategoryProductNumber(Customer customer, IList<string>? categoryIds = null,
         string storeId = "", bool ignoreAcl = true, bool ignoreStore = true)
     {
         //validate "categoryIds" parameter
@@ -517,7 +529,7 @@ public class ProductService : IProductService
                     where !p.LimitedToStores || p.Stores.Contains(storeId)
                     select p;
 
-        return Convert.ToInt32(query.Count());
+        return await _productRepository.CountAsync(query);
     }
 
     /// <summary>
@@ -664,33 +676,28 @@ public class ProductService : IProductService
     {
         ArgumentNullException.ThrowIfNull(access);
 
-        var query = from p in _productRepository.Table
-                    select p;
+        if (string.IsNullOrEmpty(parentGroupedProductId))
+            return new List<Product>();
 
-        query = query.Where(p => p.ParentGroupedProductId == parentGroupedProductId);
+        //the identifiers are cached for every viewer; availability, ACL, publishing and vendor are checked
+        //against the cached products on each call
+        var productIds = await _cacheBase.GetAsync(
+            string.Format(CacheKey.PRODUCTS_ASSOCIATED_KEY, parentGroupedProductId), async () =>
+            {
+                var query = _productRepository.Table
+                    .Where(p => p.ParentGroupedProductId == parentGroupedProductId)
+                    .OrderBy(p => p.DisplayOrder)
+                    .Select(p => p.Id);
+                return await _productRepository.ToListAsync(query);
+            });
 
-        if (!access.ShowHidden) query = query.Where(p => p.Published);
-        if (!access.ShowHidden)
-        {
-            var nowUtc = DateTime.UtcNow;
-            //available dates
-            query = query.Where(p =>
-                (p.AvailableStartDateTimeUtc == null || p.AvailableStartDateTimeUtc < nowUtc) &&
-                (p.AvailableEndDateTimeUtc == null || p.AvailableEndDateTimeUtc > nowUtc));
-        }
+        var products = await GetProductsByIds(productIds.ToArray(), access);
 
-        //vendor filtering
-        if (!string.IsNullOrEmpty(vendorId)) query = query.Where(p => p.VendorId == vendorId);
-
-        var products = query.OrderBy(x => x.DisplayOrder).ToList();
-
-        //ACL mapping
-        if (!access.ShowHidden)
-            products = products.Where(x => _aclService.Authorize(x, access.Customer)).ToList();
-        //Store acl
-        products = products.Where(x => _aclService.Authorize(x, access.StoreId)).ToList();
-
-        return await Task.FromResult(products);
+        //a product that has left this grouped product since the identifiers were cached is skipped
+        return products.Where(p =>
+            p.ParentGroupedProductId == parentGroupedProductId &&
+            (access.ShowHidden || p.Published) &&
+            (string.IsNullOrEmpty(vendorId) || p.VendorId == vendorId)).ToList();
     }
 
     /// <summary>
@@ -717,7 +724,8 @@ public class ProductService : IProductService
 
         await _productRepository.UpdateManyAsync(x => x.Id == product.Id, update);
 
-        await _mediator.Publish(new ProductChangedEvent(product.Id));
+        //the product may have left another grouped product, which the event cannot name
+        await _mediator.Publish(new ProductChangedEvent(product.Id, listsChanged: true));
 
         //event notification
         await _mediator.EntityUpdated(product);
@@ -1243,30 +1251,38 @@ public class ProductService : IProductService
     {
         ArgumentNullException.ThrowIfNull(pwi);
 
-        await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
+        try
         {
-            var product = await _productRepository.GetByIdAsync(productId);
-            var row = product?.ProductWarehouseInventory.FirstOrDefault(x => x.Id == pwi.Id);
-            if (product == null || row == null)
-                return;
-
-            if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && product.UseMultipleWarehouses)
+            await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
             {
-                //the stock the row holds leaves the journal first, so the history keeps adding up
-                if (row.StockQuantity != 0)
-                    await _stockLedger.Apply(product, [
-                        new StockChange([], row.WarehouseId, -row.StockQuantity, false,
-                            InventoryMovementType.Adjustment,
-                            new StockSource(nameof(Product), productId, Comment: "Warehouse row removed"))
-                    ]);
+                var product = await _productRepository.GetByIdAsync(productId);
+                var row = product?.ProductWarehouseInventory.FirstOrDefault(x => x.Id == pwi.Id);
+                if (product == null || row == null)
+                    return;
 
-                product.ProductWarehouseInventory.Remove(row);
-                await _stockLedger.RecomputeSums(product);
+                if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && product.UseMultipleWarehouses)
+                {
+                    //the stock the row holds leaves the journal first, so the history keeps adding up
+                    if (row.StockQuantity != 0)
+                        await _stockLedger.Apply(product, [
+                            new StockChange([], row.WarehouseId, -row.StockQuantity, false,
+                                InventoryMovementType.Adjustment,
+                                new StockSource(nameof(Product), productId, Comment: "Warehouse row removed"))
+                        ]);
+
+                    product.ProductWarehouseInventory.Remove(row);
+                    await _stockLedger.RecomputeSums(product);
+                }
+                else
+                {
+                    await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductWarehouseInventory, x => x.Id == pwi.Id);
+                }
             }
-            else
-            {
-                await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductWarehouseInventory, x => x.Id == pwi.Id);
-            }
+        }
+        finally
+        {
+            //the stock is written once the ledger ran, so its subscribers are told even if something failed after
+            await _stockLedger.SendNotifications();
         }
 
         await _mediator.Publish(new ProductChangedEvent(productId));

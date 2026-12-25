@@ -77,6 +77,10 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
             await _auctionService.CancelBidByOrder(request.Order.Id);
         }
 
+        //return back the amount taken from gift vouchers; also for an order set to Cancelled by a status change,
+        //which skipped the cancel, while one cancelled the regular way has nothing left to return
+        await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order }, cancellationToken);
+
         //deactivate gift vouchers
         if (_orderSettings.DeactivateGiftVouchersAfterDeletingOrder)
             await _mediator.Send(

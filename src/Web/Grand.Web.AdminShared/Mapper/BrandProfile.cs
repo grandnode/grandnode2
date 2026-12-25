@@ -27,6 +27,10 @@ public class BrandProfile : Profile, IAutoMapperProfile
             .ForMember(dest => dest.CreatedOnUtc, mo => mo.Ignore())
             .ForMember(dest => dest.UpdatedOnUtc, mo => mo.Ignore())
             .ForMember(dest => dest.AppliedDiscounts, mo => mo.Ignore());
+
+        CreateMap<SafetyContact, SafetyContactModel>();
+
+        CreateMap<SafetyContactModel, SafetyContact>();
     }
 
     public int Order => 0;

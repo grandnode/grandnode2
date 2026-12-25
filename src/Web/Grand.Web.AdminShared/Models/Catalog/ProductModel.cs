@@ -62,6 +62,10 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.FullDescription")]
     public string? FullDescription { get; set; }
 
+    [NoHtml]
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.SafetyInformation")]
+    public string? SafetyInformation { get; set; }
+
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Flag")]
     public string? Flag { get; set; }
 
@@ -178,8 +182,26 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.RecurringTotalCycles")]
     public int RecurringTotalCycles { get; set; }
 
-    //calendar
-    public GenerateCalendarModel CalendarModel { get; set; } = new();
+    //reservation
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Interval")]
+    public int Interval { get; set; } = 1;
+
+    public int IntervalUnitId { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.IncBothDate")]
+    public bool IncBothDate { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays")]
+    public int ReservationMinimumDays { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays")]
+    public int ReservationMaximumDays { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours")]
+    public int ReservationLeadTimeHours { get; set; }
+
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays")]
+    public int ReservationHorizonDays { get; set; }
 
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.IsShipEnabled")]
     public bool IsShipEnabled { get; set; }
@@ -439,6 +461,10 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     //copy product
     public CopyProductModel CopyProductModel { get; set; } = new();
 
+    //the filters of the calendar grid, read by its own requests; never saved with the product
+    [BindNever]
+    public ReservationListModel ReservationList { get; set; } = new();
+
     //ACL (customer groups)
     [UIHint("CustomerGroups")]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.LimitedToGroups")]
@@ -506,6 +532,7 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
         public string? CustomName { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.SpecificationAttributes.Fields.CustomValue")]
+        [SanitizeHtml]
         public string? CustomValue { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.SpecificationAttributes.Fields.AllowFiltering")]
@@ -784,6 +811,30 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
         public string? OrderId { get; set; }
         public string? ProductId { get; set; }
         public string? Duration { get; set; }
+        public int? OrderNumber { get; set; }
+        public int State { get; set; }
+        public DateTime? HeldUntil { get; set; }
+        public string? BlockedNote { get; set; }
+    }
+
+    public class ReservationListModel : BaseModel
+    {
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.StartDate")]
+        [UIHint("DateNullable")]
+        public DateTime? SearchFrom { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.EndDate")]
+        [UIHint("DateNullable")]
+        public DateTime? SearchTo { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Calendar.State")]
+        public int? SearchState { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Resource")]
+        public string? SearchResource { get; set; }
+
+        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Parameter")]
+        public string? SearchParameter { get; set; }
     }
 
     public class BidModel : BaseEntityModel
@@ -801,11 +852,8 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     {
         public GenerateCalendarModel()
         {
-            Interval = 1;
             Quantity = 1;
         }
-
-        public string? ProductId { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.StartDate")]
         [UIHint("DateNullable")]
@@ -822,14 +870,6 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
         [UIHint("Time")]
         [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.EndTime")]
         public DateTime EndTime { get; set; }
-
-        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Interval")]
-        public int Interval { get; set; } = 1;
-
-        public int IntervalUnit { get; set; }
-
-        [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.IncBothDate")]
-        public bool IncBothDate { get; set; }
 
         [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Calendar.Quantity")]
         public int Quantity { get; set; }
@@ -1112,6 +1152,10 @@ public class ProductLocalizedModel : ILocalizedModelLocal, ISlugModelLocal
     [SanitizeHtml]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.FullDescription")]
     public string? FullDescription { get; set; }
+
+    [NoHtml]
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.SafetyInformation")]
+    public string? SafetyInformation { get; set; }
 
     [NoHtml]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.MetaKeywords")]

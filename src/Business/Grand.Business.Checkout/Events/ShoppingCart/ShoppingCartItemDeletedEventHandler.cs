@@ -22,9 +22,7 @@ public class ShoppingCartItemDeletedEventHandler : INotificationHandler<EntityDe
         if ((notification.Entity.RentalStartDateUtc.HasValue && notification.Entity.RentalEndDateUtc.HasValue) ||
             !string.IsNullOrEmpty(notification.Entity.ReservationId))
         {
-            var reserved =
-                await _productReservationService.GetCustomerReservationsHelperBySciId(notification.Entity.Id);
-            foreach (var res in reserved) await _productReservationService.DeleteCustomerReservationsHelper(res);
+            await _productReservationService.ReleaseHolds(notification.Entity);
         }
     }
 }

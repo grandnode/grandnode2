@@ -20,8 +20,8 @@ namespace Payments.BrainTree;
 
 public class BrainTreePaymentProvider : IPaymentProvider
 {
-    private static readonly string[] CardSessionKeys =
-        ["CardNonce", "CardholderName", "CardNumber", "ExpireMonth", "ExpireYear", "CardCode"];
+    //card data is collected by Braintree Hosted Fields only, so the session holds the nonce and nothing else
+    private const string CardNonceSessionKey = "CardNonce";
 
     private readonly BrainTreePaymentSettings _brainTreePaymentSettings;
     private readonly IContextAccessor _contextAccessor;
@@ -49,6 +49,10 @@ public class BrainTreePaymentProvider : IPaymentProvider
         _brainTreePaymentSettings = brainTreePaymentSettings;
     }
 
+    //the card is entered and paid for within the storefront's checkout requests
+    private ISession Session => _httpContextAccessor.HttpContext?.Session
+                                ?? throw new InvalidOperationException("BrainTree keeps the card nonce in the session of a checkout request");
+
     public Task<string> GetControllerRouteName()
     {
         return Task.FromResult("Plugin.PaymentBrainTree");
@@ -58,27 +62,17 @@ public class BrainTreePaymentProvider : IPaymentProvider
     ///     Init a process a payment transaction
     /// </summary>
     /// <returns>Payment transaction</returns>
-    public async Task<PaymentTransaction> InitPaymentTransaction()
+    public async Task<PaymentTransaction?> InitPaymentTransaction()
     {
-        return await Task.FromResult<PaymentTransaction>(null);
+        return await Task.FromResult<PaymentTransaction?>(null);
     }
 
     public async Task<IList<string>> ValidatePaymentForm(IDictionary<string, string> model)
     {
         var warnings = new List<string>();
         //validate
-        var validator = new PaymentInfoValidator(_brainTreePaymentSettings, _translationService);
+        var validator = new PaymentInfoValidator(_translationService);
         var paymentInfoModel = new PaymentInfoModel();
-        if (model.TryGetValue("CardholderName", out var cardholderName))
-            paymentInfoModel.CardholderName = cardholderName;
-        if (model.TryGetValue("CardNumber", out var cardNumber))
-            paymentInfoModel.CardNumber = cardNumber;
-        if (model.TryGetValue("CardCode", out var cardCode))
-            paymentInfoModel.CardCode = cardCode;
-        if (model.TryGetValue("ExpireMonth", out var expireMonth))
-            paymentInfoModel.ExpireMonth = expireMonth;
-        if (model.TryGetValue("ExpireYear", out var expireYear))
-            paymentInfoModel.ExpireYear = expireYear;
         if (model.TryGetValue("CardNonce", out var cardNonce))
             paymentInfoModel.CardNonce = cardNonce;
 
@@ -88,28 +82,12 @@ public class BrainTreePaymentProvider : IPaymentProvider
         return await Task.FromResult(warnings);
     }
 
-    public async Task<PaymentTransaction> SavePaymentInfo(IDictionary<string, string> model)
+    public async Task<PaymentTransaction?> SavePaymentInfo(IDictionary<string, string> model)
     {
         if (model.TryGetValue("CardNonce", out var cardNonce) && !StringValues.IsNullOrEmpty(cardNonce))
-            _httpContextAccessor.HttpContext!.Session.SetString("CardNonce", cardNonce);
+            Session.SetString(CardNonceSessionKey, cardNonce);
 
-        if (model.TryGetValue("CardholderName", out var cardholderName) &&
-            !StringValues.IsNullOrEmpty(cardholderName))
-            _httpContextAccessor.HttpContext!.Session.SetString("CardholderName", cardholderName);
-
-        if (model.TryGetValue("CardNumber", out var cardNumber) && !StringValues.IsNullOrEmpty(cardNumber))
-            _httpContextAccessor.HttpContext!.Session.SetString("CardNumber", cardNumber);
-
-        if (model.TryGetValue("ExpireMonth", out var expireMonth) && !StringValues.IsNullOrEmpty(expireMonth))
-            _httpContextAccessor.HttpContext!.Session.SetString("ExpireMonth", expireMonth);
-
-        if (model.TryGetValue("ExpireYear", out var expireYear) && !StringValues.IsNullOrEmpty(expireYear))
-            _httpContextAccessor.HttpContext!.Session.SetString("ExpireYear", expireYear);
-
-        if (model.TryGetValue("CardCode", out var creditCardCvv2) && !StringValues.IsNullOrEmpty(creditCardCvv2))
-            _httpContextAccessor.HttpContext!.Session.SetString("CardCode", creditCardCvv2);
-
-        return await Task.FromResult<PaymentTransaction>(null);
+        return await Task.FromResult<PaymentTransaction?>(null);
     }
 
     /// <summary>
@@ -121,7 +99,10 @@ public class BrainTreePaymentProvider : IPaymentProvider
         var processPaymentResult = new ProcessPaymentResult();
 
         //get customer
-        var customer = await _customerService.GetCustomerById(paymentTransaction.CustomerId);
+        var customer = await _customerService.GetCustomerById(paymentTransaction.CustomerId)
+                       ?? throw new InvalidOperationException("The customer of the payment transaction does not exist");
+        var billingAddress = customer.BillingAddress
+                             ?? throw new InvalidOperationException("BrainTree needs the customer's billing address");
 
         //get settings
         var useSandBox = _brainTreePaymentSettings.UseSandBox;
@@ -137,37 +118,22 @@ public class BrainTreePaymentProvider : IPaymentProvider
             PrivateKey = privateKey,
         };
 
-        //new transaction request
+        //new transaction request, paid with the nonce of the card verified by 3D Secure
+        var session = Session;
         var transactionRequest = new TransactionRequest {
-            Amount = Convert.ToDecimal(paymentTransaction.TransactionAmount)
+            Amount = Convert.ToDecimal(paymentTransaction.TransactionAmount),
+            PaymentMethodNonce = session.GetString(CardNonceSessionKey)
         };
 
-        var session = _httpContextAccessor.HttpContext!.Session;
-        if (_brainTreePaymentSettings.Use3DS)
-        {
-            transactionRequest.PaymentMethodNonce = session.GetString("CardNonce")!;
-        }
-        else
-        {
-            //transaction credit card request
-            var transactionCreditCardRequest = new TransactionCreditCardRequest {
-                Number = session.GetString("CardNumber")!,
-                CVV = session.GetString("CardCode")!,
-                ExpirationDate = session.GetString("ExpireMonth")! + "/" + session.GetString("ExpireYear")!
-            };
-            transactionRequest.CreditCard = transactionCreditCardRequest;
-        }
-
-        //card data is used once, so it leaves the session before the gateway is called, whatever the result
-        foreach (var key in CardSessionKeys)
-            session.Remove(key);
+        //the nonce is used once, so it leaves the session before the gateway is called, whatever the result
+        session.Remove(CardNonceSessionKey);
 
         //address request
         var addressRequest = new AddressRequest {
-            FirstName = customer.BillingAddress.FirstName,
-            LastName = customer.BillingAddress.LastName,
-            StreetAddress = customer.BillingAddress.Address1,
-            PostalCode = customer.BillingAddress.ZipPostalCode
+            FirstName = billingAddress.FirstName,
+            LastName = billingAddress.LastName,
+            StreetAddress = billingAddress.Address1,
+            PostalCode = billingAddress.ZipPostalCode
         };
         transactionRequest.BillingAddress = addressRequest;
         transactionRequest.CurrencyIsoCode = paymentTransaction.CurrencyCode;

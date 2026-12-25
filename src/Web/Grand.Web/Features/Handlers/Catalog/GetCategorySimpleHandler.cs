@@ -121,13 +121,21 @@ public class GetCategorySimpleHandler : IRequestHandler<GetCategorySimple, IList
             //product number for each category
             if (_catalogSettings.ShowCategoryProductNumber)
             {
-                var categoryIds = new List<string> { category.Id };
-                //include subcategories
-                if (_catalogSettings.ShowCategoryProductNumberIncludingSubcategories)
-                    categoryIds.AddRange(await _mediator.Send(new GetChildCategoryIds
-                        { Customer = request.Customer, Store = request.Store, ParentCategoryId = category.Id }));
-                categoryModel.NumberOfProducts = _productService.GetCategoryProductNumber(request.Customer, categoryIds,
-                    request.Store.Id, _accessControlConfig.IgnoreAcl, _accessControlConfig.IgnoreStoreLimitations);
+                var productNumberCacheKey = string.Format(CacheKeyConst.CATEGORY_PRODUCT_NUMBER_MODEL_KEY,
+                    category.Id,
+                    _accessControlConfig.GetCustomerGroupsCacheKey(request.Customer),
+                    request.Store.Id,
+                    _catalogSettings.ShowCategoryProductNumberIncludingSubcategories);
+                categoryModel.NumberOfProducts = await _cacheBase.GetAsync(productNumberCacheKey, async () =>
+                {
+                    var categoryIds = new List<string> { category.Id };
+                    //include subcategories
+                    if (_catalogSettings.ShowCategoryProductNumberIncludingSubcategories)
+                        categoryIds.AddRange(await _mediator.Send(new GetChildCategoryIds
+                            { Customer = request.Customer, Store = request.Store, ParentCategoryId = category.Id }));
+                    return await _productService.GetCategoryProductNumber(request.Customer, categoryIds,
+                        request.Store.Id, _accessControlConfig.IgnoreAcl, _accessControlConfig.IgnoreStoreLimitations);
+                });
             }
 
             if (loadSubCategories)

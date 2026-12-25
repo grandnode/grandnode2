@@ -191,6 +191,49 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
     }
 
     /// <summary>
+    ///     Sends the acknowledgement of a withdrawal from the contract to the address the withdrawal named
+    /// </summary>
+    /// <param name="merchandiseReturn">The return the withdrawal saved</param>
+    /// <param name="order">Order</param>
+    /// <param name="email">The order's address the withdrawal named for the acknowledgement</param>
+    /// <param name="languageId">Language identifier</param>
+    /// <param name="host">Host of the storefront request</param>
+    public virtual async Task<int> SendContractWithdrawalCustomerMessage(MerchandiseReturn merchandiseReturn,
+        Order order, string email, string? languageId, DomainHost? host = null)
+    {
+        ArgumentNullException.ThrowIfNull(merchandiseReturn);
+        ArgumentNullException.ThrowIfNull(order);
+
+        var store = await _messageLookupService.GetStore(order.StoreId);
+        var language = await _messageLookupService.EnsureLanguageIsActive(languageId, store.Id);
+
+        var messageTemplate =
+            await _messageLookupService.GetMessageTemplate(MessageTemplateNames.SendContractWithdrawalCustomerMessage,
+                store.Id);
+        if (messageTemplate == null)
+            return 0;
+
+        //email account
+        var emailAccount = await _messageLookupService.GetEmailAccountOfMessageTemplate(messageTemplate, language.Id);
+
+        var customer = await _mediator.Send(new GetCustomerByIdQuery { Id = merchandiseReturn.CustomerId });
+
+        host = store.LinkHost(host);
+        var builder = new LiquidObjectBuilder(_mediator);
+        builder.AddStoreTokens(store, language, emailAccount);
+        builder.AddCustomerTokensIfNotNull(customer, store, host, language);
+        builder.AddMerchandiseReturnTokens(merchandiseReturn, store, host, order, language);
+        var liquidObject = await builder.BuildAsync();
+        //event notification
+        await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
+
+        return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
+            language.Id, liquidObject,
+            email, order.BillingAddress?.FirstName,
+            reference: Reference.MerchandiseReturn, objectId: merchandiseReturn.Id);
+    }
+
+    /// <summary>
     ///     Sends a new merchandise return note added notification to a customer
     /// </summary>
     /// <param name="merchandiseReturn">Merchandise return</param>

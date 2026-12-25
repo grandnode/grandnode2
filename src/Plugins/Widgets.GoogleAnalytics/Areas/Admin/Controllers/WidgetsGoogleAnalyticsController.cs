@@ -37,7 +37,6 @@ public class WidgetsGoogleAnalyticsController : BaseAdminPluginController
             EcommerceScript = googleAnalyticsSettings.EcommerceScript,
             EcommerceDetailScript = googleAnalyticsSettings.EcommerceDetailScript,
             IncludingTax = googleAnalyticsSettings.IncludingTax,
-            AllowToDisableConsentCookie = googleAnalyticsSettings.AllowToDisableConsentCookie,
             ConsentDefaultState = googleAnalyticsSettings.ConsentDefaultState,
             ConsentName = googleAnalyticsSettings.ConsentName,
             ConsentDescription = googleAnalyticsSettings.ConsentDescription,
@@ -59,7 +58,6 @@ public class WidgetsGoogleAnalyticsController : BaseAdminPluginController
         googleAnalyticsSettings.EcommerceScript = model.EcommerceScript;
         googleAnalyticsSettings.EcommerceDetailScript = model.EcommerceDetailScript;
         googleAnalyticsSettings.IncludingTax = model.IncludingTax;
-        googleAnalyticsSettings.AllowToDisableConsentCookie = model.AllowToDisableConsentCookie;
         googleAnalyticsSettings.ConsentDefaultState = model.ConsentDefaultState;
         googleAnalyticsSettings.ConsentName = model.ConsentName;
         googleAnalyticsSettings.ConsentDescription = model.ConsentDescription;

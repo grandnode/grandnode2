@@ -13,14 +13,13 @@ public class GetMerchandiseReturnQueryHandlerTests
     private MongoDBRepositoryTest<MerchandiseReturn> _repository;
     private GetMerchandiseReturnQueryHandler _handler;
 
-    [TestInitialize]
-    public void Init()
+    public GetMerchandiseReturnQueryHandlerTests()
     {
         _repository = new MongoDBRepositoryTest<MerchandiseReturn>();
         _handler = new GetMerchandiseReturnQueryHandler(_repository);
     }
 
-    private async Task<MerchandiseReturn> Insert(Action<MerchandiseReturn> setup = null)
+    private async Task<MerchandiseReturn> Insert(Action<MerchandiseReturn>? setup = null)
     {
         var merchandiseReturn = new MerchandiseReturn { CreatedOnUtc = DateTime.UtcNow };
         setup?.Invoke(merchandiseReturn);
@@ -86,6 +85,18 @@ public class GetMerchandiseReturnQueryHandlerTests
         CollectionAssert.AreEquivalent(
             new[] { MerchandiseReturnStatus.Pending, MerchandiseReturnStatus.Accepted, MerchandiseReturnStatus.Received },
             result.Select(x => x.MerchandiseReturnStatus).ToArray());
+    }
+
+    [TestMethod]
+    public async Task ContractWithdrawalOnly_OnlyTheWithdrawals()
+    {
+        var withdrawal = await Insert(x => x.ContractWithdrawal = true);
+        await Insert();
+
+        var result = await _handler.Handle(new GetMerchandiseReturnQuery { ContractWithdrawalOnly = true }, default);
+
+        Assert.AreEqual(withdrawal.Id, result.Single().Id);
+        Assert.AreEqual(2, (await _handler.Handle(new GetMerchandiseReturnQuery(), default)).Count);
     }
 
     [TestMethod]

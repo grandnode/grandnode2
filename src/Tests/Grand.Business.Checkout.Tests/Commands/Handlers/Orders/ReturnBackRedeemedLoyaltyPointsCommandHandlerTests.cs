@@ -20,8 +20,7 @@ public class ReturnBackRedeemedLoyaltyPointsCommandHandlerTests
     private Mock<IStoreService> _storeServiceMock;
     private Mock<ITranslationService> _translationServiceMock;
 
-    [TestInitialize]
-    public void Init()
+    public ReturnBackRedeemedLoyaltyPointsCommandHandlerTests()
     {
         _loyaltyPointsServiceMock = new Mock<ILoyaltyPointsService>();
         _translationServiceMock = new Mock<ITranslationService>();
@@ -34,7 +33,7 @@ public class ReturnBackRedeemedLoyaltyPointsCommandHandlerTests
     }
 
     [TestMethod]
-    public async Task HandleTest()
+    public async Task Handle_RedeemedPoints_AddsThemBackToTheBalance()
     {
         //Arrange
         var command = new ReturnBackRedeemedLoyaltyPointsCommand {
@@ -46,8 +45,9 @@ public class ReturnBackRedeemedLoyaltyPointsCommandHandlerTests
         //Act
         await _handler.Handle(command, CancellationToken.None);
 
+        //the points were taken off the balance when the order was placed, so they come back as a positive entry
         _loyaltyPointsServiceMock.Verify(
-            c => c.AddLoyaltyPointsHistory(It.IsAny<string>(), It.Is<int>(g => g < 0), It.IsAny<string>(),
+            c => c.AddLoyaltyPointsHistory("c1", 10, It.IsAny<string>(),
                 "Name", It.IsAny<string>(), It.IsAny<double>()), Times.Once);
     }
 
@@ -68,7 +68,7 @@ public class ReturnBackRedeemedLoyaltyPointsCommandHandlerTests
         await _handler.Handle(command, CancellationToken.None);
 
         _loyaltyPointsServiceMock.Verify(
-            c => c.AddLoyaltyPointsHistory(It.IsAny<string>(), It.Is<int>(g => g < 0), "store1",
+            c => c.AddLoyaltyPointsHistory("c1", 10, "store1",
                 "Store", It.IsAny<string>(), It.IsAny<double>()), Times.Once);
         _translationServiceMock.Verify(x => x.GetResource(It.IsAny<string>(), null, It.IsAny<string>(),
             It.IsAny<bool>()), Times.Never);

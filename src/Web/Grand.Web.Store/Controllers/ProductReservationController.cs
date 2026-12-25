@@ -1,4 +1,5 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Domain.Catalog;
 using Grand.Web.AdminShared.Controllers;
 using Grand.Web.AdminShared.Interfaces;
@@ -18,5 +19,6 @@ public class ProductReservationController(
     IRequestTranslationService translationService,
     IProductReservationService productReservationService,
     IEnumTranslationService enumTranslationService,
+    IOrderService orderService,
     IAdminDataScope<Product> scope)
-    : BaseProductReservationController(productService, translationService, productReservationService, enumTranslationService, scope);
+    : BaseProductReservationController(productService, translationService, productReservationService, enumTranslationService, orderService, scope);

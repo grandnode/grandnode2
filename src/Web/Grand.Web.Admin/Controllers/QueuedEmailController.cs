@@ -191,6 +191,7 @@ public class QueuedEmailController : BaseAdminController
             AttachmentFileName = queuedEmail.AttachmentFileName,
             AttachedDownloads = queuedEmail.AttachedDownloads,
             InvoiceDownloadId = await _queuedEmailService.CopyInvoiceDownload(queuedEmail.InvoiceDownloadId),
+            AttachedFiles = queuedEmail.AttachedFiles,
             EmailAccountId = queuedEmail.EmailAccountId,
             Reference = queuedEmail.Reference,
             ObjectId = queuedEmail.ObjectId,

@@ -430,6 +430,10 @@ public class CheckoutController : BasePublicController
                     _contextAccessor.WorkContext.CurrentCustomer.ShippingAddress = address;
                     await _customerService.UpdateShippingAddress(address, _contextAccessor.WorkContext.CurrentCustomer.Id);
                 }
+
+                //the shipping method and its rate were chosen for the previous address (or a pickup point)
+                await _customerService.ResetCheckoutData(_contextAccessor.WorkContext.CurrentCustomer,
+                    _contextAccessor.StoreContext.CurrentStore.Id, clearLoyaltyPoints: false, clearPayment: false);
             }
 
             if (model.BillToTheSameAddress && !model.PickUpInStore &&
@@ -438,8 +442,6 @@ public class CheckoutController : BasePublicController
                 _contextAccessor.WorkContext.CurrentCustomer.BillingAddress = _contextAccessor.WorkContext.CurrentCustomer.ShippingAddress;
                 await _customerService.UpdateBillingAddress(_contextAccessor.WorkContext.CurrentCustomer.BillingAddress,
                     _contextAccessor.WorkContext.CurrentCustomer.Id);
-                await _customerService.UpdateUserField<ShippingOption>(_contextAccessor.WorkContext.CurrentCustomer,
-                    SystemCustomerFieldNames.SelectedShippingOption, null, _contextAccessor.StoreContext.CurrentStore.Id);
                 return await LoadStepAfterBillingAddress(cart);
             }
 
@@ -818,7 +820,9 @@ public class CheckoutController : BasePublicController
             if (order == null)
                 return RedirectToRoute("HomePage");
 
-            if (paymentTransaction.OrderGuid != order.OrderGuid)
+            //only the customer who placed the order continues to its payment, in the store it was placed in
+            if (order.Deleted || order.CustomerId != _contextAccessor.WorkContext.CurrentCustomer.Id ||
+                order.StoreId != _contextAccessor.StoreContext.CurrentStore.Id)
                 return RedirectToRoute("HomePage");
 
             var paymentMethod =

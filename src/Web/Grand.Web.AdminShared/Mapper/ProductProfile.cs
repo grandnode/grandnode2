@@ -45,8 +45,7 @@ public class ProductProfile : Profile, IAutoMapperProfile
             .ForMember(dest => dest.AvailableDeliveryDates, mo => mo.Ignore())
             .ForMember(dest => dest.AvailableWarehouses, mo => mo.Ignore())
             .ForMember(dest => dest.AvailableBasepriceUnits, mo => mo.Ignore())
-            .ForMember(dest => dest.AvailableBasepriceBaseUnits, mo => mo.Ignore())
-            .ForPath(dest => dest.CalendarModel.IncBothDate, mo => mo.MapFrom(x => x.IncBothDate));
+            .ForMember(dest => dest.AvailableBasepriceBaseUnits, mo => mo.Ignore());
 
         CreateMap<ProductModel, Product>()
             .ForMember(dest => dest.Id, mo => mo.Ignore())
@@ -65,15 +64,13 @@ public class ProductProfile : Profile, IAutoMapperProfile
             .ForMember(dest => dest.ProductPictures, mo => mo.Ignore())
             .ForMember(dest => dest.ProductSpecificationAttributes, mo => mo.Ignore())
             .ForMember(dest => dest.ProductWarehouseInventory, mo => mo.Ignore())
-            .ForMember(dest => dest.Interval, mo => mo.Ignore())
             .ForMember(dest => dest.ProductAttributeMappings, mo => mo.Ignore())
             .ForMember(dest => dest.ProductAttributeCombinations, mo => mo.Ignore())
             .ForMember(dest => dest.TierPrices, mo => mo.Ignore())
             .ForMember(dest => dest.AppliedDiscounts, mo => mo.Ignore())
             .ForMember(dest => dest.LimitedToStores, mo => mo.MapFrom(x => x.Stores != null && x.Stores.Any()))
             .ForMember(dest => dest.LimitedToGroups,
-                mo => mo.MapFrom(x => x.CustomerGroups != null && x.CustomerGroups.Any()))
-            .ForPath(dest => dest.IncBothDate, mo => mo.MapFrom(x => x.CalendarModel.IncBothDate));
+                mo => mo.MapFrom(x => x.CustomerGroups != null && x.CustomerGroups.Any()));
     }
 
     public int Order => 0;

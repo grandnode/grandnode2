@@ -33,8 +33,7 @@ public class CampaignServiceTests
     private Mock<IQueuedEmailService> _queuedEmailServiceMock;
     private Mock<IStoreService> _storeServiceMock;
 
-    [TestInitialize]
-    public void Init()
+    public CampaignServiceTests()
     {
         _campaignRepository = new MongoDBRepositoryTest<Campaign>();
         _campaignHistoryRepository = new MongoDBRepositoryTest<CampaignHistory>();
@@ -85,7 +84,7 @@ public class CampaignServiceTests
         await _campaignService.UpdateCampaign(campaign);
         //Assert
         _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityUpdated<Campaign>>(), default), Times.Once);
-        Assert.AreEqual("test", _campaignRepository.Table.FirstOrDefault(x => x.Id == campaign.Id).Subject);
+        Assert.AreEqual("test", _campaignRepository.Table.First(x => x.Id == campaign.Id).Subject);
     }
 
     [TestMethod]
@@ -171,6 +170,28 @@ public class CampaignServiceTests
     }
 
     [TestMethod]
+    [DataRow(CampaignCondition.True, "buyer")]
+    [DataRow(CampaignCondition.False, "browser")]
+    public async Task CustomerSubscriptions_CustomerHasOrders_KeepsTheMatchingCustomers(CampaignCondition hasOrders, string expected)
+    {
+        await _customerRepository.InsertAsync(new Customer { Id = "buyer", LastPurchaseDateUtc = DateTime.UtcNow.AddDays(-1) });
+        await _customerRepository.InsertAsync(new Customer { Id = "browser" });
+        await _newsLetterSubscriptionRepository.InsertAsync(new NewsLetterSubscription { StoreId = "1", Active = true, CustomerId = "buyer", Email = "buyer@x.com" });
+        await _newsLetterSubscriptionRepository.InsertAsync(new NewsLetterSubscription { StoreId = "1", Active = true, CustomerId = "browser", Email = "browser@x.com" });
+
+        //alone, and next to another customer condition
+        foreach (var hasCart in new[] { CampaignCondition.All, CampaignCondition.False })
+        {
+            var campaign = new Campaign { StoreId = "1", CustomerHasOrders = hasOrders, CustomerHasShoppingCart = hasCart };
+
+            var result = await _campaignService.CustomerSubscriptions(campaign);
+
+            Assert.HasCount(1, result);
+            Assert.AreEqual(expected, result[0].CustomerId);
+        }
+    }
+
+    [TestMethod]
     public async Task SendCampaignTest()
     {
         //Arrange
@@ -183,9 +204,9 @@ public class CampaignServiceTests
             { StoreId = "1", Active = true, Email = "test@test.com" });
 
         _languageServiceMock.Setup(x => x.GetLanguageById(It.IsAny<string>()))
-            .Returns(Task.FromResult(new Language()));
+            .ReturnsAsync(new Language());
         _storeServiceMock.Setup(x => x.GetStoreById(It.IsAny<string>()))
-            .Returns(Task.FromResult(new Store()));
+            .ReturnsAsync(new Store());
 
         //Act
         await _campaignService.SendCampaign(campaign, new EmailAccount { Host = "host.com" }, "test@test.com",
@@ -194,7 +215,7 @@ public class CampaignServiceTests
         //Assert
         _emailSenderMock.Verify(
             c => c.SendEmail(It.IsAny<EmailAccount>(), "subject", "body", It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), null, null, null, null, null, null, null, It.IsAny<CancellationToken>()),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), null, null, null, null, null, null, null, null, It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -215,7 +236,7 @@ public class CampaignServiceTests
 
         _languageServiceMock.Setup(x => x.GetLanguageById(It.IsAny<string>())).ReturnsAsync(language);
         _storeServiceMock.Setup(x => x.GetStoreById("1")).ReturnsAsync(store);
-        QueuedEmail queuedEmail = null;
+        QueuedEmail? queuedEmail = null;
         _queuedEmailServiceMock.Setup(x => x.InsertQueuedEmail(It.IsAny<QueuedEmail>()))
             .Callback<QueuedEmail>(x => queuedEmail = x);
 
@@ -230,7 +251,7 @@ public class CampaignServiceTests
         Assert.AreEqual("body", queuedEmail.Body);
         _campaignMessageRendererMock.Verify(x => x.Render(campaign, It.Is<CampaignRecipient>(r =>
                 r.Store == store && r.Language == language && r.EmailAccount == emailAccount && r.Host == host &&
-                r.Customer.Id == customer.Id && r.Currency == currency &&
+                r.Customer != null && r.Customer.Id == customer.Id && r.Currency == currency &&
                 r.TaxDisplayType == TaxDisplayType.IncludingTax && r.Subscription == subscription &&
                 r.QueuedEmailId == queuedEmail.Id)),
             Times.Once);

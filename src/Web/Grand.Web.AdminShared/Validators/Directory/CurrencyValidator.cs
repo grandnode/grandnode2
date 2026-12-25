@@ -24,7 +24,7 @@ public class CurrencyValidator : BaseGrandValidator<CurrencyModel>
             .Length(1, 5)
             .WithMessage(translationService.GetResource("Admin.Configuration.Currencies.Fields.CurrencyCode.Range"));
         RuleFor(x => x.Rate)
-            .GreaterThan(0)
+            .Must(rate => double.IsFinite(rate) && rate > 0)
             .WithMessage(translationService.GetResource("Admin.Configuration.Currencies.Fields.Rate.Range"));
         RuleFor(x => x.CustomFormatting)
             .Length(0, 50)

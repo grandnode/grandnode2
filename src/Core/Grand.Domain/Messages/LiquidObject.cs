@@ -36,6 +36,8 @@ public class LiquidObject
 
     public Drop? RecurringPayment { get; set; }
 
+    public Drop? Reservation { get; set; }
+
     public Drop? MerchandiseReturn { get; set; }
 
     public Drop? Shipment { get; set; }
@@ -51,6 +53,8 @@ public class LiquidObject
     public Drop? EmailAFriend { get; set; }
 
     public Drop? GuestOrderLink { get; set; }
+
+    public Drop? ContractWithdrawalLink { get; set; }
 
     public Drop? AskQuestion { get; set; }
 

@@ -27,6 +27,10 @@ public class BrandModel : BaseEntityModel, ILocalizedModel<BrandLocalizedModel>,
     [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.BottomDescription")]
     public string? BottomDescription { get; set; }
 
+    public SafetyContactModel Manufacturer { get; set; } = new();
+
+    public SafetyContactModel ResponsiblePerson { get; set; } = new();
+
     [GrandResourceDisplayName("Admin.Catalog.Brands.Fields.BrandLayout")]
     public string? BrandLayoutId { get; set; }
 

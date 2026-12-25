@@ -23,6 +23,13 @@ public interface IProductViewModelService
     /// <param name="product">The product as stored; null for a new one</param>
     Task<string?> TrackingChangeRefused(Product? product, ProductModel model);
 
+    /// <summary>
+    ///     Why the form may not change the reservation product's interval unit: it has slots of the other kind
+    ///     (by days or by minutes and hours); null when it may
+    /// </summary>
+    /// <param name="product">The product as stored</param>
+    Task<string?> IntervalUnitChangeRefused(Product product, ProductModel model);
+
     Task SaveProductWarehouseInventory(Product product, IList<ProductModel.ProductWarehouseInventoryModel> model);
     Task<ProductListModel> PrepareProductListModel();
 

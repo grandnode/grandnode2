@@ -49,9 +49,9 @@
             </template>
             <template v-else>
                 <div class="vendor-no-reviews order-3">
-                    <a class="btn btn-sm btn-outline-info" @@click="vendorreviews.addVendorReview('@Url.RouteUrl("VendorReviews", new { vendorId = Model.VendorId })')">
+                    <button type="button" class="btn btn-sm btn-outline-info" @@click="vendorreviews.addVendorReview('@Url.RouteUrl("VendorReviews", new { vendorId = Model.VendorId })')">
                         @Loc["VendorReviews.Overview.First"]
-                    </a>
+                    </button>
                 </div>
             </template>
         </div>

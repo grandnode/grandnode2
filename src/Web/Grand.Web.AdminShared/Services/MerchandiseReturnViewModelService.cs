@@ -109,6 +109,7 @@ public class MerchandiseReturnViewModelService(
             .Select(x => (int)x).ToList();
         model.CreatedOn = dateTimeService.ConvertToUserTime(merchandiseReturn.CreatedOnUtc, DateTimeKind.Utc);
         model.DaysOpen = merchandiseReturn.DaysOpen(DateTime.UtcNow);
+        model.ContractWithdrawal = merchandiseReturn.ContractWithdrawal;
         model.PickupDate = merchandiseReturn.PickupDate;
         model.UserFields = merchandiseReturn.UserFields;
 
@@ -269,7 +270,8 @@ public class MerchandiseReturnViewModelService(
             reasonId: model.SearchReasonId ?? "",
             openOnly: openOnly,
             //the order list narrows a sales employee to their own orders the same way
-            salesEmployeeId: contextAccessor.WorkContext.CurrentCustomer.SeId ?? "");
+            salesEmployeeId: contextAccessor.WorkContext.CurrentCustomer.SeId ?? "",
+            contractWithdrawalOnly: model.ContractWithdrawalOnly);
         var merchandiseReturnModels = new List<MerchandiseReturnModel>();
         foreach (var rr in merchandiseReturns)
         {

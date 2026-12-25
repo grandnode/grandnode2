@@ -65,6 +65,12 @@ public partial class InstallationService
                 TimeInterval = 1440
             },
             new ScheduleTask {
+                ScheduleTaskName = "Personal data retention",
+                Enabled = false,
+                StopOnError = false,
+                TimeInterval = 1440
+            },
+            new ScheduleTask {
                 ScheduleTaskName = "Inventory batch expiry notification",
                 Enabled = true,
                 StopOnError = false,
@@ -75,6 +81,12 @@ public partial class InstallationService
                 Enabled = true,
                 StopOnError = false,
                 TimeInterval = 1440
+            },
+            new ScheduleTask {
+                ScheduleTaskName = "Reservation reminders",
+                Enabled = true,
+                StopOnError = false,
+                TimeInterval = 60
             }
         };
         tasks.ForEach(x => _scheduleTaskRepository.Insert(x));

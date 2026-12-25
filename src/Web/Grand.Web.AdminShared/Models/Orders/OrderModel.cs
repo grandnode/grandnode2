@@ -170,7 +170,7 @@ public class OrderModel : BaseEntityModel
     public string? CurrencyCode { get; set; }
 
     [GrandResourceDisplayName("Admin.Orders.Fields.CurrencyRate")]
-    [UIHint("DoubleN4")]
+    [UIHint("DoubleN6")]
     public double CurrencyRate { get; set; }
 
     //edit totals
@@ -293,7 +293,6 @@ public class OrderModel : BaseEntityModel
     [GrandResourceDisplayName("Admin.Orders.Fields.PartialRefund.AmountToRefund")]
     public double AmountToRefund { get; set; }
 
-    public double MaxAmountToRefund { get; set; }
     public string? PrimaryStoreCurrencyCode { get; set; }
 
     //workflow info
@@ -471,6 +470,15 @@ public class OrderModel : BaseEntityModel
             public int OrderNumber { get; set; }
 
             public ProductType ProductType { get; set; }
+
+            //a reservation product books a range of days or one slot
+            public IntervalUnit ReservationIntervalUnit { get; set; }
+
+            //the reservation posted before, shown again with the warnings it got
+            public string? ReservationId { get; set; }
+            public string? ReservationDate { get; set; }
+            public string? ReservationStartDate { get; set; }
+            public string? ReservationEndDate { get; set; }
 
             public string? Name { get; set; }
 

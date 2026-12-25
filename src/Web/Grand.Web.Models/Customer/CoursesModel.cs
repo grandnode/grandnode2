@@ -13,6 +13,9 @@ public class CoursesModel : BaseModel
         public string? SeName { get; set; }
         public string? ShortDescription { get; set; }
         public string? Level { get; set; }
+        public string? PictureUrl { get; set; }
+        public int TotalLessons { get; set; }
+        public int CompletedLessons { get; set; }
         public bool Approved { get; set; }
     }
 }

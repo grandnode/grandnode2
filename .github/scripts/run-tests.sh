@@ -5,11 +5,9 @@
 # Discovering the projects instead of listing them keeps CI honest: a new test project
 # is picked up automatically rather than silently never running.
 #
-# Running them one at a time is deliberate. The suites share process-wide static state
-# (DataSettingsManager.Instance, PluginPaths.Instance, AutoMapperConfig), so a single
-# whole-solution `dotnet test` makes Customers, Marketing and Messages fail depending on
-# the order they happen to execute in. Until that state is removed, per-project runs are
-# what gives a trustworthy signal.
+# Each project runs in a process of its own with its own MongoDB test database
+# (CoreTestConfiguration), so the projects do not depend on each other. Running them one at a
+# time keeps the output of each project in its own log group.
 #
 # Usage: run-tests.sh [configuration] [extra dotnet test args...]
 #   run-tests.sh Release

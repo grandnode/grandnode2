@@ -1,6 +1,7 @@
 using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Pdf;
 using Grand.Business.Core.Interfaces.ExportImport;
@@ -35,10 +36,11 @@ public class OrderController(
     IOrderNoteViewModelService orderNoteViewModelService,
     IOrderAddressViewModelService orderAddressViewModelService,
     IOrderProductViewModelService orderProductViewModelService,
-    IExportManager<Order> exportManager)
+    IExportManager<Order> exportManager,
+    IPaymentTransactionService paymentTransactionService)
     : BaseOrderManagementController(orderViewModelService, orderService, orderStatusService,
         translationService, contextAccessor, pdfService, mediator, scope, orderNoteViewModelService,
-        orderAddressViewModelService, orderProductViewModelService)
+        orderAddressViewModelService, orderProductViewModelService, paymentTransactionService)
 {
     // Admin-exclusive: Store already holds the Export/Delete PermissionActionName grants (used by
     // PdfInvoiceAll/PdfInvoiceSelected/Delete today), so these three stay off both base classes -

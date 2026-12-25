@@ -40,6 +40,15 @@ public class CourseActionService : ICourseActionService
         return query is { Finished: true };
     }
 
+    public virtual async Task<IList<string>> GetCompletedLessonIds(string customerId, string courseId)
+    {
+        var query = from a in _courseActionRepository.Table
+            where a.CustomerId == customerId && a.CourseId == courseId && a.Finished
+            select a.LessonId;
+
+        return await _courseActionRepository.ToListAsync(query);
+    }
+
     public virtual async Task<CourseAction> InsertAsync(CourseAction courseAction)
     {
         ArgumentNullException.ThrowIfNull(courseAction);

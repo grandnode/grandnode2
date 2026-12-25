@@ -232,19 +232,15 @@ public static class MappingExtensions
     {
         startDate = null;
         endDate = null;
-        if (reservationDatepickerFrom == null || reservationDatepickerTo == null)
+        //the reservation picker posts the store's dates as yyyy-MM-dd, whatever the culture of the page
+        const string datePickerFormat = "yyyy-MM-dd";
+        if (!DateTime.TryParseExact(reservationDatepickerFrom, datePickerFormat, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var from) ||
+            !DateTime.TryParseExact(reservationDatepickerTo, datePickerFormat, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var to))
             return;
 
-        try
-        {
-            //currently we support only this format (as in the \Views\Product\_RentalInfo.cshtml file)
-            const string datePickerFormat = "MM/dd/yyyy";
-            startDate = DateTime.ParseExact(reservationDatepickerFrom, datePickerFormat, CultureInfo.InvariantCulture);
-            endDate = DateTime.ParseExact(reservationDatepickerTo, datePickerFormat, CultureInfo.InvariantCulture);
-        }
-        catch
-        {
-            // ignored
-        }
+        startDate = from;
+        endDate = to;
     }
 }

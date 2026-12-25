@@ -1,4 +1,5 @@
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Common.Pdf;
 using Grand.Domain.Orders;
 using Grand.Infrastructure;
@@ -27,7 +28,8 @@ public class OrderController(
     IAdminDataScope<Order> scope,
     IOrderNoteViewModelService orderNoteViewModelService,
     IOrderAddressViewModelService orderAddressViewModelService,
-    IOrderProductViewModelService orderProductViewModelService)
+    IOrderProductViewModelService orderProductViewModelService,
+    IPaymentTransactionService paymentTransactionService)
     : BaseOrderManagementController(orderViewModelService, orderService, orderStatusService,
         translationService, contextAccessor, pdfService, mediator, scope, orderNoteViewModelService,
-        orderAddressViewModelService, orderProductViewModelService);
+        orderAddressViewModelService, orderProductViewModelService, paymentTransactionService);

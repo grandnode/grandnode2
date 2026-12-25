@@ -12,7 +12,6 @@ using Grand.Domain.Messages;
 using Grand.Domain.News;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
-using Grand.Domain.PushNotifications;
 using Grand.Domain.Security;
 using Grand.Domain.Seo;
 using Grand.Domain.Shipping;
@@ -292,7 +291,7 @@ public partial class InstallationService
             FaxEnabled = false,
             AcceptPrivacyPolicyEnabled = false,
             NewsletterEnabled = true,
-            NewsletterTickedByDefault = true,
+            NewsletterTickedByDefault = false,
             HideNewsletterBlock = false,
             RegistrationFreeShipping = false,
             NewsletterBlockAllowToUnsubscribe = false,
@@ -367,6 +366,8 @@ public partial class InstallationService
             DisplayWishlistAfterAddingProduct = false,
             MaximumShoppingCartItems = 1000,
             MaximumWishlistItems = 1000,
+            ReservationHoldMinutes = 10,
+            ReservationReminderHoursBefore = 24,
             AllowOutOfStockItemsToBeAddedToWishlist = false,
             MoveItemsFromWishlistToCart = true,
             ShowProductImagesOnShoppingCart = true,
@@ -403,6 +404,7 @@ public partial class InstallationService
             MerchandiseReturns_PickupDateRequired = false,
             MerchandiseReturns_HideRequestedAction = false,
             MerchandiseReturns_AllowToUploadFiles = true,
+            ContractWithdrawalEnabled = true,
             NumberOfDaysMerchandiseReturnAvailable = 365,
             //new stores count the days from the delivery; existing ones keep the order date (the setting's default)
             MerchandiseReturnPeriodStart = MerchandiseReturnPeriodStart.Delivered,
@@ -497,11 +499,6 @@ public partial class InstallationService
             Enabled = installSampleData,
             AllowNotRegisteredUsersToLeaveComments = false,
             NotifyAboutNewArticleComments = false
-        });
-
-        await _settingRepository.SaveSetting(new PushNotificationsSettings {
-            Enabled = false,
-            AllowGuestNotifications = true
         });
 
         await _settingRepository.SaveSetting(new AdminSearchSettings {

@@ -67,7 +67,8 @@ public class DocumentViewModelService : IDocumentViewModelService
         DocumentListModel model, int pageIndex, int pageSize)
     {
         var documents = await _documentService.GetAll(model.SearchName, model.SearchNumber,
-            model.SearchEmail, reference: (Reference)model.Reference, objectId: model.ObjectId, status: model.StatusId,
+            model.SearchEmail, model.CustomerId, reference: (Reference)model.Reference, objectId: model.ObjectId,
+            status: model.StatusId,
             pageIndex: pageIndex - 1, pageSize: pageSize);
 
         var documentListModel = new List<DocumentModel>();
@@ -220,9 +221,7 @@ public class DocumentViewModelService : IDocumentViewModelService
 
     public virtual async Task<Document> InsertDocument(DocumentModel model)
     {
-        model.CustomerId = !string.IsNullOrEmpty(model.CustomerEmail)
-            ? (await _customerService.GetCustomerByEmail(model.CustomerEmail))?.Id
-            : string.Empty;
+        await SetCustomer(model);
 
         var document = model.ToEntity();
         await _documentService.Insert(document);
@@ -233,15 +232,7 @@ public class DocumentViewModelService : IDocumentViewModelService
     {
         var prevAttachmentId = document.DownloadId;
 
-        if (!string.IsNullOrEmpty(model.CustomerEmail))
-        {
-            model.CustomerEmail = model.CustomerEmail.ToLowerInvariant();
-            model.CustomerId = (await _customerService.GetCustomerByEmail(model.CustomerEmail))?.Id;
-        }
-        else
-        {
-            model.CustomerId = string.Empty;
-        }
+        await SetCustomer(model);
 
         document = model.ToEntity(document);
         await _documentService.Update(document);
@@ -255,6 +246,20 @@ public class DocumentViewModelService : IDocumentViewModelService
         }
 
         return document;
+    }
+
+    //customer e-mails are stored lowercase, and document lookups by e-mail compare against the lowercase value
+    private async Task SetCustomer(DocumentModel model)
+    {
+        if (!string.IsNullOrWhiteSpace(model.CustomerEmail))
+        {
+            model.CustomerEmail = model.CustomerEmail.Trim().ToLowerInvariant();
+            model.CustomerId = (await _customerService.GetCustomerByEmail(model.CustomerEmail))?.Id;
+        }
+        else
+        {
+            model.CustomerId = string.Empty;
+        }
     }
 
     public virtual async Task DeleteDocument(Document document)

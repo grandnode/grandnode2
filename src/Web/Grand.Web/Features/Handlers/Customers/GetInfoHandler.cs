@@ -156,7 +156,7 @@ public class GetInfoHandler : IRequestHandler<GetInfo, CustomerInfoModel>
             if (_customerSettings.StateProvinceEnabled)
             {
                 //states
-                var states = await _countryService.GetStateProvincesByCountryId(model.CountryId, request.Language.Id) ?? [];
+                var states = await _countryService.GetStateProvincesByCountryId(model.CountryId, request.Language.Id);
                 model.AvailableStates.Add(new SelectListItem
                     { Text = _translationService.GetResource("Address.SelectState"), Value = "" });
 
@@ -204,9 +204,12 @@ public class GetInfoHandler : IRequestHandler<GetInfo, CustomerInfoModel>
 
     private async Task PrepareExternalAuth(CustomerInfoModel model, GetInfo request)
     {
-        model.NumberOfExternalAuthenticationProviders = _externalAuthenticationService
-            .LoadActiveAuthenticationProviders(request.Customer, request.Store).Count;
-        foreach (var ear in await _externalAuthenticationService.GetExternalIdentifiers(request.Customer))
+        var providers = _externalAuthenticationService.LoadActiveAuthenticationProviders(request.Customer, request.Store);
+        model.NumberOfExternalAuthenticationProviders = providers.Count;
+        var records = await _externalAuthenticationService.GetExternalIdentifiers(request.Customer);
+        var linked = records.Select(record => record.ProviderSystemName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        model.HasUnlinkedExternalProvider = providers.Any(provider => !linked.Contains(provider.SystemName));
+        foreach (var ear in records)
         {
             if (!_externalAuthenticationService.AuthenticationProviderIsAvailable(ear.ProviderSystemName,
                     request.Customer, request.Store))

@@ -19,7 +19,9 @@ it; `node_modules`, `dist`, `reports` and the e2e output folders are left out of
   rolldown, sass) runs on Node 20.19+, but the unit tests do not - jsdom 30 requires
   ^22.22.2, ^24.15 or >= 26, and Vitest 5 >= 22.12. Node 20 is past its end of life.
 - Only needed when you change something under `adminapp/`. The bundles are committed, so
-  the panels run without Node, and neither the CI workflows nor the Dockerfile install it.
+  the panels run without Node and the Dockerfile does not install it. The `Frontend CI`
+  workflow (`.github/workflows/frontend.yml`) runs lint, the unit tests and the build, and
+  fails when the rebuilt bundles differ from the committed ones.
 
 ## Setup
 

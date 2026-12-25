@@ -36,9 +36,9 @@ public class
         if (request.Order.RedeemedLoyaltyPoints == 0 || request.Order.CustomerId == null)
             return false;
 
-        //return back
+        //return back - the points were taken off the balance when the order was placed, so they are added again
         await _loyaltyPointsService.AddLoyaltyPointsHistory(request.Order.CustomerId,
-            -request.Order.RedeemedLoyaltyPoints, request.Order.StoreId,
+            request.Order.RedeemedLoyaltyPoints, request.Order.StoreId,
             string.Format(await GetMessage("LoyaltyPoints.Message.ReturnedForOrder", request.Order),
                 request.Order.OrderNumber));
 

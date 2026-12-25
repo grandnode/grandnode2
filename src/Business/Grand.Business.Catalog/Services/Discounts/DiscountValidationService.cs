@@ -6,24 +6,32 @@ using Grand.Domain.Directory;
 using Grand.Domain.Discounts;
 using Grand.Domain.Orders;
 using Grand.Domain.Stores;
+using Grand.Infrastructure.Caching;
+using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Extensions;
 
 namespace Grand.Business.Catalog.Services.Discounts;
 
 public class DiscountValidationService : IDiscountValidationService
 {
+    //short, because the count also changes on other instances; usage history events clear it sooner
+    private const int UsedTimesCacheMinutes = 1;
+
     private readonly IRepository<DiscountCoupon> _discountCouponRepository;
     private readonly IRepository<DiscountUsageHistory> _discountUsageHistoryRepository;
     private readonly IDiscountProviderLoader _discountProviderLoader;
+    private readonly ICacheBase _cacheBase;
 
     public DiscountValidationService(
         IDiscountProviderLoader discountProviderLoader,
         IRepository<DiscountCoupon> discountCouponRepository,
-        IRepository<DiscountUsageHistory> discountUsageHistoryRepository)
+        IRepository<DiscountUsageHistory> discountUsageHistoryRepository,
+        ICacheBase cacheBase)
     {
         _discountCouponRepository = discountCouponRepository;
         _discountUsageHistoryRepository = discountUsageHistoryRepository;
         _discountProviderLoader = discountProviderLoader;
+        _cacheBase = cacheBase;
     }
 
     /// <summary>
@@ -160,7 +168,11 @@ public class DiscountValidationService : IDiscountValidationService
         {
             case DiscountLimitationType.NTimes:
             {
-                var usedTimes = await GetUsedTimes(discount.Id, null);
+                //a stale count lasts at most a minute; the order placement counts again under a lock,
+                //so a count that is too low never lets the limit be exceeded
+                var usedTimes = await _cacheBase.GetAsync(
+                    string.Format(CacheKey.DISCOUNTS_USED_TIMES_KEY, discount.Id),
+                    () => GetUsedTimes(discount.Id, null), UsedTimesCacheMinutes);
                 if (usedTimes >= discount.LimitationTimes)
                     return result;
             }

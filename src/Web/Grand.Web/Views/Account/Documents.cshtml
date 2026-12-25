@@ -11,16 +11,25 @@
     @await Component.InvokeAsync("CustomerNavigation", new { selectedTabId = AccountNavigationEnum.Documents })
 }
 
-<div class="page account-page auction-list-page ps-lg-3 pt-3 pt-lg-0">
+<div class="page account-page ps-lg-3 pt-3 pt-lg-0">
     <h1 class="h2 generalTitle">@Loc["Account.Documents"]</h1>
     @if (Model.DocumentList.Any())
     {
         foreach (var item in Model.DocumentList)
         {
+            var hasAmounts = item.AmountValue != 0 || item.OutstandAmountValue != 0;
             <div class="card mb-3">
                 <div class="card-header d-sm-inline-flex flex-sm-row d-flex flex-column px-sm-3 px-2">
-                    <div class="pe-3">
-                        <strong>@item.Number</strong> <small>(@item.Status)</small>
+                    <div class="pe-3" v-pre>
+                        @if (!string.IsNullOrEmpty(item.Name))
+                        {
+                            <strong>@item.Name</strong> <span class="text-muted">@item.Number</span>
+                        }
+                        else
+                        {
+                            <strong>@item.Number</strong>
+                        }
+                        <small>(@item.Status)</small>
                     </div>
                     @if (item.DocDate.HasValue)
                     {
@@ -39,6 +48,30 @@
                         </div>
                     }
                 </div>
+                @if (!string.IsNullOrEmpty(item.DocumentType) || hasAmounts || !string.IsNullOrEmpty(item.Link))
+                {
+                    <div class="card-body px-sm-3 px-2 pb-0" v-pre>
+                        <dl class="row mb-0">
+                            @if (!string.IsNullOrEmpty(item.DocumentType))
+                            {
+                                <dt class="col-sm-4">@Loc["Account.Documents.Type"]</dt>
+                                <dd class="col-sm-8">@item.DocumentType</dd>
+                            }
+                            @if (hasAmounts)
+                            {
+                                <dt class="col-sm-4">@Loc["Account.Documents.Amount"]</dt>
+                                <dd class="col-sm-8">@item.Amount</dd>
+                                <dt class="col-sm-4">@Loc["Account.Documents.OutstandAmount"]</dt>
+                                <dd class="col-sm-8">@item.OutstandAmount</dd>
+                            }
+                            @if (!string.IsNullOrEmpty(item.Link))
+                            {
+                                <dt class="col-sm-4">@Loc["Account.Documents.Link"]</dt>
+                                <dd class="col-sm-8 text-break"><a href="@item.Link" target="_blank" rel="noopener noreferrer">@item.Link</a></dd>
+                            }
+                        </dl>
+                    </div>
+                }
                 @if (!string.IsNullOrEmpty(item.Description))
                 {
                     <div class="card-body px-sm-3 px-2" v-pre>

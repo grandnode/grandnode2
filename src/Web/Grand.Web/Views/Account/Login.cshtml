@@ -54,7 +54,7 @@ else
                                                 </div>
                                                 <div class="col-lg-9 col-12">
                                                     <validation-provider tag="div" rules="required" name="UserName" v-slot="{ errors, classes }">
-                                                        <input asp-for="Username" v-model="login.Username" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-required=@Loc["Account.Login.Fields.UserName.Required"]/>
+                                                        <input asp-for="Username" autocomplete="username" v-model="login.Username" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-required=@Loc["Account.Login.Fields.UserName.Required"]/>
                                                         <span class="field-validation-error">{{ errors[0] }}</span>
                                                         <span asp-validation-for="Username"></span>
                                                     </validation-provider>
@@ -69,7 +69,7 @@ else
                                                 </div>
                                                 <div class="col-lg-9 col-12">
                                                     <validation-provider tag="div" rules="required|email" name="Email" v-slot="{ errors, classes }">
-                                                        <input asp-for="Email" v-model="login.Email" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-email=@Loc["Common.WrongEmail"] data-val-required=@Loc["Account.Login.Fields.Email.Required"]/>
+                                                        <input asp-for="Email" autocomplete="email" v-model="login.Email" v-bind:class="[classes , 'form-control']" autofocus="autofocus" data-val-email=@Loc["Common.WrongEmail"] data-val-required=@Loc["Account.Login.Fields.Email.Required"]/>
                                                         <span class="field-validation-error">{{ errors[0] }}</span>
                                                         <span asp-validation-for="Email"></span>
                                                     </validation-provider>
@@ -83,7 +83,7 @@ else
                                             </div>
                                             <div class="col-lg-9 col-12">
                                                 <validation-provider tag="div" rules="required" name="Password" v-slot="{ errors, classes }">
-                                                    <input asp-for="Password" v-model="login.Password" v-bind:class="[classes , 'form-control']" autocomplete="off" data-val-required=@Loc["Account.Login.Fields.Password.Required"]/>
+                                                    <input asp-for="Password" v-model="login.Password" v-bind:class="[classes , 'form-control']" autocomplete="current-password" data-val-required=@Loc["Account.Login.Fields.Password.Required"]/>
                                                     <span class="field-validation-error">{{ errors[0] }}</span>
                                                     <span asp-validation-for="Password"></span>
                                                 </validation-provider>

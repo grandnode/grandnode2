@@ -39,6 +39,7 @@ public static class MessageTemplateNames
     public const string SendOrderRefundedCustomerMessage = "OrderRefunded.CustomerNotification";
     public const string SendPaymentDueReminderCustomerMessage = "OrderPaymentDue.CustomerNotification";
     public const string SendPaymentOverdueCustomerMessage = "OrderPaymentOverdue.CustomerNotification";
+    public const string SendReservationReminderCustomerMessage = "ReservationReminder.CustomerNotification";
 
     public const string SendOrderPlacedVendorMessage = "OrderPlaced.VendorNotification";
     public const string SendOrderPaidVendorMessage = "OrderPaid.VendorNotification";
@@ -81,6 +82,12 @@ public static class MessageTemplateNames
 
     public const string SendGuestOrderLinkCustomerMessage =
         "GuestOrderLink.CustomerNotification";
+
+    public const string SendContractWithdrawalLinkCustomerMessage =
+        "ContractWithdrawalLink.CustomerNotification";
+
+    public const string SendContractWithdrawalCustomerMessage =
+        "ContractWithdrawal.CustomerNotification";
 
     /// <summary>
     ///     The customer's message for a merchandise return that reached the status; null for a status told by the

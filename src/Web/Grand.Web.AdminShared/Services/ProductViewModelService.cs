@@ -19,10 +19,12 @@ using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Directory;
 using Grand.Domain.Discounts;
+using Grand.Domain.Media;
 using Grand.Domain.Seo;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
 using Grand.SharedKernel.Extensions;
+using Grand.Web.AdminShared.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Catalog;
@@ -65,7 +67,8 @@ public class ProductViewModelService(
     IStockMovementService stockMovementService,
     ISettingService settingService,
     IProductUnitService productUnitService,
-    IWarehouseLocationService locationService)
+    IWarehouseLocationService locationService,
+    IProductReservationService productReservationService)
     : IProductViewModelService
 {
     private StockSource ManualEditSource(Product product)
@@ -161,6 +164,16 @@ public class ProductViewModelService(
         return refused == UnitErrors.UnitsAssigned
             ? string.Format(message, await productUnitService.AssignedQuantity(stored.Id))
             : message;
+    }
+
+    public virtual async Task<string?> IntervalUnitChangeRefused(Product product, ProductModel model)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        ArgumentNullException.ThrowIfNull(model);
+
+        return await productReservationService.IntervalUnitChangeRefused(product, (IntervalUnit)model.IntervalUnitId)
+            ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CannotChangeInterval")
+            : null;
     }
 
     //serial numbers listed under a bucket: the rest are counted, and the list screen shows them all
@@ -273,6 +286,11 @@ public class ProductViewModelService(
                 ? dateTimeService.ConvertToUserTime(product.UpdatedOnUtc.Value, DateTimeKind.Utc)
                 : null;
 
+            //the calendar lists the slots from the store's today on
+            if (product.ProductTypeId == ProductType.Reservation)
+                model.ReservationList.SearchFrom = DateTime.UtcNow
+                    .ToStoreTime(await productReservationService.GetTimeZone(product)).Date;
+
             //parent grouped product
             var parentGroupedProduct = await productService.GetProductById(product.ParentGroupedProductId);
             if (parentGroupedProduct != null)
@@ -280,12 +298,6 @@ public class ProductViewModelService(
                 model.AssociatedToProductId = product.ParentGroupedProductId;
                 model.AssociatedToProductName = parentGroupedProduct.Name;
             }
-
-            //reservation
-            model.CalendarModel.ProductId = product.Id;
-            model.CalendarModel.Interval = product.Interval;
-            model.CalendarModel.IntervalUnit = (int)product.IntervalUnitId;
-            model.CalendarModel.IncBothDate = product.IncBothDate;
 
             model.AutoAddRequiredProducts = product.AutoAddRequiredProducts;
             //product attributes
@@ -451,7 +463,8 @@ public class ProductViewModelService(
         if (!product.UseMultipleWarehouses)
             return;
 
-        var warehouses = await warehouseService.GetAllWarehouses(product.Stores.Count == 1 ? product.Stores.First() : null);
+        //the same warehouses the form lists: a row left out here would not be saved
+        var warehouses = await warehouseService.GetAllWarehouses(scope.DefaultStoreId);
 
         var changes = new List<StockChange>();
         foreach (var warehouse in warehouses)
@@ -729,6 +742,9 @@ public class ProductViewModelService(
     {
         //product
         var product = model.ToEntity(dateTimeService);
+        //files are uploaded once the product is saved
+        product.DownloadId = null;
+        product.SampleDownloadId = null;
 
         // VendorId: forced onto new products when scope.DefaultVendorId is set - mirrors Vendor's original
         // InsertProductModel, which always set product.VendorId = CurrentVendor?.Id explicitly and ignored
@@ -774,8 +790,42 @@ public class ProductViewModelService(
         return product;
     }
 
+    /// <summary>
+    ///     Puts the stored values into the fields the panel's product form does not show, whatever was posted for
+    ///     them. The main panel shows every field; the store and vendor forms leave out the ones below. Tags are not
+    ///     here: UpdateProductModel leaves them alone where the form has none.
+    /// </summary>
+    private void KeepFieldsNotShown(Product product, ProductModel model)
+    {
+        var vendorPanel = scope.DefaultVendorId is not null;
+        if (!vendorPanel && scope.DefaultStoreId is null) return;
+
+        model.VendorId = product.VendorId;
+        model.CustomerGroups = product.CustomerGroups.ToArray();
+        model.Stores = product.Stores.ToArray();
+        if (!vendorPanel) return;
+
+        model.ShowOnHomePage = product.ShowOnHomePage;
+        model.BestSeller = product.BestSeller;
+        model.DisplayOrder = product.DisplayOrder;
+        model.SelectedDiscountIds = product.AppliedDiscounts.ToArray();
+        model.IsDownload = product.IsDownload;
+        model.DownloadId = product.DownloadId;
+        model.UnlimitedDownloads = product.UnlimitedDownloads;
+        model.MaxNumberOfDownloads = product.MaxNumberOfDownloads;
+        model.DownloadExpirationDays = product.DownloadExpirationDays;
+        model.DownloadActivationTypeId = (int)product.DownloadActivationTypeId;
+        model.HasSampleDownload = product.HasSampleDownload;
+        model.SampleDownloadId = product.SampleDownloadId;
+        model.HasUserAgreement = product.HasUserAgreement;
+        model.UserAgreementText = product.UserAgreementText;
+        model.UserFields = product.UserFields.ToList();
+    }
+
     public virtual async Task<Product> UpdateProductModel(Product product, ProductModel model)
     {
+        KeepFieldsNotShown(product, model);
+
         var prevDownloadId = product.DownloadId;
         var prevSampleDownloadId = product.SampleDownloadId;
         var storedProductCost = product.ProductCost;
@@ -785,6 +835,11 @@ public class ProductViewModelService(
         if (model.ProductCost.Equals(model.OriginalProductCost))
             product.ProductCost = storedProductCost;
         product.AutoAddRequiredProducts = model.AutoAddRequiredProducts;
+        //the ids come from the request: a file is taken only when it is the product's own
+        product.DownloadId = await downloadService.OwnedDownloadId(product.DownloadId, prevDownloadId,
+            DownloadType.Product, product.Id);
+        product.SampleDownloadId = await downloadService.OwnedDownloadId(product.SampleDownloadId,
+            prevSampleDownloadId, DownloadType.Product, product.Id);
 
         // VendorId: re-forced to scope.DefaultVendorId (when set) after mapping, not merely left alone -
         // AdminShared's shared ProductProfile does not ignore ProductModel.VendorId -> Product.VendorId, so
@@ -819,6 +874,9 @@ public class ProductViewModelService(
             }
 
         await productService.UpdateProduct(product);
+        //UpdateProduct leaves the interval out, so only the panels, whose Save checks the unit, change it
+        await productService.UpdateProductField(product, x => x.Interval, product.Interval);
+        await productService.UpdateProductField(product, x => x.IntervalUnitId, product.IntervalUnitId);
 
         //stock, kept in one place: a product kept per warehouse has its stock in the rows below
         if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock && !product.UseMultipleWarehouses &&
@@ -828,28 +886,21 @@ public class ProductViewModelService(
 
         //search engine name
         await seNameService.SaveSeName(product);
-        //tags
-        await SaveProductTags(product, ParseProductTags(model.ProductTags));
+        //tags, which the vendor form does not show
+        if (scope.DefaultVendorId is null)
+            await SaveProductTags(product, ParseProductTags(model.ProductTags));
         //warehouses
         await SaveProductWarehouseInventory(product, model.ProductWarehouseInventoryModels);
         //picture seo names
         await UpdatePictureSeoNames(product);
 
         //delete an old "download" file (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevDownloadId) && prevDownloadId != product.DownloadId)
-        {
-            var prevDownload = await downloadService.GetDownloadById(prevDownloadId);
-            if (prevDownload != null)
-                await downloadService.DeleteDownload(prevDownload);
-        }
+        if (prevDownloadId != product.DownloadId)
+            await downloadService.DeleteIfAttachmentOf(prevDownloadId, DownloadType.Product, product.Id);
 
         //delete an old "sample download" file (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevSampleDownloadId) && prevSampleDownloadId != product.SampleDownloadId)
-        {
-            var prevSampleDownload = await downloadService.GetDownloadById(prevSampleDownloadId);
-            if (prevSampleDownload != null)
-                await downloadService.DeleteDownload(prevSampleDownload);
-        }
+        if (prevSampleDownloadId != product.SampleDownloadId)
+            await downloadService.DeleteIfAttachmentOf(prevSampleDownloadId, DownloadType.Product, product.Id);
 
         return product;
     }
@@ -858,20 +909,9 @@ public class ProductViewModelService(
     {
         await productService.DeleteProduct(product);
 
-        //delete an "download" file
-        if (!string.IsNullOrEmpty(product.DownloadId))
-        {
-            var download = await downloadService.GetDownloadById(product.DownloadId);
-            if (download != null)
-                await downloadService.DeleteDownload(download);
-        }
-
-        if (!string.IsNullOrEmpty(product.SampleDownloadId))
-        {
-            var sampledownload = await downloadService.GetDownloadById(product.SampleDownloadId);
-            if (sampledownload != null)
-                await downloadService.DeleteDownload(sampledownload);
-        }
+        //delete the "download" files the product owns
+        await downloadService.DeleteIfAttachmentOf(product.DownloadId, DownloadType.Product, product.Id);
+        await downloadService.DeleteIfAttachmentOf(product.SampleDownloadId, DownloadType.Product, product.Id);
     }
 
     public virtual async Task DeleteSelected(IEnumerable<string> selectedIds)

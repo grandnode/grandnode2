@@ -252,6 +252,8 @@ public static class StartupBase
         services.StartupConfig<OidcLoginConfig>(configuration.GetSection("OidcLogin"));
         services.StartupConfig<ScimConfig>(configuration.GetSection("Scim"));
         services.StartupConfig<AuditConfig>(configuration.GetSection("Audit"));
+        services.StartupConfig<QueuedEmailConfig>(configuration.GetSection("QueuedEmail"));
+        services.StartupConfig<DataRetentionConfig>(configuration.GetSection("DataRetention"));
         services.StartupConfig<DatabaseConfig>(configuration.GetSection("Database"));
         services.StartupConfig<AmazonConfig>(configuration.GetSection("Amazon"));
         services.StartupConfig<AzureConfig>(configuration.GetSection("Azure"));

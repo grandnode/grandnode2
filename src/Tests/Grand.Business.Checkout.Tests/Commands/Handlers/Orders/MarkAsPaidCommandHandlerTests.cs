@@ -31,8 +31,7 @@ public class MarkAsPaidCommandHandlerTests
     private Mock<IPaymentTransactionHistoryService> _historyMock;
     private Mock<IResourceLock> _resourceLockMock;
 
-    [TestInitialize]
-    public void Init()
+    public MarkAsPaidCommandHandlerTests()
     {
         _mediatorMock = new Mock<IMediator>();
         _orderServiceMock = new Mock<IOrderService>();
@@ -71,14 +70,43 @@ public class MarkAsPaidCommandHandlerTests
             Times.Once);
     }
 
+    //a gateway event read the payment before an order edit changed its amount
+    [TestMethod]
+    public async Task Handle_AmountChangedSinceTheCallerRead_PaysTheStoredAmount()
+    {
+        //Arrange
+        var stale = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 100, CurrencyRate = 4.0, TransactionStatus = TransactionStatus.Pending
+        };
+        var stored = new PaymentTransaction {
+            Id = "pt1", TransactionAmount = 130, CurrencyRate = 4.3, TransactionStatus = TransactionStatus.Pending
+        };
+        _paymentTransactionMock.Setup(x => x.GetById("pt1")).ReturnsAsync(stored);
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var order = new Order { OrderTotal = 130 };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(order);
+
+        //Act
+        await _handler.Handle(new MarkAsPaidCommand { PaymentTransaction = stale }, default);
+
+        //Assert
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.Is<PaymentTransaction>(t =>
+            t.TransactionAmount == 130 && t.PaidAmount == 130 && t.CurrencyRate == 4.3 &&
+            t.TransactionStatus == TransactionStatus.Paid)), Times.Once);
+        Assert.AreEqual(130, order.PaidAmount);
+        _historyMock.Verify(x => x.Record(stale, order, PaymentTransactionEntryType.Payment, 130,
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task HandleTest()
     {
         //Arrange
         var command = new MarkAsPaidCommand { PaymentTransaction = new PaymentTransaction() };
         _mediatorMock.Setup(x => x.Send(It.IsAny<CanCaptureQuery>(), default))
-            .Returns(Task.FromResult(true));
-        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).Returns(Task.FromResult(new Order()));
+            .ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order());
         _mediatorMock.Setup(x => x.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), default))
             .Returns(Task.FromResult(true));
 

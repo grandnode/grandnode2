@@ -9,6 +9,7 @@ using Grand.Domain.Shipping;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
 using Grand.SharedKernel;
+using Microsoft.Extensions.Logging;
 
 namespace Grand.Business.Checkout.Services.Orders;
 
@@ -26,16 +27,22 @@ public class OrderService : IOrderService
     /// <param name="orderNoteRepository">Order note repository</param>
     /// <param name="orderApprovalRepository">Order approval repository</param>
     /// <param name="mediator">Mediator</param>
+    /// <param name="logger">Logger</param>
+    /// <param name="resourceLock">Resource lock</param>
     public OrderService(IRepository<Order> orderRepository,
         IRepository<OrderNote> orderNoteRepository,
         IRepository<OrderApproval> orderApprovalRepository,
-        IMediator mediator
+        IMediator mediator,
+        ILogger<OrderService> logger,
+        IResourceLock resourceLock
     )
     {
         _orderRepository = orderRepository;
         _orderNoteRepository = orderNoteRepository;
         _orderApprovalRepository = orderApprovalRepository;
         _mediator = mediator;
+        _logger = logger;
+        _resourceLock = resourceLock;
     }
 
     #endregion
@@ -51,6 +58,8 @@ public class OrderService : IOrderService
     private readonly IRepository<OrderNote> _orderNoteRepository;
     private readonly IRepository<OrderApproval> _orderApprovalRepository;
     private readonly IMediator _mediator;
+    private readonly ILogger<OrderService> _logger;
+    private readonly IResourceLock _resourceLock;
 
     #endregion
 
@@ -258,6 +267,24 @@ public class OrderService : IOrderService
         await _mediator.EntityUpdated(order);
     }
 
+    public virtual async Task<bool> CountDownload(string orderItemId, int? maxNumberOfDownloads)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(orderItemId);
+
+        await using var _ = await _resourceLock.Acquire([$"{nameof(OrderItem)}Download:{orderItemId}"]);
+
+        var order = await GetOrderByOrderItemId(orderItemId);
+        var orderItem = order?.OrderItems.FirstOrDefault(x => x.Id == orderItemId);
+        if (order == null || orderItem == null || orderItem.DownloadCount >= maxNumberOfDownloads)
+            return false;
+
+        //only the order item is written, so changes made to the rest of the order meanwhile are kept
+        orderItem.DownloadCount++;
+        await _orderRepository.UpdateCollectionFieldItem(order.Id, x => x.OrderItems, x => x.Id == orderItemId,
+            orderItem);
+        return true;
+    }
+
     /// <summary>
     ///     Updates the purchase order number and the payment due date of an order
     /// </summary>
@@ -323,7 +350,19 @@ public class OrderService : IOrderService
         foreach (var order in orders.Where(o => !approvedRecently.Contains(o.Id)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await _mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true });
+            try
+            {
+                await _mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true });
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                //one order that cannot be cancelled must not stop the rest
+                _logger.LogError(e, "Expired order {OrderId} could not be cancelled", order.Id);
+            }
         }
     }
 

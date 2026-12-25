@@ -119,7 +119,8 @@ public static class PaymentExtensions
     }
 
     /// <summary>
-    ///     Gets what is left to refund of a payment transaction
+    ///     Gets what is left to refund of a payment transaction: only what was paid can be given back, so a partly
+    ///     paid transaction refunds no more than its payments
     /// </summary>
     /// <param name="paymentTransaction">Payment transaction</param>
     /// <returns>The amount, never below zero</returns>
@@ -127,7 +128,32 @@ public static class PaymentExtensions
     {
         ArgumentNullException.ThrowIfNull(paymentTransaction);
 
-        return AmountLeft(paymentTransaction.TransactionAmount, paymentTransaction.RefundedAmount);
+        return AmountLeft(paymentTransaction.PaidAmount, paymentTransaction.RefundedAmount);
+    }
+
+    /// <summary>
+    ///     Gets the status of a payment transaction after a refund: refunded once all that was paid is back
+    /// </summary>
+    /// <param name="paymentTransaction">Payment transaction, with the refund counted in its refunded amount</param>
+    /// <returns>Refunded or partially refunded</returns>
+    public static TransactionStatus TransactionStatusAfterRefund(this PaymentTransaction paymentTransaction)
+    {
+        return paymentTransaction.AmountLeftToRefund() > 0
+            ? TransactionStatus.PartiallyRefunded
+            : TransactionStatus.Refunded;
+    }
+
+    /// <summary>
+    ///     Gets the payment status of an order after a refund of its payment transaction: refunded once all that was
+    ///     paid is back
+    /// </summary>
+    /// <param name="paymentTransaction">Payment transaction, with the refund counted in its refunded amount</param>
+    /// <returns>Refunded or partially refunded</returns>
+    public static PaymentStatus PaymentStatusAfterRefund(this PaymentTransaction paymentTransaction)
+    {
+        return paymentTransaction.AmountLeftToRefund() > 0
+            ? PaymentStatus.PartiallyRefunded
+            : PaymentStatus.Refunded;
     }
 
     /// <summary>

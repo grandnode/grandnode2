@@ -2,10 +2,11 @@
 	<Import Project="..\..\Build\Grand.Common.props" />
 	<PropertyGroup>
 		<ImplicitUsings>enable</ImplicitUsings>
-		<Nullable>enable</Nullable>
-		<WarningsAsErrors>nullable</WarningsAsErrors>
 	</PropertyGroup>
 	<ItemGroup>
+		<ProjectReference Include="..\..\Business\Grand.Business.Core\Grand.Business.Core.csproj">
+			<Private>False</Private>
+		</ProjectReference>
 		<ProjectReference Include="..\..\Core\Grand.Data\Grand.Data.csproj">
 			<Private>False</Private>
 		</ProjectReference>

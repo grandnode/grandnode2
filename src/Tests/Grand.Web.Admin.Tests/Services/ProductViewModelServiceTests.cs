@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
 using Grand.Business.Core.Interfaces.Catalog.Directory;
@@ -13,8 +15,10 @@ using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Directory;
+using Grand.Domain.Media;
 using Grand.Domain.Discounts;
 using Grand.Domain.Seo;
 using Grand.Domain.Shipping;
@@ -58,8 +62,7 @@ public class ProductViewModelServiceTests
     private Mock<IStockMovementService> _stockMovementServiceMock;
     private Mock<ISettingService> _settingServiceMock;
 
-    [TestInitialize]
-    public void Setup()
+    public ProductViewModelServiceTests()
     {
         var mapperConfig = new MapperConfiguration(cfg => { cfg.AddProfile<ProductProfile>(); });
         AutoMapperConfig.Init(mapperConfig);
@@ -86,11 +89,11 @@ public class ProductViewModelServiceTests
         contextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
 
         var currencyServiceMock = new Mock<ICurrencyService>();
-        currencyServiceMock.Setup(c => c.GetCurrencyById(It.IsAny<string>())).ReturnsAsync((Currency)null);
+        currencyServiceMock.Setup(c => c.GetCurrencyById(It.IsAny<string>())).ReturnsAsync((Currency?)null);
         currencyServiceMock.Setup(c => c.GetAllCurrencies(It.IsAny<bool>(), It.IsAny<string>())).ReturnsAsync(new List<Currency>());
-        _measureServiceMock.Setup(m => m.GetMeasureWeightById(It.IsAny<string>())).ReturnsAsync((MeasureWeight)null);
+        _measureServiceMock.Setup(m => m.GetMeasureWeightById(It.IsAny<string>())).ReturnsAsync((MeasureWeight?)null);
         _measureServiceMock.Setup(m => m.GetMeasureDimensionById(It.IsAny<string>()))
-            .ReturnsAsync((MeasureDimension)null);
+            .ReturnsAsync((MeasureDimension?)null);
         _measureServiceMock.Setup(m => m.GetAllMeasureWeights()).ReturnsAsync(new List<MeasureWeight>());
         _measureServiceMock.Setup(m => m.GetAllMeasureUnits()).ReturnsAsync(new List<MeasureUnit>());
 
@@ -121,17 +124,17 @@ public class ProductViewModelServiceTests
 
         // Default: Admin's Global scope - no default store/vendor, homepage option and store dropdown both show.
         _scopeMock = new Mock<IAdminDataScope<Product>>();
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Admin");
         _scopeMock.Setup(s => s.ShowStoreSelector).Returns(true);
-        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string?)null);
         _scopeMock.Setup(s => s.CanFeatureOnHomepage).Returns(true);
 
         _productViewModelService = new ProductViewModelService(
             _productServiceMock.Object,
             new Mock<IPictureService>().Object,
             new Mock<IProductAttributeService> { DefaultValue = DefaultValue.Mock }.Object,
-            new Mock<IProductTagService>().Object,
+            _productTagServiceMock.Object,
             currencyServiceMock.Object,
             _measureServiceMock.Object,
             new Mock<IDateTimeService>().Object,
@@ -147,7 +150,7 @@ public class ProductViewModelServiceTests
             _discountServiceMock.Object,
             new Mock<ICustomerService>().Object,
             _storeServiceMock.Object,
-            new Mock<IDownloadService>().Object,
+            _downloadServiceMock.Object,
             new Mock<IStockQuantityService>().Object,
             new CurrencySettings(),
             new MeasureSettings(),
@@ -159,13 +162,17 @@ public class ProductViewModelServiceTests
             _stockMovementServiceMock.Object,
             _settingServiceMock.Object,
             _productUnitServiceMock.Object,
-            _locationServiceMock.Object);
+            _locationServiceMock.Object,
+            _productReservationServiceMock.Object);
         _locationServiceMock.Setup(x => x.GetLocationsByIds(It.IsAny<IList<string>>()))
             .ReturnsAsync(new List<WarehouseLocation>());
     }
 
     private readonly Mock<IProductUnitService> _productUnitServiceMock = new();
+    private readonly Mock<IDownloadService> _downloadServiceMock = new();
+    private readonly Mock<IProductTagService> _productTagServiceMock = new();
     private readonly Mock<IWarehouseLocationService> _locationServiceMock = new();
+    private readonly Mock<IProductReservationService> _productReservationServiceMock = new();
 
     [TestMethod]
     public async Task PrepareProductModel_StoreScope_UnitsOfOwnWarehousesOnly()
@@ -230,6 +237,29 @@ public class ProductViewModelServiceTests
         Assert.IsNull(await _productViewModelService.TrackingChangeRefused(product, model));
     }
 
+    [TestMethod]
+    public async Task IntervalUnitChangeRefused_SlotsOfTheOtherKind_Message()
+    {
+        var product = new Product { IntervalUnitId = IntervalUnit.Day };
+        var model = new ProductModel { IntervalUnitId = (int)IntervalUnit.Hour };
+        _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Admin");
+        _productReservationServiceMock.Setup(x => x.IntervalUnitChangeRefused(product, IntervalUnit.Hour))
+            .ReturnsAsync(true);
+        _translationServiceMock.Setup(x => x.GetResource("Admin.Catalog.Products.Calendar.CannotChangeInterval"))
+            .Returns("cannot change");
+
+        Assert.AreEqual("cannot change", await _productViewModelService.IntervalUnitChangeRefused(product, model));
+    }
+
+    [TestMethod]
+    public async Task IntervalUnitChangeRefused_Allowed_Null()
+    {
+        var product = new Product { IntervalUnitId = IntervalUnit.Day };
+        var model = new ProductModel { IntervalUnitId = (int)IntervalUnit.Day };
+
+        Assert.IsNull(await _productViewModelService.IntervalUnitChangeRefused(product, model));
+    }
+
     private void StockChangesOnlyThroughDocuments(bool value) =>
         _settingServiceMock.Setup(x => x.LoadSetting<InventorySettings>(It.IsAny<string>()))
             .ReturnsAsync(new InventorySettings { StockChangesOnlyThroughDocuments = value });
@@ -243,6 +273,120 @@ public class ProductViewModelServiceTests
             StockQuantity = posted, OriginalStockQuantity = original
         };
         return (product, model);
+    }
+
+    private Download StoredDownload(string id, string referenceId)
+    {
+        var download = new Download { Id = id, DownloadType = DownloadType.Product, ReferenceId = referenceId };
+        _downloadServiceMock.Setup(d => d.GetDownloadById(id, false)).ReturnsAsync(download);
+        return download;
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ForeignDownloadIds_KeepsTheStoredOnesAndDeletesNothing()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "own";
+        product.SampleDownloadId = "ownSample";
+        StoredDownload("own", product.Id);
+        StoredDownload("ownSample", product.Id);
+        StoredDownload("foreign", "otherProduct");
+        StoredDownload("foreignSample", "otherProduct");
+        model.DownloadId = "foreign";
+        model.SampleDownloadId = "foreignSample";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        Assert.AreEqual("own", product.DownloadId);
+        Assert.AreEqual("ownSample", product.SampleDownloadId);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ClearedDownloads_DeletesTheProductsOwn()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "own";
+        product.SampleDownloadId = "ownSample";
+        var own = StoredDownload("own", product.Id);
+        var ownSample = StoredDownload("ownSample", product.Id);
+        model.DownloadId = "";
+        model.SampleDownloadId = "";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(own), Times.Once);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(ownSample), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ClearedDownloadOfAnotherRecord_IsNotDeleted()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "foreign";
+        product.SampleDownloadId = "foreignSample";
+        StoredDownload("foreign", "otherProduct");
+        StoredDownload("foreignSample", "otherProduct");
+        model.DownloadId = "";
+        model.SampleDownloadId = "";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_ReplacedWithOwnUpload_TakesItAndDeletesTheOldOne()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        product.DownloadId = "old";
+        var old = StoredDownload("old", product.Id);
+        StoredDownload("new", product.Id);
+        model.DownloadId = "new";
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        Assert.AreEqual("new", product.DownloadId);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(old), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task InsertProductModel_PostedDownloadIds_AreNotTaken()
+    {
+        var model = new ProductModel { Name = "p", DownloadId = "foreign", SampleDownloadId = "foreignSample" };
+
+        var product = await _productViewModelService.InsertProductModel(model);
+
+        Assert.IsTrue(string.IsNullOrEmpty(product.DownloadId));
+        Assert.IsTrue(string.IsNullOrEmpty(product.SampleDownloadId));
+    }
+
+    [TestMethod]
+    public async Task DeleteProduct_DeletesOnlyTheFilesTheProductOwns()
+    {
+        var product = new Product { DownloadId = "own", SampleDownloadId = "foreign" };
+        var own = StoredDownload("own", product.Id);
+        StoredDownload("foreign", "otherProduct");
+
+        await _productViewModelService.DeleteProduct(product);
+
+        _downloadServiceMock.Verify(d => d.DeleteDownload(own), Times.Once);
+        _downloadServiceMock.Verify(d => d.DeleteDownload(It.IsAny<Download>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_SavesTheInterval()
+    {
+        var (product, model) = SingleWarehouseProduct(5, 5, 5);
+        model.Interval = 2;
+        model.IntervalUnitId = (int)IntervalUnit.Hour;
+
+        await _productViewModelService.UpdateProductModel(product, model);
+
+        _productServiceMock.Verify(x => x.UpdateProductField(product, It.IsAny<Expression<Func<Product, int>>>(), 2),
+            Times.Once);
+        _productServiceMock.Verify(x => x.UpdateProductField(product,
+            It.IsAny<Expression<Func<Product, IntervalUnit>>>(), IntervalUnit.Hour), Times.Once);
     }
 
     [TestMethod]
@@ -448,6 +592,33 @@ public class ProductViewModelServiceTests
     }
 
     [TestMethod]
+    public async Task PrepareProductModel_ReservationProduct_CalendarListsFromTheStoresToday()
+    {
+        StockChangesOnlyThroughDocuments(false);
+        //far east of UTC, so the store's today is the date of its own clock
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Kiritimati");
+        var product = new Product { Name = "p", ProductTypeId = ProductType.Reservation };
+        _productReservationServiceMock.Setup(x => x.GetTimeZone(product)).ReturnsAsync(zone);
+        var model = new ProductModel();
+
+        await _productViewModelService.PrepareProductModel(model, product, false, false);
+
+        Assert.AreEqual(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date, model.ReservationList.SearchFrom);
+    }
+
+    [TestMethod]
+    public async Task PrepareProductModel_OtherProduct_NoCalendarFilter()
+    {
+        StockChangesOnlyThroughDocuments(false);
+        var model = new ProductModel();
+
+        await _productViewModelService.PrepareProductModel(model, new Product { Name = "p" }, false, false);
+
+        Assert.IsNull(model.ReservationList.SearchFrom);
+        _productReservationServiceMock.Verify(x => x.GetTimeZone(It.IsAny<Product>()), Times.Never);
+    }
+
+    [TestMethod]
     public async Task UpdateBulkEdit_ProductInExternalWarehouse_StockIgnored()
     {
         StockChangesOnlyThroughDocuments(false);
@@ -595,7 +766,7 @@ public class ProductViewModelServiceTests
     [TestMethod]
     public async Task PrepareProductListModel_VendorScope_HidesHomepageOptionAndStoreDropdown()
     {
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Vendor");
         _scopeMock.Setup(s => s.ShowStoreSelector).Returns(false);
         _scopeMock.Setup(s => s.CanFeatureOnHomepage).Returns(false);
@@ -660,7 +831,7 @@ public class ProductViewModelServiceTests
     public async Task InsertBulkEdit_StoreScope_CreatesSimpleProductInTheStore()
     {
         _scopeMock.Setup(s => s.DefaultStoreId).Returns("store1");
-        Product inserted = null;
+        Product? inserted = null;
         _productServiceMock.Setup(p => p.InsertProduct(It.IsAny<Product>()))
             .Callback<Product>(p =>
             {
@@ -772,5 +943,237 @@ public class ProductViewModelServiceTests
 
         Assert.AreEqual("vendor2", result.VendorId,
             "Admin should keep being able to reassign a product's vendor ownership via the edit form.");
+    }
+
+    /// <summary>
+    ///     A saved product with every field filled in: the discount, the tag and the customer group are all "stored"
+    /// </summary>
+    private Product StoredProduct()
+    {
+        var product = new Product { Id = "p1" };
+        foreach (var property in typeof(Product).GetProperties()
+                     .Where(x => x.Name != nameof(Product.Id) && x.SetMethod is { IsPublic: true }))
+        {
+            var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (type == typeof(string)) property.SetValue(product, "stored");
+            else if (type == typeof(bool)) property.SetValue(product, true);
+            else if (type == typeof(DateTime)) property.SetValue(product, new DateTime(2026, 1, 1));
+            else if (type.IsEnum) property.SetValue(product, Enum.GetValues(type).GetValue(1));
+            else if (type.IsPrimitive) property.SetValue(product, Convert.ChangeType(7, type));
+            else if (type == typeof(IList<string>)) property.SetValue(product, new List<string> { "stored" });
+        }
+
+        product.AppliedDiscounts.Add("stored");
+        product.ProductTags.Add("stored");
+        product.UserFields.Add(new UserField { Key = "stored", Value = "stored", StoreId = "" });
+
+        _discountServiceMock.Setup(d => d.GetDiscountsQuery(It.IsAny<DiscountType?>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount> { new() { Id = "stored" }, new() { Id = "posted" } });
+        _productTagServiceMock.Setup(t => t.GetProductTagByName(It.IsAny<string>()))
+            .ReturnsAsync((string name) => new ProductTag { Name = name });
+        _productTagServiceMock.Setup(t => t.DetachProductTag(It.IsAny<ProductTag>(), product.Id))
+            .Callback((ProductTag tag, string _) => product.ProductTags.Remove(tag.Name))
+            .Returns(Task.CompletedTask);
+        _productTagServiceMock.Setup(t => t.AttachProductTag(It.IsAny<ProductTag>(), product.Id))
+            .Callback((ProductTag tag, string _) => product.ProductTags.Add(tag.Name))
+            .Returns(Task.CompletedTask);
+        return product;
+    }
+
+    private static ProductModel PostedModel() => new() {
+        Id = "p1", Name = "posted", VendorId = "posted", CustomerGroups = ["posted"], Stores = ["posted"],
+        ShowOnHomePage = false, BestSeller = false, DisplayOrder = 1, ProductTags = "posted",
+        SelectedDiscountIds = ["posted"], IsDownload = false, DownloadId = "posted", SampleDownloadId = "posted",
+        MaxNumberOfDownloads = 1, UserAgreementText = "posted"
+    };
+
+    private void PanelScope(string panel)
+    {
+        if (panel == "Vendor") _scopeMock.Setup(s => s.DefaultVendorId).Returns("stored");
+        if (panel == "Store") _scopeMock.Setup(s => s.DefaultStoreId).Returns("stored");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task UpdateProductModel_VendorPanel_KeepsTheFieldsTheFormDoesNotShow(bool posted)
+    {
+        PanelScope("Vendor");
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product, posted ? PostedModel() : new ProductModel());
+
+        Assert.AreEqual("stored", product.Stores.Single());
+        Assert.IsTrue(product.LimitedToStores);
+        Assert.AreEqual("stored", product.CustomerGroups.Single());
+        Assert.IsTrue(product.LimitedToGroups);
+        Assert.AreEqual("stored", product.VendorId);
+        Assert.IsTrue(product.ShowOnHomePage);
+        Assert.IsTrue(product.BestSeller);
+        Assert.AreEqual(7, product.DisplayOrder);
+        Assert.AreEqual("stored", product.ProductTags.Single());
+        Assert.AreEqual("stored", product.AppliedDiscounts.Single());
+        Assert.IsTrue(product.IsDownload);
+        Assert.AreEqual("stored", product.DownloadId);
+        Assert.AreEqual("stored", product.SampleDownloadId);
+        Assert.AreEqual(7, product.MaxNumberOfDownloads);
+        Assert.AreEqual("stored", product.UserAgreementText);
+        Assert.AreEqual("stored", product.UserFields.Single().Key);
+    }
+
+    [TestMethod]
+    [DataRow("Admin", null)]
+    [DataRow("Vendor", null)]
+    [DataRow("Store", "stored")]
+    public async Task SaveProductWarehouseInventory_ProductOfOneStore_ReadsTheWarehousesTheFormLists(string panel,
+        string? storeId)
+    {
+        PanelScope(panel);
+        var product = new Product {
+            Id = "p1", ManageInventoryMethodId = ManageInventoryMethod.ManageStock, UseMultipleWarehouses = true,
+            LimitedToStores = true, Stores = ["stored"]
+        };
+
+        await _productViewModelService.SaveProductWarehouseInventory(product, []);
+
+        _warehouseServiceMock.Verify(w => w.GetAllWarehouses(storeId, It.IsAny<int>(), It.IsAny<int>()), Times.Once);
+        _warehouseServiceMock.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task UpdateProductModel_StorePanel_KeepsTheFieldsTheFormDoesNotShow(bool posted)
+    {
+        PanelScope("Store");
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product, posted ? PostedModel() : new ProductModel());
+
+        Assert.AreEqual("stored", product.VendorId);
+        Assert.AreEqual("stored", product.CustomerGroups.Single());
+        Assert.IsTrue(product.LimitedToGroups);
+        Assert.AreEqual("stored", product.Stores.Single());
+        Assert.IsTrue(product.LimitedToStores);
+    }
+
+    [TestMethod]
+    [DataRow("Admin")]
+    [DataRow("Store")]
+    [DataRow("Vendor")]
+    public async Task UpdateProductModel_FieldsTheFormShows_AreChangedAndCleared(string panel)
+    {
+        PanelScope(panel);
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product,
+            new ProductModel { Id = "p1", Name = "posted", Price = 3 });
+
+        Assert.AreEqual("posted", product.Name);
+        Assert.AreEqual(3, product.Price);
+        Assert.IsNull(product.ShortDescription);
+        Assert.IsNull(product.Sku);
+        Assert.IsNull(product.BrandId);
+        Assert.IsNull(product.AvailableEndDateTimeUtc);
+        Assert.IsFalse(product.Published);
+    }
+
+    [TestMethod]
+    [DataRow("Admin")]
+    [DataRow("Store")]
+    public async Task UpdateProductModel_FieldsTheVendorFormDoesNotShow_AreClearedInTheOtherPanels(string panel)
+    {
+        PanelScope(panel);
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product, new ProductModel());
+
+        Assert.IsFalse(product.ShowOnHomePage);
+        Assert.IsFalse(product.BestSeller);
+        Assert.AreEqual(0, product.DisplayOrder);
+        Assert.IsEmpty(product.ProductTags);
+        Assert.IsEmpty(product.AppliedDiscounts);
+        Assert.IsFalse(product.IsDownload);
+        Assert.IsNull(product.DownloadId);
+    }
+
+    [TestMethod]
+    public async Task UpdateProductModel_AdminPanel_SavesEveryPostedField()
+    {
+        var product = StoredProduct();
+
+        await _productViewModelService.UpdateProductModel(product,
+            new ProductModel { VendorId = "posted", CustomerGroups = ["posted"], Stores = null });
+
+        Assert.AreEqual("posted", product.VendorId);
+        Assert.AreEqual("posted", product.CustomerGroups.Single());
+        Assert.IsTrue(product.LimitedToGroups);
+        Assert.IsFalse(product.LimitedToStores);
+    }
+
+    /// <summary>
+    ///     Reads the panel's own views: a field added to the model and not to the form of a panel fails here until
+    ///     UpdateProductModel keeps it. An empty post stands for the form that leaves the field out.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Admin")]
+    [DataRow("Store")]
+    [DataRow("Vendor")]
+    public async Task UpdateProductModel_EmptyPost_ChangesOnlyFieldsFoundInThePanelsViews(string panel)
+    {
+        PanelScope(panel);
+        var shown = FieldsInProductForm(panel);
+        Assert.Contains(nameof(ProductModel.StockQuantity), shown);
+        var product = StoredProduct();
+        var before = Values(product);
+
+        await _productViewModelService.UpdateProductModel(product, new ProductModel());
+
+        var after = Values(product);
+        var lost = before.Keys.Where(x => before[x] != after[x] && !shown.Contains(ModelField(x))).ToList();
+        Assert.IsEmpty(lost, $"Not in the {panel} form, yet changed by its save: {string.Join(", ", lost)}");
+    }
+
+    private static Dictionary<string, string> Values(Product product) => typeof(Product).GetProperties()
+        .ToDictionary(x => x.Name, x => System.Text.Json.JsonSerializer.Serialize(x.GetValue(product)));
+
+    private static string ModelField(string productField) => productField switch {
+        nameof(Product.LimitedToStores) => nameof(ProductModel.Stores),
+        nameof(Product.LimitedToGroups) => nameof(ProductModel.CustomerGroups),
+        nameof(Product.AppliedDiscounts) => nameof(ProductModel.SelectedDiscountIds),
+        _ => productField.EndsWith("Utc") ? productField[..^3] : productField
+    };
+
+    private static HashSet<string> FieldsInProductForm(string panel)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "GrandNode.slnx"))) root = root.Parent;
+        Assert.IsNotNull(root);
+        var web = Path.Combine(root.FullName, "src", "Web");
+        string[] folders = [
+            Path.Combine(web, $"Grand.Web.{panel}", "Areas", panel, "Views", "Product"),
+            Path.Combine(web, "Grand.Web.AdminShared", "Views", "AdminShared", "Product")
+        ];
+
+        var fields = new HashSet<string>();
+        var read = new HashSet<string>();
+        var views = new Queue<string>(["Edit"]);
+        while (views.TryDequeue(out var view))
+        {
+            //the panel's own view goes before the shared one
+            var path = folders.Select(x => Path.Combine(x, view + ".cshtml")).FirstOrDefault(File.Exists);
+            if (path == null || !read.Add(path)) continue;
+            var markup = Regex.Replace(File.ReadAllText(path), @"@\*.*?\*@", "", RegexOptions.Singleline);
+            foreach (System.Text.RegularExpressions.Match match in Regex.Matches(markup, @"asp-for=""@?(?:Model\.)?(\w+)|<input[^>]* name=""(\w+)"""))
+                fields.Add(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value);
+            foreach (System.Text.RegularExpressions.Match match in Regex.Matches(markup, @"<partial name=""([^""]+)"""))
+                views.Enqueue(match.Groups[1].Value);
+        }
+
+        //the user fields tab renders a partial of every entity, outside the product folders
+        if (read.Any(x => x.EndsWith("Tab.UserFields.cshtml") && new FileInfo(x).Length > 0))
+            fields.Add(nameof(ProductModel.UserFields));
+        return fields;
     }
 }

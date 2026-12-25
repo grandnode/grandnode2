@@ -1,9 +1,9 @@
 ﻿using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Categories;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Queries.Catalog;
 using Grand.Business.Core.Utilities.Catalog;
-using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Customers;
 using Grand.Domain.Media;
@@ -28,11 +28,13 @@ public class GetCategoryFeaturedProductsHandler : IRequestHandler<GetCategoryFea
     private readonly MediaSettings _mediaSettings;
     private readonly IMediator _mediator;
     private readonly IPictureService _pictureService;
+    private readonly IProductService _productService;
     private readonly IRequestTranslationService _translationService;
     private readonly AccessControlConfig _accessControlConfig;
 
     public GetCategoryFeaturedProductsHandler(
         ICategoryService categoryService,
+        IProductService productService,
         ICacheBase cacheBase,
         IPictureService pictureService,
         IRequestTranslationService translationService,
@@ -42,6 +44,7 @@ public class GetCategoryFeaturedProductsHandler : IRequestHandler<GetCategoryFea
         AccessControlConfig accessControlConfig)
     {
         _categoryService = categoryService;
+        _productService = productService;
         _cacheBase = cacheBase;
         _pictureService = pictureService;
         _translationService = translationService;
@@ -99,45 +102,64 @@ public class GetCategoryFeaturedProductsHandler : IRequestHandler<GetCategoryFea
         });
 
 
+        //the cached models are shared by every request, so each request fills copies of them with
+        //the products priced for its customer
+        var categories = new List<CategoryModel>();
         foreach (var item in model)
         {
+            var category = new CategoryModel {
+                Id = item.Id,
+                ParentCategoryId = item.ParentCategoryId,
+                Name = item.Name,
+                Description = item.Description,
+                BottomDescription = item.BottomDescription,
+                MetaKeywords = item.MetaKeywords,
+                MetaDescription = item.MetaDescription,
+                MetaTitle = item.MetaTitle,
+                SeName = item.SeName,
+                Flag = item.Flag,
+                FlagStyle = item.FlagStyle,
+                Icon = item.Icon,
+                UserFields = item.UserFields,
+                PictureModel = item.PictureModel
+            };
             //a category without an id has nothing to search by
-            if (item.Id == null) continue;
-            //We cache a value indicating whether we have featured products
-            IPagedList<Product>? featuredProducts = null;
-            var cacheKey = string.Format(CacheKeyConst.CATEGORY_HAS_FEATURED_PRODUCTS_KEY, item.Id,
-                _accessControlConfig.GetCustomerGroupsCacheKey(request.Customer), request.Store.Id);
+            if (item.Id != null)
+                category.FeaturedProducts = await GetFeaturedProducts(item.Id, request, cancellationToken);
 
-            var hasFeaturedProductsCache = await _cacheBase.GetAsync<bool?>(cacheKey, async () =>
-            {
-                featuredProducts = (await _mediator.Send(new GetSearchProductsQuery {
-                    PageSize = _catalogSettings.LimitOfFeaturedProducts,
-                    CategoryIds = new List<string> { item.Id },
-                    Customer = request.Customer,
-                    StoreId = request.Store.Id,
-                    VisibleIndividuallyOnly = true,
-                    FeaturedProducts = true
-                }, cancellationToken)).products;
-                return featuredProducts.Any();
-            });
-
-            if (hasFeaturedProductsCache.HasValue && hasFeaturedProductsCache.Value && featuredProducts == null)
-                //cache indicates that the category has featured products
-                featuredProducts = (await _mediator.Send(new GetSearchProductsQuery {
-                    PageSize = _catalogSettings.LimitOfFeaturedProducts,
-                    CategoryIds = new List<string> { item.Id },
-                    Customer = request.Customer,
-                    StoreId = request.Store.Id,
-                    VisibleIndividuallyOnly = true,
-                    FeaturedProducts = true
-                }, cancellationToken)).products;
-            if (featuredProducts != null && featuredProducts.Any())
-                item.FeaturedProducts = (await _mediator.Send(new GetProductOverview {
-                    PrepareSpecificationAttributes = _catalogSettings.ShowSpecAttributeOnCatalogPages,
-                    Products = featuredProducts
-                }, cancellationToken)).ToList();
+            categories.Add(category);
         }
 
-        return model;
+        return categories;
+    }
+
+    private async Task<IList<ProductOverviewModel>> GetFeaturedProducts(string categoryId,
+        GetCategoryFeaturedProducts request, CancellationToken cancellationToken)
+    {
+        var cacheKey = string.Format(CacheKeyConst.CATEGORY_FEATURED_PRODUCT_IDS_KEY, categoryId,
+            _accessControlConfig.GetCustomerGroupsCacheKey(request.Customer), request.Store.Id);
+
+        var productIds = await _cacheBase.GetAsync(cacheKey, async () =>
+            (await _mediator.Send(new GetSearchProductsQuery {
+                PageSize = _catalogSettings.LimitOfFeaturedProducts,
+                CategoryIds = new List<string> { categoryId },
+                Customer = request.Customer,
+                StoreId = request.Store.Id,
+                VisibleIndividuallyOnly = true,
+                FeaturedProducts = true
+            }, cancellationToken)).products.Select(x => x.Id).ToList());
+
+        if (productIds.Count == 0)
+            return new List<ProductOverviewModel>();
+
+        var products = await _productService.GetProductsByIds(productIds.ToArray(),
+            CatalogAccess.For(request.Customer, request.Store.Id));
+        if (!products.Any())
+            return new List<ProductOverviewModel>();
+
+        return (await _mediator.Send(new GetProductOverview {
+            PrepareSpecificationAttributes = _catalogSettings.ShowSpecAttributeOnCatalogPages,
+            Products = products
+        }, cancellationToken)).ToList();
     }
 }

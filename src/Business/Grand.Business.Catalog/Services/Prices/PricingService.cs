@@ -12,7 +12,6 @@ using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Domain.Stores;
 using Grand.Mediator;
-using System.Globalization;
 
 namespace Grand.Business.Catalog.Services.Prices;
 
@@ -157,16 +156,7 @@ public class PricingService : IPricingService
             //reservations
             if (product.ProductTypeId == ProductType.Reservation)
                 if (rentalStartDate.HasValue && rentalEndDate.HasValue)
-                {
-                    _ = product.IncBothDate
-                        ? double.TryParse(
-                            ((rentalEndDate - rentalStartDate).Value.TotalDays + 1).ToString(CultureInfo
-                                .InvariantCulture), out var d)
-                        : double.TryParse(
-                            (rentalEndDate - rentalStartDate).Value.TotalDays.ToString(CultureInfo.InvariantCulture),
-                            out d);
-                    price *= d;
-                }
+                    price *= product.RentalDays(rentalStartDate.Value, rentalEndDate.Value);
 
             if (includeDiscounts)
             {
@@ -283,6 +273,9 @@ public class PricingService : IPricingService
                 {
                     var storeId = store.Id;
                     var actualTierPrices = combination.TierPrices
+                        .OrderBy(x => x.Quantity)
+                        //of the tiers for the same quantity the cheapest is picked, as for product tier prices
+                        .ThenByDescending(x => x.Price)
                         .Where(x => string.IsNullOrEmpty(x.StoreId) || x.StoreId == storeId)
                         .Where(x => string.IsNullOrEmpty(x.CustomerGroupId) ||
                                     customer.Groups.Contains(x.CustomerGroupId)).ToList();
@@ -466,7 +459,7 @@ public class PricingService : IPricingService
                 {
                     //simple attribute
                     adjustment = value.PriceAdjustment;
-                    if (adjustment > 0)
+                    if (adjustment != 0)
                         adjustment =
                             await _currencyService.ConvertFromPrimaryStoreCurrency(adjustment, currency);
                 }
@@ -476,11 +469,17 @@ public class PricingService : IPricingService
                     //bundled product
                     var associatedProduct = await _productService.GetProductById(value.AssociatedProductId);
                     if (associatedProduct != null)
+                    {
+                        //the additional charge is entered in the primary store currency
+                        var additionalCharge = value.PriceAdjustment != 0
+                            ? await _currencyService.ConvertFromPrimaryStoreCurrency(value.PriceAdjustment, currency)
+                            : 0;
                         adjustment = (await GetFinalPrice(associatedProduct,
                             customer,
                             store,
                             currency,
-                            value.PriceAdjustment)).finalPrice * value.Quantity;
+                            additionalCharge)).finalPrice * value.Quantity;
+                    }
                 }
                 break;
         }

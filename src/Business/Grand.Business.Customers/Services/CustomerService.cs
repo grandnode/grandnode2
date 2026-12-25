@@ -1,4 +1,6 @@
-﻿using Grand.Business.Core.Interfaces.Customers;
+﻿using Grand.Business.Core.Events.Customers;
+using Grand.Business.Core.Interfaces.Common.Directory;
+using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Queries.Customers;
 using Grand.Data;
 using Grand.Domain;
@@ -28,10 +30,12 @@ public class CustomerService : ICustomerService
         IRepository<Customer> customerRepository,
         IMediator mediator,
         ICacheBase cacheBase,
+        IGroupService groupService,
         CustomerConfig customerConfig)
     {
         _customerRepository = customerRepository;
         _mediator = mediator;
+        _groupService = groupService;
         _cacheBase = cacheBase;
         _customerConfig = customerConfig;
     }
@@ -43,6 +47,7 @@ public class CustomerService : ICustomerService
     private readonly IRepository<Customer> _customerRepository;
     private readonly IMediator _mediator;
     private readonly ICacheBase _cacheBase;
+    private readonly IGroupService _groupService;
     private readonly CustomerConfig _customerConfig;
 
     #endregion
@@ -322,8 +327,7 @@ public class CustomerService : ICustomerService
         ArgumentNullException.ThrowIfNull(customer);
 
         //add to 'Guests' group
-        var guestGroup = await _mediator.Send(new GetGroupBySystemNameQuery
-            { SystemName = SystemCustomerGroupNames.Guests });
+        var guestGroup = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests);
         if (guestGroup == null)
             throw new GrandException("'Guests' group could not be loaded");
         if (!customer.Groups.Contains(guestGroup.Id))
@@ -476,10 +480,22 @@ public class CustomerService : ICustomerService
             throw new GrandException(
                 $"System customer account ({(string.IsNullOrEmpty(customer.SystemName) ? customer.Email : customer.SystemName)}) could not be deleted");
 
+        //the e-mail the account had, for the handlers that erase data kept under it
+        var email = customer.Email;
+
         customer.Deleted = true;
         customer.Email = $"DELETED_@{DateTime.UtcNow.Ticks}.COM";
         customer.Username = customer.Email;
 
+        //erase the personal data the account holds
+        customer.Password = null;
+        customer.PasswordSalt = null;
+        customer.PasswordFormatId = PasswordFormat.Clear;
+        customer.AdminComment = null;
+        customer.LastIpAddress = null;
+        customer.LastVisitedPage = null;
+        customer.Coordinates = null;
+        customer.Attributes.Clear();
         //delete address
         customer.Addresses.Clear();
         customer.BillingAddress = null;
@@ -500,6 +516,7 @@ public class CustomerService : ICustomerService
 
         //event notification
         await _mediator.EntityDeleted(customer);
+        await _mediator.Publish(new CustomerDeletedEvent(customer, email));
     }
 
     /// <summary>
@@ -673,29 +690,28 @@ public class CustomerService : ICustomerService
     public virtual async Task<int> DeleteGuestCustomers(DateTime? createdFromUtc, DateTime? createdToUtc,
         bool onlyWithoutShoppingCart)
     {
-        var guestGroup = await _mediator.Send(new GetGroupBySystemNameQuery
-            { SystemName = SystemCustomerGroupNames.Guests });
+        var guestGroup = await _groupService.GetCustomerGroupBySystemName(SystemCustomerGroupNames.Guests);
         if (guestGroup == null)
             throw new GrandException("Guests group could not be loaded");
 
-        var query = from p in _customerRepository.Table
-            select p;
+        var guestGroupId = guestGroup.Id;
+        var createdFrom = createdFromUtc ?? DateTime.MinValue;
+        var createdTo = createdToUtc ?? DateTime.MaxValue;
 
-        query = query.Where(x => x.Groups.Contains(guestGroup.Id));
+        Expression<Func<Customer, bool>> guests = x =>
+            x.Groups.Contains(guestGroupId)
+            && (!createdFromUtc.HasValue || x.LastActivityDateUtc > createdFrom)
+            && (!createdToUtc.HasValue || x.LastActivityDateUtc < createdTo)
+            && (!onlyWithoutShoppingCart || !x.ShoppingCartItems.Any())
+            && !x.HasContributions
+            && !x.IsSystemAccount;
 
-        if (createdFromUtc.HasValue)
-            query = query.Where(x => x.LastActivityDateUtc > createdFromUtc.Value);
-        if (createdToUtc.HasValue)
-            query = query.Where(x => x.LastActivityDateUtc < createdToUtc.Value);
-        if (onlyWithoutShoppingCart)
-            query = query.Where(x => !x.ShoppingCartItems.Any());
-
-        query = query.Where(x => !x.HasContributions);
-
-        query = query.Where(x => !x.IsSystemAccount);
-
+        var query = _customerRepository.Table.Where(guests);
         var count = query.Count();
-        await _customerRepository.DeleteAsync(query);
+
+        //one filtered delete: the guest conditions are checked on each customer as it is deleted, so a guest
+        //who registers or adds to the cart meanwhile is kept
+        await _customerRepository.DeleteManyAsync(guests);
         return count;
     }
 

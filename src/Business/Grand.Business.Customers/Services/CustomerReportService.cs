@@ -88,7 +88,7 @@ public class CustomerReportService : ICustomerReportService
                 into g
                 select new {
                     CustomerId = g.Key,
-                    OrderTotal = g.Sum(x => x.OrderTotal / x.CurrencyRate),
+                    OrderTotal = g.Sum(x => x.CurrencyRate > 0 ? x.OrderTotal / x.CurrencyRate : 0),
                     OrderCount = g.Count()
                 };
             query2 = orderBy switch {
@@ -122,7 +122,7 @@ public class CustomerReportService : ICustomerReportService
             into g
             select new {
                 g.Key.CustomerId,
-                Amount = g.Sum(x => x.PriceInclTax / x.CurrencyRate)
+                Amount = g.Sum(x => x.CurrencyRate > 0 ? x.PriceInclTax / x.CurrencyRate : 0)
             };
 
         var vendorQueryGroup = from vo in vendorOrders

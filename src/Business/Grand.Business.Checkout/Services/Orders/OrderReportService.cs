@@ -97,7 +97,7 @@ public class OrderReportService : IOrderReportService
                     select new {
                         CountryId = result.Key,
                         TotalOrders = result.Count(),
-                        SumOrders = result.Sum(o => o.OrderTotal / o.CurrencyRate)
+                        SumOrders = result.Sum(o => o.CurrencyRate > 0 ? o.OrderTotal / o.CurrencyRate : 0)
                     }
                 )
                 .OrderByDescending(x => x.SumOrders)
@@ -127,7 +127,7 @@ public class OrderReportService : IOrderReportService
             into result
             select new {
                 result.Key.CountryId,
-                Amount = result.Sum(y => y.PriceInclTax / y.CurrencyRate)
+                Amount = result.Sum(y => y.CurrencyRate > 0 ? y.PriceInclTax / y.CurrencyRate : 0)
             };
 
         var vendorReport = (from vo in vendorOrders
@@ -184,7 +184,7 @@ public class OrderReportService : IOrderReportService
                     Year = g.Key.Year,
                     Month = g.Key.Month,
                     Count = g.Count(),
-                    Amount = g.Sum(x => x.OrderTotal / x.CurrencyRate)
+                    Amount = g.Sum(x => x.CurrencyRate > 0 ? x.OrderTotal / x.CurrencyRate : 0)
                 }));
 
             foreach (var item in query)
@@ -203,7 +203,7 @@ public class OrderReportService : IOrderReportService
                     Month = g.Key.Month,
                     Day = g.Key.Day,
                     Count = g.Count(),
-                    Amount = g.Sum(x => x.OrderTotal / x.CurrencyRate)
+                    Amount = g.Sum(x => x.CurrencyRate > 0 ? x.OrderTotal / x.CurrencyRate : 0)
                 }));
 
             foreach (var item in query)
@@ -308,9 +308,9 @@ public class OrderReportService : IOrderReportService
         var query = builderquery
             .GroupBy(x => 1).Select(g => new OrderAverageReportLine {
                 CountOrders = g.Count(),
-                SumShippingExclTax = g.Sum(o => o.OrderShippingExclTax / o.CurrencyRate),
-                SumTax = g.Sum(o => o.OrderTax / o.CurrencyRate),
-                SumOrders = g.Sum(o => o.OrderTotal / o.CurrencyRate)
+                SumShippingExclTax = g.Sum(o => o.CurrencyRate > 0 ? o.OrderShippingExclTax / o.CurrencyRate : 0),
+                SumTax = g.Sum(o => o.CurrencyRate > 0 ? o.OrderTax / o.CurrencyRate : 0),
+                SumOrders = g.Sum(o => o.CurrencyRate > 0 ? o.OrderTotal / o.CurrencyRate : 0)
             });
 
         return await _orderRepository.FirstOrDefaultAsync(query) ?? new OrderAverageReportLine {
@@ -461,7 +461,7 @@ public class OrderReportService : IOrderReportService
 
         var queryItem = query.GroupBy(x => new { x.ProductId }).Select(x => new BestsellersReportLine {
             ProductId = x.Key.ProductId,
-            TotalAmount = x.Sum(y => y.PriceInclTax / y.CurrencyRate),
+            TotalAmount = x.Sum(y => y.CurrencyRate > 0 ? y.PriceInclTax / y.CurrencyRate : 0),
             TotalQuantity = x.Sum(y => y.Quantity)
         });
 
@@ -589,7 +589,7 @@ public class OrderReportService : IOrderReportService
                              && (string.IsNullOrEmpty(salesEmployeeId) || o.SeId == salesEmployeeId)
             group o by 1
             into g
-            select new ReportPeriodOrder { Amount = g.Sum(x => x.OrderTotal / x.CurrencyRate), Count = g.Count() };
+            select new ReportPeriodOrder { Amount = g.Sum(x => x.CurrencyRate > 0 ? x.OrderTotal / x.CurrencyRate : 0), Count = g.Count() };
 
         var report = await _orderRepository.FirstOrDefaultAsync(query) ?? new ReportPeriodOrder();
         report.Date = date;

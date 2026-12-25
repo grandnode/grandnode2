@@ -29,6 +29,7 @@ using Grand.Web.Models.Media;
 using Grand.Web.Models.ShoppingCart;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using System.Net;
 
 namespace Grand.Web.Features.Handlers.ShoppingCart;
 
@@ -41,6 +42,7 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
     private readonly CommonSettings _commonSettings;
     private readonly ICurrencyService _currencyService;
     private readonly IDateTimeService _dateTimeService;
+    private readonly IProductReservationService _productReservationService;
     private readonly IDiscountService _discountService;
     private readonly IDiscountValidationService _discountValidationService;
     private readonly IDownloadService _downloadService;
@@ -80,6 +82,7 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
         IProductAttributeFormatter productAttributeFormatter,
         IPricingService priceCalculationService,
         IDateTimeService dateTimeService,
+        IProductReservationService productReservationService,
         IVendorService vendorService,
         IGroupService groupService,
         IMediator mediator,
@@ -110,6 +113,7 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
         _productAttributeFormatter = productAttributeFormatter;
         _pricingService = priceCalculationService;
         _dateTimeService = dateTimeService;
+        _productReservationService = productReservationService;
         _vendorService = vendorService;
         _groupService = groupService;
         _mediator = mediator;
@@ -407,24 +411,27 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                     product.RecurringTotalCycles);
 
             //reservation info
+            TimeZoneInfo? storeTimeZone = null;
             if (product.ProductTypeId == ProductType.Reservation)
             {
+                storeTimeZone = await _productReservationService.GetTimeZone(product);
                 if (sci.RentalEndDateUtc == default(DateTime) || sci.RentalEndDateUtc == null)
                     cartItemModel.ReservationInfo =
                         string.Format(_translationService.GetResource("ShoppingCart.Reservation.StartDate"),
-                            sci.RentalStartDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                            sci.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
                 else
                     cartItemModel.ReservationInfo = string.Format(
                         _translationService.GetResource("ShoppingCart.Reservation.Date"),
-                        sci.RentalStartDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat),
-                        sci.RentalEndDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                        sci.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat),
+                        sci.RentalEndDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
 
                 if (!string.IsNullOrEmpty(sci.Parameter))
                 {
                     cartItemModel.ReservationInfo += "<br>" +
                                                      string.Format(
                                                          _translationService.GetResource(
-                                                             "ShoppingCart.Reservation.Option"), sci.Parameter);
+                                                             "ShoppingCart.Reservation.Option"),
+                                                         WebUtility.HtmlEncode(sci.Parameter));
                     cartItemModel.Parameter = sci.Parameter;
                 }
 
@@ -432,7 +439,8 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                     cartItemModel.ReservationInfo += "<br>" +
                                                      string.Format(
                                                          _translationService.GetResource(
-                                                             "ShoppingCart.Reservation.Duration"), sci.Duration);
+                                                             "ShoppingCart.Reservation.Duration"),
+                                                         WebUtility.HtmlEncode(sci.Duration));
             }
 
             if (sci.ShoppingCartTypeId == ShoppingCartType.Auctions)
@@ -514,6 +522,14 @@ public class GetShoppingCartHandler : IRequestHandler<GetShoppingCart, ShoppingC
                 new ShoppingCartValidatorOptions(), request.Language);
             foreach (var warning in itemWarnings)
                 cartItemModel.Warnings.Add(warning);
+
+            //read after the warnings: checking the item renews its hold, or finds its slots taken; an item with a
+            //warning may still hold the slots of its former choice, which it cannot book as it is
+            if (storeTimeZone != null && itemWarnings.Count == 0 &&
+                await _productReservationService.GetHeldUntil(sci) is { } heldUntil)
+                cartItemModel.ReservationInfo += "<br>" + string.Format(
+                    _translationService.GetResource("ShoppingCart.Reservation.HeldUntil"),
+                    heldUntil.FormatHeldUntil(storeTimeZone, DateTime.UtcNow));
 
             model.Items.Add(cartItemModel);
         }

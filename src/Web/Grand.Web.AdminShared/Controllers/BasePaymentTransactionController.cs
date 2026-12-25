@@ -263,6 +263,7 @@ public abstract class BasePaymentTransactionController(
             CaptureTransactionId = paymentTransaction.CaptureTransactionId,
             CaptureTransactionResult = paymentTransaction.CaptureTransactionResult,
             Errors = paymentTransaction.Errors ?? new List<string>(),
+            GatewayCheckRequired = paymentTransaction.GatewayCheckRequired,
             CustomValues = paymentTransaction.CustomValues ?? new Dictionary<string, object>(),
             CanCapture = await mediator.Send(new CanCaptureQuery { PaymentTransaction = paymentTransaction }),
             CanMarkAsPaid = await mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }),
@@ -327,6 +328,23 @@ public abstract class BasePaymentTransactionController(
             Error(exc, false);
             return RedirectToAction("Edit", "PaymentTransaction", new { id });
         }
+    }
+
+    /// <summary>
+    ///     Lifts the block a gateway outcome the shop could not record left on the transaction, once someone checked the
+    ///     payment at the gateway. A write of the whole transaction, so the audit trail records who did it
+    /// </summary>
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> ConfirmGatewayCheck(string id)
+    {
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
+
+        paymentTransaction.GatewayCheckRequired = false;
+        await paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
+        Success(translationService.GetResource("Admin.PaymentTransaction.GatewayChecked.Done"));
+
+        return RedirectToAction("Edit", "PaymentTransaction", new { id });
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
@@ -552,7 +570,7 @@ public abstract class BasePaymentTransactionController(
         {
             var amountToPaid = model.AmountToPaid;
             if (amountToPaid <= 0)
-                throw new GrandException("Enter amount to refund");
+                throw new GrandException("Enter amount to pay");
 
             var maxAmountToPaid = paymentTransaction.AmountLeftToPay();
             if (amountToPaid > maxAmountToPaid)

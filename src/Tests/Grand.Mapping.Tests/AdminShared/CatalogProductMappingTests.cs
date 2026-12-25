@@ -12,8 +12,7 @@ public class CatalogProductMappingTests : VerifyBase
 {
     private IMapper _mapper;
 
-    [TestInitialize]
-    public void Setup()
+    public CatalogProductMappingTests()
     {
         var config = new MapperConfiguration(cfg => {
             cfg.AddProfile<ProductProfile>();
@@ -39,6 +38,7 @@ public class CatalogProductMappingTests : VerifyBase
             Name = "Laptop Pro",
             ShortDescription = "High-performance laptop",
             FullDescription = "A full description of the laptop",
+            SafetyInformation = "Do not cover the vents.",
             AdminComment = "Internal note",
             ProductLayoutId = "pl-001",
             BrandId = "brand-001",
@@ -77,6 +77,7 @@ public class CatalogProductMappingTests : VerifyBase
             Name = "Laptop Pro",
             ShortDescription = "High-performance laptop",
             FullDescription = "Full description",
+            SafetyInformation = "Do not cover the vents.",
             Published = true,
             VisibleIndividually = true,
             Price = 999.99,
@@ -100,7 +101,9 @@ public class CatalogProductMappingTests : VerifyBase
             Id = "prod-002",
             Name = "Calendar Product",
             Sku = "CAL-001",
-            IncBothDate = true
+            IncBothDate = true,
+            Interval = 2,
+            IntervalUnitId = IntervalUnit.Hour
         };
         return Verify(_mapper.Map<ProductModel>(source));
     }
@@ -111,9 +114,9 @@ public class CatalogProductMappingTests : VerifyBase
         var model = new ProductModel {
             Name = "Calendar Product",
             Sku = "CAL-001",
-            CalendarModel = new ProductModel.GenerateCalendarModel {
-                IncBothDate = true
-            }
+            IncBothDate = true,
+            Interval = 2,
+            IntervalUnitId = (int)IntervalUnit.Hour
         };
         return Verify(_mapper.Map<Product>(model));
     }

@@ -30,6 +30,11 @@ public class FooterModel : BaseModel
     public bool InclTax { get; set; }
     public bool KnowledgebaseEnabled { get; set; }
 
+    /// <summary>
+    ///     Whether the link to the withdrawal from the contract is shown: while the store offers the withdrawal
+    /// </summary>
+    public bool ContractWithdrawalEnabled { get; set; }
+
     public string? WorkingLanguageId { get; set; }
 
     public IList<FooterPageModel> Pages { get; set; } = new List<FooterPageModel>();

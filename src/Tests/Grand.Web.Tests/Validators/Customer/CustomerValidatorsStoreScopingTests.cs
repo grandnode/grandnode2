@@ -56,11 +56,10 @@ public class CustomerValidatorsStoreScopingTests
         var validator = new LoginValidator(
             new List<IValidatorConsumer<LoginModel>>(),
             new List<IValidatorConsumer<ICaptchaValidModel>>(),
-            customerService.Object, new Mock<IGroupService>().Object, new Mock<IEncryptionService>().Object,
+            customerService.Object, new Mock<IGroupService>().Object, new Mock<ICustomerLoginAttemptService>().Object,
             Translation().Object, new CustomerSettings(), new Grand.Domain.Common.CaptchaSettings(),
             new Mock<IHttpContextAccessor>().Object, new Mock<IGoogleReCaptchaValidator>().Object,
-            Context(), new Mock<Grand.Business.Core.Interfaces.Authentication.IExternalSignInPolicy>().Object,
-            new Mock<IMediator>().Object);
+            Context(), new Mock<Grand.Business.Core.Interfaces.Authentication.IExternalSignInPolicy>().Object);
 
         await validator.ValidateAsync(new LoginModel { Email = "u@x.com", Password = "p" });
 
@@ -219,7 +218,7 @@ public class CustomerValidatorsStoreScopingTests
     }
 
     private static (SubAccountEditValidator validator, Mock<ICustomerService> customerService) SubAccountEdit(
-        Customer account, CustomerSettings settings = null)
+        Customer account, CustomerSettings? settings = null)
     {
         var customerService = new Mock<ICustomerService>();
         customerService.Setup(c => c.GetCustomerById(account.Id)).ReturnsAsync(account);

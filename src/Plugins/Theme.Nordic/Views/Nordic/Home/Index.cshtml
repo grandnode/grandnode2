@@ -42,7 +42,6 @@
     carries its order-N class inside this flex column.
 *@
 <div class="page home-page nordic-home custom-container d-flex flex-column mt-0">
-    @await Component.InvokeAsync("PushNotificationsRegistration")
     @await Component.InvokeAsync("Widget", new { widgetZone = "home_page_top" })
     <div class="nordic-intro">
         @await Component.InvokeAsync("PageBlock", new { systemName = "HomePageText" })

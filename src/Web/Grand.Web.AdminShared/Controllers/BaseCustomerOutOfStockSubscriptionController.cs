@@ -18,10 +18,7 @@ public abstract class BaseCustomerOutOfStockSubscriptionController(
     [HttpPost]
     public async Task<IActionResult> OutOfStockSubscriptionList(DataSourceRequest command, string customerId)
     {
-        if (Scope.DefaultStoreId is not null)
-        {
-            if ((await LoadAuthorizedCustomer(customerId)).IsDenied) return Json(new DataSourceResult { Data = null, Total = 0 });
-        }
+        if ((await LoadAuthorizedCustomer(customerId)).IsDenied) return Json(new DataSourceResult { Data = null, Total = 0 });
 
         var (outOfStockSubscriptionModels, totalCount) =
             await customerOutOfStockSubscriptionViewModelService.PrepareOutOfStockSubscriptionModel(customerId,

@@ -1,4 +1,5 @@
 ﻿using Grand.Domain;
+using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 
 namespace Grand.Business.Core.Interfaces.Checkout.Payments;
@@ -79,4 +80,17 @@ public interface IPaymentTransactionService
     ///     Set payment error for transaction
     /// </summary>
     Task SetError(string paymentTransactionId, List<string> errors);
+
+    /// <summary>
+    ///     Blocks capture, refund and void of the transaction until its payment is checked at the gateway
+    /// </summary>
+    Task RequireGatewayCheck(string paymentTransactionId);
+
+    /// <summary>
+    ///     Sets the amount of the order's payment transaction to the order total, and its currency rate to the order's,
+    ///     after the order was edited. Only a transaction that is still pending follows the order: an authorized amount
+    ///     is what the gateway holds, and money already taken or given back stays as it was recorded.
+    /// </summary>
+    /// <param name="order">The edited order</param>
+    Task SyncAmountWithOrder(Order order);
 }

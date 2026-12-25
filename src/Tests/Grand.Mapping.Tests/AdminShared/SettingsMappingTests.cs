@@ -9,7 +9,6 @@ using Grand.Domain.Media;
 using Grand.Domain.News;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
-using Grand.Domain.PushNotifications;
 using Grand.Domain.Seo;
 using Grand.Domain.Shipping;
 using Grand.Domain.Tax;
@@ -27,8 +26,7 @@ public class SettingsMappingTests : VerifyBase
 {
     private IMapper _mapper;
 
-    [TestInitialize]
-    public void Setup()
+    public SettingsMappingTests()
     {
         var config = new MapperConfiguration(cfg => {
             cfg.AddProfile<CatalogSettingsProfile>();
@@ -45,7 +43,6 @@ public class SettingsMappingTests : VerifyBase
             cfg.AddProfile<OrderSettingsProfile>();
             cfg.AddProfile<TaxSettingsProfile>();
             cfg.AddProfile<AddressProfile>();
-            cfg.AddProfile<PushNotificationsSettingsProfile>();
             cfg.AddProfile<CustomerSettingsProfile>();
             cfg.AddProfile<AddressSettingsProfile>();
             cfg.AddProfile<BlogSettingsProfile>();
@@ -366,35 +363,6 @@ public class SettingsMappingTests : VerifyBase
             EuVatEnabled = false
         };
         return Verify(_mapper.Map<TaxSettings>(model));
-    }
-
-    // ── PushNotificationsSettings ─────────────────────────────────────────────
-
-    [TestMethod]
-    public Task PushNotificationsSettings_ToModel()
-    {
-        var source = new PushNotificationsSettings {
-            Enabled = false,
-            AllowGuestNotifications = true,
-            AuthDomain = "",
-            DatabaseUrl = "",
-            ProjectId = "",
-            PublicApiKey = "",
-            SenderId = "",
-            StorageBucket = "",
-            AppId = ""
-        };
-        return Verify(_mapper.Map<PushNotificationsSettingsModel>(source));
-    }
-
-    [TestMethod]
-    public Task PushNotificationsSettingsModel_ToDomain()
-    {
-        var model = new PushNotificationsSettingsModel {
-            Enabled = false,
-            AllowGuestNotifications = true
-        };
-        return Verify(_mapper.Map<PushNotificationsSettings>(model));
     }
 
     // ── CustomerSettings ──────────────────────────────────────────────────────

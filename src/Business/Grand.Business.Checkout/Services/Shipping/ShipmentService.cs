@@ -4,6 +4,7 @@ using Grand.Domain;
 using Grand.Domain.Shipping;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using Grand.SharedKernel;
 
 namespace Grand.Business.Checkout.Services.Shipping;
 
@@ -31,6 +32,11 @@ public class ShipmentService : IShipmentService
     #endregion
 
     #region Fields
+
+    /// <summary>
+    ///     How many times a shipment insert is retried when another insert took the same shipment number
+    /// </summary>
+    private const int ShipmentNumberAttempts = 5;
 
     private readonly IRepository<Shipment> _shipmentRepository;
     private readonly IRepository<ShipmentNote> _shipmentNoteRepository;
@@ -129,9 +135,24 @@ public class ShipmentService : IShipmentService
     public virtual async Task InsertShipment(Shipment shipment)
     {
         ArgumentNullException.ThrowIfNull(shipment);
-        var shipmentExists = _shipmentRepository.Table.FirstOrDefault();
-        shipment.ShipmentNumber = shipmentExists != null ? _shipmentRepository.Table.Max(x => x.ShipmentNumber) + 1 : 1;
-        await _shipmentRepository.InsertAsync(shipment);
+
+        //the shipment number is taken from the collection itself, so two concurrent inserts can read the same
+        //value - the unique index on ShipmentNumber rejects the loser and the number is read again
+        var query = _shipmentRepository.Table.OrderByDescending(x => x.ShipmentNumber).Select(x => x.ShipmentNumber);
+        for (var attempt = 1;; attempt++)
+        {
+            var lastShipmentNumber = await _shipmentRepository.FirstOrDefaultAsync(query);
+            shipment.ShipmentNumber = lastShipmentNumber + 1;
+
+            try
+            {
+                await _shipmentRepository.InsertAsync(shipment);
+                break;
+            }
+            catch (DuplicateKeyGrandException) when (attempt < ShipmentNumberAttempts)
+            {
+            }
+        }
 
         //event notification
         await _mediator.EntityInserted(shipment);

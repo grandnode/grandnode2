@@ -38,9 +38,10 @@ public class BaseShipmentControllerTests
         IDateTimeService dateTimeService,
         IMediator mediator,
         IAdminDataScope<Shipment> scope,
-        IAdminDataScope<Order> orderScope)
+        IAdminDataScope<Order> orderScope,
+        ILogger<BaseShipmentController> logger)
         : BaseShipmentController(shipmentViewModelService, orderService, translationService,
-            contextAccessor, pdfService, shipmentService, dateTimeService, mediator, scope, orderScope)
+            contextAccessor, pdfService, shipmentService, dateTimeService, mediator, scope, orderScope, logger)
     {
         public Task<Access<Shipment>> LoadAuthorizedShipmentPublic(string id) =>
             LoadAuthorizedShipment(id);
@@ -55,17 +56,17 @@ public class BaseShipmentControllerTests
     private Mock<IMediator> _mediatorMock;
     private Mock<IPdfService> _pdfServiceMock;
     private Mock<IRequestTranslationService> _translationServiceMock;
+    private readonly Mock<ILogger<BaseShipmentController>> _loggerMock = new();
 
-    [TestInitialize]
-    public void Setup()
+    public BaseShipmentControllerTests()
     {
         _shipmentViewModelServiceMock = new Mock<IShipmentViewModelService>();
         _shipmentViewModelServiceMock.Setup(v => v.PrepareShipmentUnits(It.IsAny<Shipment>())).ReturnsAsync([]);
         _orderServiceMock = new Mock<IOrderService>();
         _shipmentServiceMock = new Mock<IShipmentService>();
         _scopeMock = new Mock<IAdminDataScope<Shipment>>();
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
-        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string?)null);
         _orderScopeMock = new Mock<IAdminDataScope<Order>>();
         _orderScopeMock.Setup(s => s.HasAccess(It.IsAny<Order>())).ReturnsAsync(true);
 
@@ -90,7 +91,8 @@ public class BaseShipmentControllerTests
             dateTimeServiceMock.Object,
             _mediatorMock.Object,
             _scopeMock.Object,
-            _orderScopeMock.Object);
+            _orderScopeMock.Object,
+            _loggerMock.Object);
 
         var httpContext = new DefaultHttpContext();
         var loggerFactoryMock = new Mock<ILoggerFactory>();
@@ -122,8 +124,8 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task ShipmentListSelect_GlobalScope_DoesNotForceStoreOrVendorId()
     {
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
-        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string?)null);
         _shipmentViewModelServiceMock
             .Setup(v => v.PrepareShipments(It.IsAny<ShipmentListModel>(), 1, 10))
             .ReturnsAsync((Enumerable.Empty<Shipment>(), 0));
@@ -139,7 +141,7 @@ public class BaseShipmentControllerTests
     public async Task ShipmentListSelect_StoreScope_ForcesStoreId()
     {
         _scopeMock.Setup(s => s.DefaultStoreId).Returns("store-1");
-        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns((string?)null);
         _shipmentViewModelServiceMock
             .Setup(v => v.PrepareShipments(It.IsAny<ShipmentListModel>(), 1, 10))
             .ReturnsAsync((Enumerable.Empty<Shipment>(), 0));
@@ -153,7 +155,7 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task ShipmentListSelect_VendorScope_ForcesVendorId()
     {
-        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string)null);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns((string?)null);
         _scopeMock.Setup(s => s.DefaultVendorId).Returns("vendor-1");
         _shipmentViewModelServiceMock
             .Setup(v => v.PrepareShipments(It.IsAny<ShipmentListModel>(), 1, 10))
@@ -211,7 +213,7 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task AddShipmentGet_OrderNotFound_RedirectsToList()
     {
-        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync((Order)null);
+        _orderServiceMock.Setup(s => s.GetOrderById("o1")).ReturnsAsync((Order?)null);
 
         var result = await _controller.AddShipment("o1");
 
@@ -248,6 +250,7 @@ public class BaseShipmentControllerTests
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
         Assert.AreEqual("Order", redirect.ControllerName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("o1", redirect.RouteValues["id"]);
         _translationServiceMock.Verify(t => t.GetResource("Admin.Orders.Shipments.OrderAwaitsApproval"), Times.Once);
         _shipmentViewModelServiceMock.Verify(v => v.PrepareShipmentModel(It.IsAny<Order>()), Times.Never);
@@ -264,7 +267,7 @@ public class BaseShipmentControllerTests
         _shipmentViewModelServiceMock
             .Setup(v => v.PrepareShipment(order, It.IsAny<IEnumerable<OrderItem>>(), It.IsAny<AddShipmentModel>()))
             .ReturnsAsync((shipment, (double?)1));
-        _shipmentViewModelServiceMock.Setup(v => v.ValidStockShipment(shipment)).ReturnsAsync((true, null));
+        _shipmentViewModelServiceMock.Setup(v => v.ValidStockShipment(shipment)).ReturnsAsync((true, ""));
 
         var result = await _controller.AddShipment(new AddShipmentModel { OrderId = "o1" }, false);
 
@@ -288,7 +291,7 @@ public class BaseShipmentControllerTests
         _shipmentViewModelServiceMock
             .Setup(v => v.PrepareShipment(order, It.IsAny<IEnumerable<OrderItem>>(), It.IsAny<AddShipmentModel>()))
             .ReturnsAsync((shipment, (double?)1));
-        _shipmentViewModelServiceMock.Setup(v => v.ValidStockShipment(shipment)).ReturnsAsync((true, null));
+        _shipmentViewModelServiceMock.Setup(v => v.ValidStockShipment(shipment)).ReturnsAsync((true, ""));
         _shipmentViewModelServiceMock.Setup(v => v.PrepareShipmentUnits(shipment))
             .ReturnsAsync(["p: serial number in another warehouse"]);
 
@@ -318,6 +321,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("AddShipment", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("o1", redirect.RouteValues["orderId"]);
         _shipmentServiceMock.Verify(s => s.InsertShipment(It.IsAny<Shipment>()), Times.Never);
         _shipmentViewModelServiceMock.Verify(v => v.ValidStockShipment(It.IsAny<Shipment>()), Times.Never);
@@ -347,6 +351,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("AddShipment", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("o1", redirect.RouteValues["orderId"]);
         _shipmentServiceMock.Verify(s => s.InsertShipment(It.IsAny<Shipment>()), Times.Never);
     }
@@ -367,7 +372,7 @@ public class BaseShipmentControllerTests
             .ReturnsAsync((shipment, (double?)10));
         _shipmentViewModelServiceMock
             .Setup(v => v.ValidStockShipment(shipment))
-            .ReturnsAsync((true, (string)null));
+            .ReturnsAsync((true, ""));
 
         var model = new AddShipmentModel { OrderId = "o1" };
         var result = await _controller.AddShipment(model, true);
@@ -375,6 +380,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         Assert.AreEqual(10, shipment.TotalWeight);
         _shipmentServiceMock.Verify(s => s.InsertShipment(shipment), Times.Once);
@@ -397,7 +403,7 @@ public class BaseShipmentControllerTests
             .ReturnsAsync((shipment, (double?)10));
         _shipmentViewModelServiceMock
             .Setup(v => v.ValidStockShipment(shipment))
-            .ReturnsAsync((true, (string)null));
+            .ReturnsAsync((true, ""));
 
         var model = new AddShipmentModel { OrderId = "o1" };
         var result = await _controller.AddShipment(model, false);
@@ -438,7 +444,7 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task ShipmentDetails_Denied_RedirectsToList()
     {
-        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment)null);
+        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment?)null);
 
         var result = await _controller.ShipmentDetails("s1");
 
@@ -483,6 +489,7 @@ public class BaseShipmentControllerTests
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
         Assert.AreEqual("Order", redirect.ControllerName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("o1", redirect.RouteValues["Id"]);
         _shipmentServiceMock.Verify(s => s.DeleteShipment(shipment), Times.Once);
         _orderServiceMock.Verify(s => s.InsertOrderNote(It.Is<OrderNote>(n => n.OrderId == "o1")), Times.Once);
@@ -491,7 +498,7 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task SetTrackingNumber_Denied_RedirectsToList()
     {
-        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment)null);
+        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment?)null);
 
         var result = await _controller.SetTrackingNumber(new ShipmentTrackingModel("s1", "TRACK1"));
 
@@ -513,6 +520,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         Assert.AreEqual("TRACK1", shipment.TrackingNumber);
         _shipmentServiceMock.Verify(s => s.UpdateShipment(shipment), Times.Once);
@@ -530,6 +538,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         Assert.AreEqual("a comment", shipment.AdminComment);
         _shipmentServiceMock.Verify(s => s.UpdateShipment(shipment), Times.Once);
@@ -544,11 +553,12 @@ public class BaseShipmentControllerTests
 
         _mediatorMock.Setup(m => m.Send(It.IsAny<ShipCommand>(), It.IsAny<CancellationToken>())).ThrowsAsync(new Exception("boom"));
 
-        var result = await _controller.SetAsShipped(new ShipmentInfoModel("s1", null, null, null, null));
+        var result = await _controller.SetAsShipped(new ShipmentInfoModel("s1", "", "", null, null));
 
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
     }
 
@@ -561,11 +571,12 @@ public class BaseShipmentControllerTests
 
         _mediatorMock.Setup(m => m.Send(It.IsAny<ShipCommand>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        var result = await _controller.SetAsShipped(new ShipmentInfoModel("s1", null, null, null, null));
+        var result = await _controller.SetAsShipped(new ShipmentInfoModel("s1", "", "", null, null));
 
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == shipment && c.NotifyCustomer), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -582,6 +593,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         _shipmentServiceMock.Verify(s => s.UpdateShipment(It.IsAny<Shipment>()), Times.Never);
     }
@@ -599,6 +611,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         Assert.AreEqual(shippedDate, shipment.ShippedDateUtc);
         _shipmentServiceMock.Verify(s => s.UpdateShipment(shipment), Times.Once);
@@ -613,11 +626,12 @@ public class BaseShipmentControllerTests
 
         _mediatorMock.Setup(m => m.Send(It.IsAny<DeliveryCommand>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        var result = await _controller.SetAsDelivered(new ShipmentInfoModel("s1", null, null, null, null));
+        var result = await _controller.SetAsDelivered(new ShipmentInfoModel("s1", "", "", null, null));
 
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         _mediatorMock.Verify(m => m.Send(It.Is<DeliveryCommand>(c => c.Shipment == shipment && c.NotifyCustomer), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -635,6 +649,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         Assert.AreEqual(deliveryDate, shipment.DeliveryDateUtc);
         _shipmentServiceMock.Verify(s => s.UpdateShipment(shipment), Times.Once);
@@ -643,7 +658,7 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task PdfPackagingSlip_Denied_RedirectsToList()
     {
-        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment)null);
+        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment?)null);
 
         var result = await _controller.PdfPackagingSlip("s1");
 
@@ -729,9 +744,9 @@ public class BaseShipmentControllerTests
     }
 
     [TestMethod]
-    public async Task SetAsShippedSelected_FiltersToAccessibleShipments_IgnoresPerItemExceptions()
+    public async Task SetAsShippedSelected_FiltersToAccessibleShipments_LogsAndReportsPerItemExceptions()
     {
-        var accessibleShipment1 = new Shipment { Id = "s1" };
+        var accessibleShipment1 = new Shipment { Id = "s1", ShipmentNumber = 11 };
         var accessibleShipment2 = new Shipment { Id = "s2" };
         var deniedShipment = new Shipment { Id = "s3" };
         _shipmentServiceMock
@@ -741,17 +756,25 @@ public class BaseShipmentControllerTests
         _scopeMock.Setup(s => s.HasAccess(accessibleShipment2)).ReturnsAsync(true);
         _scopeMock.Setup(s => s.HasAccess(deniedShipment)).ReturnsAsync(false);
 
+        var exception = new Exception("boom");
         _mediatorMock
             .Setup(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment1), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new Exception("boom"));
+            .ThrowsAsync(exception);
         _mediatorMock
             .Setup(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment2), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
+        _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Admin");
+        _translationServiceMock.Setup(t => t.GetResource("Admin.Orders.Shipments.SelectedNotUpdated"))
+            .Returns("Not updated: {0}");
 
         var result = await _controller.SetAsShippedSelected(new List<string> { "s1", "s2", "s3" });
 
         var jsonResult = result as JsonResult;
         Assert.IsNotNull(jsonResult);
+        //the shipments that failed reach the admin and the log; the others are updated
+        Assert.AreEqual("Not updated: 11 (boom)", (jsonResult.Value as DataSourceResult)?.Errors);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment1), It.IsAny<CancellationToken>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == accessibleShipment2), It.IsAny<CancellationToken>()), Times.Once);
         _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == deniedShipment), It.IsAny<CancellationToken>()), Times.Never);
@@ -760,8 +783,8 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task SetAsDeliveredSelected_FiltersToAccessibleShipments()
     {
-        var accessibleShipment = new Shipment { Id = "s1" };
-        var deniedShipment = new Shipment { Id = "s2" };
+        var accessibleShipment = new Shipment { Id = "s1", ShippedDateUtc = DateTime.UtcNow };
+        var deniedShipment = new Shipment { Id = "s2", ShippedDateUtc = DateTime.UtcNow };
         _shipmentServiceMock
             .Setup(s => s.GetShipmentsByIds(new[] { "s1", "s2" }))
             .ReturnsAsync((IList<Shipment>)new List<Shipment> { accessibleShipment, deniedShipment });
@@ -781,9 +804,54 @@ public class BaseShipmentControllerTests
     }
 
     [TestMethod]
+    public async Task SetAsShippedSelected_AllShipped_AnswersSuccess_AndLeavesShippedOnesOut()
+    {
+        var pending = new Shipment { Id = "s1" };
+        var shipped = new Shipment { Id = "s2", ShippedDateUtc = DateTime.UtcNow };
+        _shipmentServiceMock
+            .Setup(s => s.GetShipmentsByIds(new[] { "s1", "s2" }))
+            .ReturnsAsync((IList<Shipment>)new List<Shipment> { pending, shipped });
+        _scopeMock.Setup(s => s.HasAccess(It.IsAny<Shipment>())).ReturnsAsync(true);
+        _mediatorMock.Setup(m => m.Send(It.IsAny<ShipCommand>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await _controller.SetAsShippedSelected(new List<string> { "s1", "s2" });
+
+        //a shipment shipped already is refused by the command, so it is no failure to report
+        Assert.AreEqual(new { Result = true }.ToString(), (result as JsonResult)?.Value?.ToString());
+        _mediatorMock.Verify(m => m.Send(It.Is<ShipCommand>(c => c.Shipment == shipped), It.IsAny<CancellationToken>()), Times.Never);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task SetAsDeliveredSelected_CommandFails_LogsAndReportsTheShipment()
+    {
+        var notShipped = new Shipment { Id = "s1" };
+        var delivered = new Shipment { Id = "s2", ShippedDateUtc = DateTime.UtcNow, DeliveryDateUtc = DateTime.UtcNow };
+        var failing = new Shipment { Id = "s3", ShipmentNumber = 13, ShippedDateUtc = DateTime.UtcNow };
+        _shipmentServiceMock
+            .Setup(s => s.GetShipmentsByIds(new[] { "s1", "s2", "s3" }))
+            .ReturnsAsync((IList<Shipment>)new List<Shipment> { notShipped, delivered, failing });
+        _scopeMock.Setup(s => s.HasAccess(It.IsAny<Shipment>())).ReturnsAsync(true);
+        _scopeMock.Setup(s => s.ResourceKeyPrefix).Returns("Vendor");
+        _translationServiceMock.Setup(t => t.GetResource("Vendor.Orders.Shipments.SelectedNotUpdated"))
+            .Returns("Failed: {0}");
+        var exception = new Exception("Order cannot be loaded");
+        _mediatorMock.Setup(m => m.Send(It.IsAny<DeliveryCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+
+        var result = await _controller.SetAsDeliveredSelected(new List<string> { "s1", "s2", "s3" });
+
+        Assert.AreEqual("Failed: 13 (Order cannot be loaded)", ((result as JsonResult)?.Value as DataSourceResult)?.Errors);
+        _mediatorMock.Verify(m => m.Send(It.IsAny<DeliveryCommand>(), It.IsAny<CancellationToken>()), Times.Once);
+        _loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [TestMethod]
     public async Task ShipmentNotesSelect_Denied_Throws()
     {
-        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment)null);
+        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment?)null);
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             _controller.ShipmentNotesSelect("s1", new DataSourceRequest()));
@@ -812,13 +880,14 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task ShipmentNoteAdd_Denied_ReturnsResultFalse()
     {
-        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment)null);
+        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment?)null);
 
         var result = await _controller.ShipmentNoteAdd("s1", "download-1", true, "hello");
 
         var jsonResult = result as JsonResult;
         Assert.IsNotNull(jsonResult);
         var value = jsonResult.Value;
+        Assert.IsNotNull(value);
         var resultProperty = value.GetType().GetProperty("Result");
         Assert.IsNotNull(resultProperty);
         Assert.AreEqual(false, resultProperty.GetValue(value));
@@ -841,6 +910,7 @@ public class BaseShipmentControllerTests
         var jsonResult = result as JsonResult;
         Assert.IsNotNull(jsonResult);
         var value = jsonResult.Value;
+        Assert.IsNotNull(value);
         var resultProperty = value.GetType().GetProperty("Result");
         Assert.IsNotNull(resultProperty);
         Assert.AreEqual(true, resultProperty.GetValue(value));
@@ -859,13 +929,14 @@ public class BaseShipmentControllerTests
         var result = await _controller.ShipmentNoteAdd("s1", "download-x", true, "hello");
 
         var value = (result as JsonResult)!.Value;
+        Assert.IsNotNull(value);
         Assert.AreEqual(false, value.GetType().GetProperty("Result")!.GetValue(value));
     }
 
     [TestMethod]
     public async Task ShipmentNoteDelete_Denied_Throws()
     {
-        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment)null);
+        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment?)null);
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             _controller.ShipmentNoteDelete("n1", "s1"));
@@ -889,7 +960,7 @@ public class BaseShipmentControllerTests
     [TestMethod]
     public async Task EditUserFields_Denied_RedirectsToList_UpdateShipmentNeverCalled()
     {
-        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment)null);
+        _shipmentServiceMock.Setup(s => s.GetShipmentById("s1")).ReturnsAsync((Shipment?)null);
 
         var result = await _controller.EditUserFields("s1", new ShipmentModel { Id = "s1" });
 
@@ -917,6 +988,7 @@ public class BaseShipmentControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("ShipmentDetails", redirect.ActionName);
+        Assert.IsNotNull(redirect.RouteValues);
         Assert.AreEqual("s1", redirect.RouteValues["id"]);
         Assert.AreSame(userFields, shipment.UserFields);
         _shipmentServiceMock.Verify(s => s.UpdateShipment(shipment), Times.Once);

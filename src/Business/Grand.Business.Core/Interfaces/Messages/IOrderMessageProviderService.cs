@@ -1,4 +1,5 @@
-﻿using Grand.Domain.Customers;
+﻿using Grand.Domain.Catalog;
+using Grand.Domain.Customers;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Domain.Stores;
@@ -67,7 +68,7 @@ public interface IOrderMessageProviderService
     Task<int> SendOrderPaidVendorMessage(Order order, Vendor vendor, string? languageId);
 
     /// <summary>
-    ///     Sends an order placed notification to a customer
+    ///     Sends an order placed notification to a customer, with the calendar file of the order's reservations
     /// </summary>
     /// <param name="order">Order instance</param>
     /// <param name="customer">Customer</param>
@@ -175,6 +176,19 @@ public interface IOrderMessageProviderService
     Task<int> SendPaymentOverdueCustomerMessage(Order order, Customer? customer, string? languageId);
 
     /// <summary>
+    ///     Reminds a customer of a reservation that begins soon
+    /// </summary>
+    /// <param name="order">Order</param>
+    /// <param name="orderItem">Order item of the reservation</param>
+    /// <param name="product">Product booked</param>
+    /// <param name="reservation">First slot the order item books</param>
+    /// <param name="customer">Customer</param>
+    /// <param name="languageId">Message language identifier</param>
+    /// <returns>Queued email identifier</returns>
+    Task<int> SendReservationReminderCustomerMessage(Order order, OrderItem orderItem, Product product,
+        ProductReservation reservation, Customer? customer, string? languageId);
+
+    /// <summary>
     ///     Sends a new order note added notification to a customer
     /// </summary>
     /// <param name="order">Order</param>
@@ -204,4 +218,17 @@ public interface IOrderMessageProviderService
     /// </param>
     /// <returns>Queued email identifier</returns>
     Task<int> SendGuestOrderLinkCustomerMessage(Order order, string token, DomainHost? host = null);
+
+    /// <summary>
+    ///     Sends the link that opens the summary of a withdrawal from the contract of an order, to confirm it
+    /// </summary>
+    /// <param name="order">Order</param>
+    /// <param name="email">The order's address the withdrawal named, the proof that the order is theirs</param>
+    /// <param name="token">The protected token the link carries</param>
+    /// <param name="host">
+    ///     Host of the storefront request; links use it when it is one of the store's domains, else the primary domain
+    /// </param>
+    /// <returns>Queued email identifier</returns>
+    Task<int> SendContractWithdrawalLinkCustomerMessage(Order order, string email, string token,
+        DomainHost? host = null);
 }

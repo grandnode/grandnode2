@@ -70,6 +70,12 @@ public class MerchandiseReturn : BaseEntity
     public string? StaffNotes { get; set; }
 
     /// <summary>
+    ///     Gets or sets a value indicating whether the return is a withdrawal from the contract the customer declared
+    ///     online; CreatedOnUtc is when the declaration was received, from which the store owes the refund
+    /// </summary>
+    public bool ContractWithdrawal { get; set; }
+
+    /// <summary>
     ///     Gets or sets the return status identifier
     /// </summary>
     public int MerchandiseReturnStatusId { get; set; }

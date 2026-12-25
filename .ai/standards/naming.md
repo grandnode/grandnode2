@@ -29,8 +29,8 @@ Plugin group prefixes are fixed: `Payments`, `Shipping`, `Tax`, `Widgets`, `Auth
 | Plugin entry point | `{Feature}Plugin` | inherits `BasePlugin` |
 | Plugin constants | `{Feature}Defaults` | static class of system names, resource keys, URLs |
 | Theme view | `{Name}ThemeView` | implements `IThemeView` |
-| Mediator query | `Get{Thing}Query` / `Get{Thing}` | matches the handler name |
-| Mediator command | `{Verb}{Thing}Command` | `InsertBlogCommentCommand` |
+| Mediator query | `Get{Thing}Query`; `Get{Thing}` in the storefront's `Features/Models` | no side effects; matches the handler name |
+| Mediator command | `{Verb}{Thing}Command` | changes state; a read is never a `Command` — `InsertBlogCommentCommand` |
 | Mediator handler | `{RequestName}Handler` | `GetBlogPostHandler`, `ContactUsCommandHandler` |
 | Validator | `{Model}Validator` | `AbstractValidator<T>` |
 | Validator input record | `{Name}ValidatorRecord` | positional record |

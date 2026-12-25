@@ -47,7 +47,7 @@ public class BaseCustomerReviewControllerTests
     public async Task ReviewList_StoreScope_DeniedOwnership_ReturnsEmpty()
     {
         ScopeMock.Setup(s => s.DefaultStoreId).Returns("store-1");
-        CustomerServiceMock.Setup(s => s.GetCustomerById("c1")).ReturnsAsync((Customer)null);
+        CustomerServiceMock.Setup(s => s.GetCustomerById("c1")).ReturnsAsync((Customer?)null);
 
         var result = await Controller.ReviewList("c1", new DataSourceRequest { Page = 1, PageSize = 10 });
 
@@ -59,14 +59,51 @@ public class BaseCustomerReviewControllerTests
     }
 
     [TestMethod]
-    public async Task ReviewList_GlobalScope_NoOwnershipCheck_CallsServiceDirectly()
+    public async Task ReviewList_GlobalScope_CustomerInScope_CallsService()
     {
+        SetupAuthorizedCustomer("c1");
         ProductReviewServiceMock.Setup(s => s.GetAllProductReviews("c1", null, null, null, "", null, "", 0, 10))
             .ReturnsAsync(new PagedList<ProductReview>(new List<ProductReview>(), 0, 10, 0));
 
         var result = await Controller.ReviewList("c1", new DataSourceRequest { Page = 1, PageSize = 10 });
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
-        CustomerServiceMock.Verify(s => s.GetCustomerById(It.IsAny<string>()), Times.Never);
+        ProductReviewServiceMock.Verify(
+            s => s.GetAllProductReviews("c1", null, null, null, "", null, "", 0, 10), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ReviewList_GlobalScope_CustomerOutsideTheScope_ReturnsEmpty()
+    {
+        CustomerServiceMock.Setup(s => s.GetCustomerById("c1")).ReturnsAsync(new Customer { Id = "c1" });
+        ProductReviewServiceMock.SetReturnsDefault(Task.FromResult<IPagedList<ProductReview>>(
+            new PagedList<ProductReview>(new List<ProductReview>(), 0, 10, 0)));
+
+        await Controller.ReviewList("c1", new DataSourceRequest { Page = 1, PageSize = 10 });
+
+        ProductReviewServiceMock.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task ReviewDelete_GlobalScope_CustomerInScope_Deletes()
+    {
+        SetupAuthorizedCustomer("c1");
+        var review = new ProductReview { Id = "r1", CustomerId = "c1" };
+        ProductReviewServiceMock.Setup(s => s.GetProductReviewById("r1")).ReturnsAsync(review);
+
+        await Controller.ReviewDelete("r1");
+
+        ProductReviewViewModelServiceMock.Verify(v => v.DeleteProductReview(review), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ReviewDelete_GlobalScope_CustomerOutsideTheScope_ThrowsArgumentException()
+    {
+        CustomerServiceMock.Setup(s => s.GetCustomerById("c1")).ReturnsAsync(new Customer { Id = "c1" });
+        ProductReviewServiceMock.Setup(s => s.GetProductReviewById("r1"))
+            .ReturnsAsync(new ProductReview { Id = "r1", CustomerId = "c1" });
+
+        await Assert.ThrowsAsync<ArgumentException>(() => Controller.ReviewDelete("r1"));
+        ProductReviewViewModelServiceMock.Verify(v => v.DeleteProductReview(It.IsAny<ProductReview>()), Times.Never);
     }
 }

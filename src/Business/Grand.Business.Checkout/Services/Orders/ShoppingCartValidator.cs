@@ -111,7 +111,7 @@ public class ShoppingCartValidator : IShoppingCartValidator
     }
 
     public virtual async Task<IList<string>> GetReservationProductWarnings(Customer customer, Product product,
-        ShoppingCartItem shoppingCartItem, Language language)
+        ShoppingCartItem shoppingCartItem, Language language, bool holdSlots = true)
     {
         ArgumentNullException.ThrowIfNull(language);
 
@@ -122,7 +122,7 @@ public class ShoppingCartValidator : IShoppingCartValidator
 
         var result = await _validatorFactory.GetValidator<ShoppingCartReservationProductValidatorRecord>()
             .ValidateAsync(new ShoppingCartReservationProductValidatorRecord(customer, product, shoppingCartItem,
-                language));
+                language, holdSlots));
         if (!result.IsValid)
             warnings.AddRange(result.Errors.Select(x => x.ErrorMessage));
 
@@ -225,7 +225,8 @@ public class ShoppingCartValidator : IShoppingCartValidator
 
         //reservation products
         if (options.GetReservationWarnings)
-            warnings.AddRange(await GetReservationProductWarnings(customer, product, shoppingCartItem, language));
+            warnings.AddRange(await GetReservationProductWarnings(customer, product, shoppingCartItem, language,
+                options.HoldReservationSlots));
 
         //event notification
         await _mediator.ShoppingCartItemWarningsAdded(warnings, customer, shoppingCartItem, product, language);

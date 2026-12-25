@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Collections;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Collections;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -7,6 +8,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Discounts;
 using Grand.Infrastructure;
 using Grand.Web.AdminShared.Extensions;
@@ -107,6 +109,8 @@ public class CollectionViewModelService : ICollectionViewModelService
     public virtual async Task<Collection> InsertCollectionModel(CollectionModel model)
     {
         var collection = model.ToEntity();
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        collection.PictureId = "";
         //discounts
         var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCollections);
         foreach (var discount in allDiscounts)
@@ -120,9 +124,6 @@ public class CollectionViewModelService : ICollectionViewModelService
         await _collectionService.InsertCollection(collection);
         await _seNameService.SaveSeName(collection);
 
-        //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(collection.PictureId, collection.Name);
-
         return collection;
     }
 
@@ -130,7 +131,9 @@ public class CollectionViewModelService : ICollectionViewModelService
     {
         var prevPictureId = collection.PictureId;
         collection = model.ToEntity(collection);
-        
+        collection.PictureId = await _pictureService.AcceptPictureId(collection.PictureId, prevPictureId,
+            Reference.Collection, collection.Id);
+
         collection.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, collection, x => x.Name);
         collection.SeName = await _seNameService.ValidateSeName(collection, model.SeName, collection.Name, true);
         
@@ -155,15 +158,12 @@ public class CollectionViewModelService : ICollectionViewModelService
         await _seNameService.SaveSeName(collection);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != collection.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, collection.PictureId, Reference.Collection,
+            collection.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(collection.PictureId, collection.Name);
+        await _pictureService.UpdatePictureSeoName(collection.PictureId, Reference.Collection, collection.Id,
+            collection.Name);
 
         return collection;
     }

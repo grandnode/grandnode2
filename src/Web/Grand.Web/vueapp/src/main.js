@@ -7,7 +7,7 @@
  *
  * Exposes `window.Vue` - the public Vue surface the Razor views and the theme
  * script files use (see compat/vue-global.js) - plus the shared globals
- * (bootstrap, axios, Pikaday, $bvToast).
+ * (bootstrap, axios, $bvToast).
  */
 import 'bootstrap/dist/css/bootstrap.css'
 // The full icon set, deliberately: category, brand and collection icons are stored
@@ -18,12 +18,10 @@ import 'bootstrap-icons/font/bootstrap-icons.css'
 // animate.css is not here on purpose: 95 kB of keyframes that only Theme.Modern
 // used, and only for fadeIn - it now ships its own subset from
 // Plugins/Theme.Modern/Content/css/animate-subset.css
-import 'pikaday/css/pikaday.css'
 import './compat/compat.css'
 
 import * as bootstrap from 'bootstrap'
 import axios from 'axios'
-import Pikaday from 'pikaday'
 
 import { onAppCreate, onBeforeRootMount, mountIslands, getRootVm } from './runtime/islands'
 import StorefrontVue from './compat/vue-global'
@@ -36,10 +34,10 @@ import { initViews } from './views'
 // in Head.cshtml. They publish the globals the Razor markup still calls.
 import './theme/common'
 import './theme/axios-cart'
-import './theme/push-notifications'
 import './behaviours/advanced-search'
 import './behaviours/attribute-forms'
 import './behaviours/bar-notifications'
+import './behaviours/carousel'
 import './behaviours/checkout-steps'
 import './behaviours/js-resources'
 import './behaviours/confirm-delete'
@@ -51,10 +49,8 @@ import './behaviours/in-dom-components'
 import './behaviours/password-page'
 import './behaviours/product-attributes-bundle'
 import './behaviours/product-gallery'
-import './behaviours/push-notifications'
 import './behaviours/quantity-stepper'
 import './behaviours/quick-view-modal'
-import './behaviours/reservation-info'
 import './behaviours/search-modal'
 import './behaviours/two-columns-sidebar'
 import './behaviours/toggles'
@@ -74,6 +70,7 @@ import './views/globals'
 import './views/merchandise-return'
 import './views/out-of-stock-subscription'
 import './views/product-attributes'
+import './views/reservation-picker'
 import './views/reviews'
 import './views/scroll-pagination'
 import './views/search-box'
@@ -178,7 +175,6 @@ window.grandMountIslands = mountIslands
 window.bootstrap = bootstrap
 window.Vue = StorefrontVue
 window.axios = axios
-window.Pikaday = Pikaday
 window.VueGallerySlideshow = VueGallerySlideshow
 window.$bvToast = $bvToast
 window.vee_getMessage = veeGetMessage

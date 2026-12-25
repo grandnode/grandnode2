@@ -33,11 +33,12 @@ public class OpenApiStartup : IStartupApplication
 
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
-        var backendApiConfig = services.BuildServiceProvider().GetRequiredService<BackendAPIConfig>();
-        var frontApiConfig = services.BuildServiceProvider().GetRequiredService<FrontendAPIConfig>();
-        var webHostEnvironment = services.BuildServiceProvider().GetRequiredService<IWebHostEnvironment>();
+        var backendApiConfig = new BackendAPIConfig();
+        configuration.GetSection("BackendAPI").Bind(backendApiConfig);
+        var frontApiConfig = new FrontendAPIConfig();
+        configuration.GetSection("FrontendAPI").Bind(frontApiConfig);
 
-        if (webHostEnvironment.IsDevelopment() && (backendApiConfig.Enabled || frontApiConfig.Enabled))
+        if (IsDevelopment(services) && (backendApiConfig.Enabled || frontApiConfig.Enabled))
         {
             if (backendApiConfig.Enabled)
             {
@@ -59,6 +60,16 @@ public class OpenApiStartup : IStartupApplication
     }
     public int Priority => 505;
     public bool BeforeConfigure => false;
+
+    /// <summary>
+    ///     The host registers its environment as an instance, so it is read from the collection without building a
+    ///     service provider
+    /// </summary>
+    private static bool IsDevelopment(IServiceCollection services)
+    {
+        return services.LastOrDefault(descriptor => descriptor.ServiceType == typeof(IWebHostEnvironment))?
+            .ImplementationInstance is IWebHostEnvironment webHostEnvironment && webHostEnvironment.IsDevelopment();
+    }
 
     private static void ConfigureBackendApi(IServiceCollection services)
     {

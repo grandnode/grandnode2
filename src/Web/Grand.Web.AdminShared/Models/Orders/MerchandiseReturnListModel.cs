@@ -42,6 +42,9 @@ public class MerchandiseReturnListModel : BaseModel
     [Range(0, 365)]
     public int? OpenLongerThanDays { get; set; }
 
+    [GrandResourceDisplayName("Admin.Orders.MerchandiseReturns.List.ContractWithdrawalOnly")]
+    public bool ContractWithdrawalOnly { get; set; }
+
     public string? StoreId { get; set; }
 
     public IList<SelectListItem> MerchandiseReturnStatus { get; set; } = new List<SelectListItem>();

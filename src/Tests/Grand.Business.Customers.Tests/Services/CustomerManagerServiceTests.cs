@@ -29,8 +29,7 @@ public class CustomerManagerServiceTests
     private Mock<IExternalSignInPolicy> _signInPolicy;
     private Mock<ILogger<CustomerManagerService>> _logger;
 
-    [TestInitialize]
-    public void Init()
+    public CustomerManagerServiceTests()
     {
         _customerServiceMock = new Mock<ICustomerService>();
         _groupServiceMock = new Mock<IGroupService>();
@@ -130,7 +129,7 @@ public class CustomerManagerServiceTests
 
         Assert.AreEqual(CustomerLoginResults.Successful, result);
         _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), null,
-            It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     [TestMethod]
@@ -160,7 +159,7 @@ public class CustomerManagerServiceTests
         //Arrange
         var customer = new Customer { Active = true, PasswordFormatId = PasswordFormat.Clear, Password = "12345" };
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(customer));
+            .ReturnsAsync(() => customer);
         _groupServiceMock.Setup(c => c.IsRegistered(It.IsAny<Customer>())).Returns(() => Task.FromResult(true));
         //Act
         var result = await _customerManagerService.LoginCustomer("admin@admin.com", "123456");
@@ -174,7 +173,7 @@ public class CustomerManagerServiceTests
         //Arrange
         var customer = new Customer { Active = true, PasswordFormatId = PasswordFormat.Clear, Password = "123456" };
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(customer));
+            .ReturnsAsync(() => customer);
         _groupServiceMock.Setup(c => c.IsRegistered(It.IsAny<Customer>())).Returns(() => Task.FromResult(true));
         //Act
         var result = await _customerManagerService.LoginCustomer("admin@admin.com", "123456");
@@ -226,6 +225,20 @@ public class CustomerManagerServiceTests
         _customerServiceMock.Verify(c => c.GetCustomerByEmail(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
+    //the API refresh token would renew the sessions the new password token just ended
+    [TestMethod]
+    public async Task ChangePassword_ClearsRefreshTokenAndReplacesPasswordToken()
+    {
+        var customer = new Customer { Id = "c1", Email = "a@x.com", PasswordFormatId = PasswordFormat.Clear, Password = "123456" };
+
+        await _customerManagerService.ChangePassword(customer, PasswordFormat.Clear, "zxcvbn");
+
+        _customerServiceMock.Verify(c => c.UpdateUserField(customer, SystemCustomerFieldNames.RefreshToken,
+            "", It.IsAny<string>()), Times.Once);
+        _customerServiceMock.Verify(c => c.UpdateUserField(customer, SystemCustomerFieldNames.PasswordToken,
+            It.Is<string>(v => !string.IsNullOrEmpty(v)), It.IsAny<string>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task ChangePassword_UnknownEmail_Throws()
     {
@@ -242,7 +255,7 @@ public class CustomerManagerServiceTests
         //Arrange
         var customer = new Customer { Active = true, PasswordFormatId = PasswordFormat.Clear, Password = "123456" };
         _customerServiceMock.Setup(c => c.GetCustomerByEmail(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(customer));
+            .ReturnsAsync(() => customer);
 
         var changepassword = new ChangePasswordRequest("admin@admin.com",
             PasswordFormat.Clear,

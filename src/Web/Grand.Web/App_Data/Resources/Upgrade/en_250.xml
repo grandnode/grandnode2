@@ -342,6 +342,9 @@
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.AwaitingApproval" Area="Admin">
 		<Value>This order awaits approval: approve or reject it in the storefront, or cancel it.</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.Cancelled" Area="Admin">
+		<Value>A cancelled order cannot be reopened. Cancelling gave back its stock, loyalty points and gift vouchers, so place a new order instead.</Value>
+	</Resource>
 	<Resource Name="Admin.Orders.Fields.OrderStatus.Change.ToAwaitingApproval" Area="Admin">
 		<Value>The status Awaiting approval cannot be set by hand. The checkout sets it for an order that needs an approval.</Value>
 	</Resource>
@@ -356,6 +359,9 @@
 	</Resource>
 	<Resource Name="Checkout.OrderApproval.SendButton" Area="Front">
 		<Value>Send for approval</Value>
+	</Resource>
+	<Resource Name="Checkout.PaidWithoutOrder" Area="Front">
+		<Value>Your payment has been accepted, but the order could not be saved. Please contact the store and quote the code {0}.</Value>
 	</Resource>
 	<Resource Name="Enums.Grand.Domain.Customers.SubAccountRole.Approver" Area="Common">
 		<Value>Approver</Value>
@@ -2259,6 +2265,12 @@
 	<Resource Name="Admin.Settings.Order.AllowGuestOrderAccess.Hint" Area="Admin">
 		<Value>Check to let a guest who ordered without an account ask for a link, sent to the order's e-mail, that opens the order and its returns.</Value>
 	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled" Area="Admin">
+		<Value>Offer the withdrawal from the contract</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Order.ContractWithdrawalEnabled.Hint" Area="Admin">
+		<Value>Check to show the 'Withdraw from contract' link in the footer and on orders, and the form that withdraws from an order without a reason. Works whether merchandise returns are enabled or not; the return period and products that cannot be returned still apply. An order nothing of which has been shipped yet is cancelled instead.</Value>
+	</Resource>
 	<Resource Name="Admin.Settings.GeneralCommon.CaptchaShowOnGuestOrderPage" Area="Admin">
 		<Value>Show on the guest order page</Value>
 	</Resource>
@@ -2349,11 +2361,23 @@
 	<Resource Name="Admin.Orders.MerchandiseReturns.List.OpenLongerThanDays" Area="Admin">
 		<Value>Open longer than (days)</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.List.ContractWithdrawalOnly" Area="Admin">
+		<Value>Withdrawals from contract only</Value>
+	</Resource>
 	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.DaysOpen" Area="Admin">
 		<Value>Days open</Value>
 	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal" Area="Admin">
+		<Value>Withdrawal from contract</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal.Value" Area="Admin">
+		<Value>Declared online by the customer. The refund is due within 14 days of the date it was received.</Value>
+	</Resource>
 	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.DaysOpen" Area="Vendor">
 		<Value>Days open</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.MerchandiseReturns.Fields.ContractWithdrawal" Area="Vendor">
+		<Value>Withdrawal from contract</Value>
 	</Resource>
 	<Resource Name="Admin.Reports.MerchandiseReturns" Area="Admin">
 		<Value>Merchandise returns</Value>
@@ -2837,5 +2861,488 @@
 	</Resource>
 	<Resource Name="Admin.Settings.GeneralCommon.AdminAreaAllowedIpAddresses.WithoutOwn" Area="Admin">
 		<Value>The allowed IP addresses were not changed: they don't include your address ({0}), so you would be shut out of the admin panel.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.ProductAttributes.Attributes.Fields.Attribute.Required" Area="Admin">
+		<Value>Please select an attribute.</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.Currencies.CantDeleteUsedByOrders" Area="Admin">
+		<Value>Orders were placed in this currency, so it can't be deleted. Unpublish it instead.</Value>
+	</Resource>
+	<Resource Name="Admin.System.UserApi.Email.Registered" Area="Admin">
+		<Value>An API user with this e-mail already exists</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.QuantityMustBeOne" Area="Front">
+		<Value>A reservation can only be booked with a quantity of 1</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Generated" Area="Admin">
+		<Value>Slots added: {0}. Already in the calendar: {1}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.LimitReached" Area="Admin">
+		<Value>This would add more than {0} slots. Generate a shorter period.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.WeekDay.Required" Area="Admin">
+		<Value>Select at least one day of the week.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndDate.BeforeStartDate" Area="Admin">
+		<Value>The end date can't be before the start date.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndDate.Required" Area="Admin">
+		<Value>Enter the end date.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.EndTime.BeforeStartTime" Area="Admin">
+		<Value>The end time can't be before the start time.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Interval.Positive" Area="Admin">
+		<Value>The interval must be greater than 0.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.IntervalUnit.Invalid" Area="Admin">
+		<Value>Select a valid interval unit.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Quantity.Positive" Area="Admin">
+		<Value>The quantity must be greater than 0.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.StartDate.Required" Area="Admin">
+		<Value>Enter the start date.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Generated" Area="Vendor">
+		<Value>Slots added: {0}. Already in the calendar: {1}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.LimitReached" Area="Vendor">
+		<Value>This would add more than {0} slots. Generate a shorter period.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.Interval.ShorterThanADay" Area="Admin">
+		<Value>Slots by minutes or hours need an interval shorter than a day. Use days for a longer one.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes" Area="Admin">
+		<Value>Reservation hold (minutes)</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationHoldMinutes.Hint" Area="Admin">
+		<Value>How long a reservation slot added to the cart is kept for the customer; meanwhile no other customer can add it. Afterwards the slot is free for others again, and the cart holds it once more while nobody took it. 0 - the cart does not hold the slot.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore" Area="Admin">
+		<Value>Reservation reminder (hours before)</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Hint" Area="Admin">
+		<Value>How many hours before a reservation begins its customer gets a reminder e-mail; one reminder per reserved item. Reservations ordered later than that, or already begun, get none. 0 - no reminders.</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.ShoppingCart.ReservationReminderHoursBefore.Invalid" Area="Admin">
+		<Value>Enter from 0 to 720 hours.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Deleted" Area="Admin">
+		<Value>Slots deleted: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.HeldUntil" Area="Admin">
+		<Value>Held until</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State" Area="Admin">
+		<Value>State</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Booked" Area="Admin">
+		<Value>Booked</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Free" Area="Admin">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Held" Area="Admin">
+		<Value>In a cart</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockSelected" Area="Admin">
+		<Value>Block selected</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Blocked" Area="Admin">
+		<Value>Slots blocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedKept" Area="Admin">
+		<Value>Blocked slots kept: {0}. Unblock them to delete them.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote" Area="Admin">
+		<Value>Note</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote.Required" Area="Admin">
+		<Value>Enter a note why the slots are blocked.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Admin">
+		<Value>The note may have at most {0} characters.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.CantBlockSome" Area="Admin">
+		<Value>Selected slots not blocked: {0}. They are booked, or no longer in this calendar.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.State.Blocked" Area="Admin">
+		<Value>Blocked</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.Unblocked" Area="Admin">
+		<Value>Slots unblocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Calendar.UnblockSelected" Area="Admin">
+		<Value>Unblock selected</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Deleted" Area="Vendor">
+		<Value>Slots deleted: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.HeldUntil" Area="Vendor">
+		<Value>Held until</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State" Area="Vendor">
+		<Value>State</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Booked" Area="Vendor">
+		<Value>Booked</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Free" Area="Vendor">
+		<Value>Free</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Held" Area="Vendor">
+		<Value>In a cart</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockSelected" Area="Vendor">
+		<Value>Block selected</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Blocked" Area="Vendor">
+		<Value>Slots blocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedKept" Area="Vendor">
+		<Value>Blocked slots kept: {0}. Unblock them to delete them.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote" Area="Vendor">
+		<Value>Note</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote.Required" Area="Vendor">
+		<Value>Enter a note why the slots are blocked.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.BlockedNote.TooLong" Area="Vendor">
+		<Value>The note may have at most {0} characters.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.CantBlockSome" Area="Vendor">
+		<Value>Selected slots not blocked: {0}. They are booked, or no longer in this calendar.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.State.Blocked" Area="Vendor">
+		<Value>Blocked</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.Unblocked" Area="Vendor">
+		<Value>Slots unblocked: {0}.</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.Calendar.UnblockSelected" Area="Vendor">
+		<Value>Unblock selected</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.HeldUntil" Area="Front">
+		<Value>Held for you until {0}</Value>
+	</Resource>
+	<Resource Name="Admin.Settings.Customer.HideReservationsTab" Area="Admin">
+		<Value>Hide 'Reservations' tab</Value>
+	</Resource>
+	<Resource Name="Account.Reservations" Area="Front">
+		<Value>Reservations</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Date" Area="Front">
+		<Value>Date</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.NoReservations" Area="Front">
+		<Value>You have no reservations yet.</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Option" Area="Front">
+		<Value>Option</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Order" Area="Front">
+		<Value>Order</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Past" Area="Front">
+		<Value>Past</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Product" Area="Front">
+		<Value>Product</Value>
+	</Resource>
+	<Resource Name="Account.Reservations.Upcoming" Area="Front">
+		<Value>Upcoming</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.BookingRule.OutOfRange" Area="Admin">
+		<Value>Enter a value from 0 to {0}.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays" Area="Admin">
+		<Value>Booking horizon (days)</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationHorizonDays.Hint" Area="Admin">
+		<Value>How many days after the store's today a reservation may start at the latest. 0 for no limit.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours" Area="Admin">
+		<Value>Lead time (hours)</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationLeadTimeHours.Hint" Area="Admin">
+		<Value>How many hours from now a reservation may start at the earliest. A reservation by days starts at midnight of its first day. 0 for none.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays" Area="Admin">
+		<Value>Maximum days</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.BelowMinimum" Area="Admin">
+		<Value>The maximum days cannot be fewer than the minimum days.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMaximumDays.Hint" Area="Admin">
+		<Value>The most days a reservation by days may last. 0 for no maximum.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays" Area="Admin">
+		<Value>Minimum days</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.Calendar.ReservationMinimumDays.Hint" Area="Admin">
+		<Value>The fewest days a reservation by days may last. 0 for no minimum.</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.Horizon" Area="Front">
+		<Value>A reservation can start at most {0} days from today</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.LeadTime" Area="Front">
+		<Value>A reservation must start at least {0} hours from now</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.MaximumDays" Area="Front">
+		<Value>A reservation can last at most {0} days</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.Reservation.MinimumDays" Area="Front">
+		<Value>A reservation must last at least {0} days</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.Date" Area="Admin">
+		<Value>Date</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.EndDate" Area="Admin">
+		<Value>End date</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.NoSlots" Area="Admin">
+		<Value>No free time on this date.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.NoStart" Area="Admin">
+		<Value>No reservation can start on this date.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.PricePerDay" Area="Admin">
+		<Value>The prices are for one day: the item costs them for every day booked.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.ReadFailed" Area="Admin">
+		<Value>The free time could not be read. Reload the page and try again.</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.Slot" Area="Admin">
+		<Value>Time</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Products.AddNew.Reservation.StartDate" Area="Admin">
+		<Value>Start date</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.BundleProduct.Unavailable" Area="Front">
+		<Value>This bundle cannot be bought now: one of its products is not available.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.BundleProducts.Deleted" Area="Admin">
+		<Value>{0} (deleted)</Value>
+	</Resource>
+	<Resource Name="Vendor.Catalog.Products.BundleProducts.Deleted" Area="Vendor">
+		<Value>{0} (deleted)</Value>
+	</Resource>
+	<Resource Name="Products.Price.LowestPrice30Days" Area="Front">
+		<Value>Lowest price in the 30 days before the reduction</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Manufacturer" Area="Admin">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.ResponsiblePerson" Area="Admin">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name" Area="Admin">
+		<Value>Name</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.Name.Hint" Area="Admin">
+		<Value>The name of the company. For the manufacturer, leave it empty to show the brand name. A manufacturer established outside the EU names its responsible person in the EU: the importer, authorised representative or fulfilment service provider responsible for its products there.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress" Area="Admin">
+		<Value>Postal address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.PostalAddress.Hint" Area="Admin">
+		<Value>Shown on the page of every product of this brand (EU General Product Safety Regulation). One line per address line.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress" Area="Admin">
+		<Value>Electronic address</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Brands.Fields.SafetyContact.ElectronicAddress.Hint" Area="Admin">
+		<Value>An e-mail address or a contact page URL, shown on the page of every product of this brand.</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation" Area="Admin">
+		<Value>Safety information</Value>
+	</Resource>
+	<Resource Name="Admin.Catalog.Products.Fields.SafetyInformation.Hint" Area="Admin">
+		<Value>Warnings and safety information shown on the product page, in the customer's language. Plain text: line breaks are kept, HTML is not allowed.</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety" Area="Front">
+		<Value>Product safety</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.Brand" Area="Front">
+		<Value>Manufacturer</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.ResponsiblePerson" Area="Front">
+		<Value>Responsible person in the EU</Value>
+	</Resource>
+	<Resource Name="Products.ProductSafety.SafetyInformation" Area="Front">
+		<Value>Warnings and safety information</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal" Area="Front">
+		<Value>Withdraw from contract</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Cancelled" Area="Front">
+		<Value>We have received your withdrawal from the contract of order {0}. The order is cancelled, and a confirmation is on its way to your e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Comments" Area="Front">
+		<Value>Withdrawal from the contract, declared online by {0} ({1}).</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Confirm" Area="Front">
+		<Value>Confirm withdrawal from contract</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Continue" Area="Front">
+		<Value>Continue</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Done" Area="Front">
+		<Value>We have received your withdrawal from the contract of order {0}. A confirmation is on its way to your e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email" Area="Front">
+		<Value>E-mail address of the order</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Email.Required" Area="Front">
+		<Value>Enter the e-mail address of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Intro" Area="Front">
+		<Value>Withdraw from the contract of your order within the withdrawal period. You do not have to give a reason. Enter the order number, the e-mail address the order was placed with and your name. Signed in, you confirm the withdrawal in the next step; otherwise a link to confirm it is sent to the order's e-mail address.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.InvalidLink" Area="Front">
+		<Value>The link to confirm the withdrawal has expired or is not valid. Fill in the form again to get a new one.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Link" Area="Front">
+		<Value>Withdraw from contract here</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.LinkSent" Area="Front">
+		<Value>If the order number and e-mail address match an order, a link to confirm the withdrawal is on its way to that address. The link is valid for 24 hours.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name" Area="Front">
+		<Value>Your name</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.Required" Area="Front">
+		<Value>Enter your name.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Name.TooLong" Area="Front">
+		<Value>The name is too long.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.NotAvailable" Area="Front">
+		<Value>Nothing in this order can be withdrawn from now: the withdrawal period has ended, or the items have not been delivered yet, were returned already or cannot be returned.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber" Area="Front">
+		<Value>Order number</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.OrderNumber.Required" Area="Front">
+		<Value>Enter the order number.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary" Area="Front">
+		<Value>Confirm your withdrawal</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Cancel" Area="Front">
+		<Value>You are withdrawing from the contract of order {0}. Nothing has been shipped yet, so the order is cancelled. A confirmation is sent to the e-mail address of the order.</Value>
+	</Resource>
+	<Resource Name="MerchandiseReturns.Withdrawal.Summary.Text" Area="Front">
+		<Value>You are withdrawing from the contract of order {0}. The withdrawal covers {1} item(s) that can still be returned. A confirmation is sent to the e-mail address of the order, and the store tells you how to send the items back.</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Amount" Area="Front">
+		<Value>Total amount</Value>
+	</Resource>
+	<Resource Name="Account.Documents.OutstandAmount" Area="Front">
+		<Value>Outstanding amount</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Type" Area="Front">
+		<Value>Type</Value>
+	</Resource>
+	<Resource Name="Account.Documents.Link" Area="Front">
+		<Value>Link</Value>
+	</Resource>
+	<Resource Name="Course.Completed" Area="Front">
+		<Value>Completed</Value>
+	</Resource>
+	<Resource Name="Course.Content" Area="Front">
+		<Value>Course content</Value>
+	</Resource>
+	<Resource Name="Course.Continue" Area="Front">
+		<Value>Continue the course</Value>
+	</Resource>
+	<Resource Name="Course.Level" Area="Front">
+		<Value>Level</Value>
+	</Resource>
+	<Resource Name="Course.LessonCompleted" Area="Front">
+		<Value>Lesson completed</Value>
+	</Resource>
+	<Resource Name="Course.LessonCount" Area="Front">
+		<Value>Lessons: {0}</Value>
+	</Resource>
+	<Resource Name="Course.LessonNumber" Area="Front">
+		<Value>Lesson {0} of {1}</Value>
+	</Resource>
+	<Resource Name="Course.MarkAsCompleted" Area="Front">
+		<Value>Mark as completed</Value>
+	</Resource>
+	<Resource Name="Course.NextLesson" Area="Front">
+		<Value>Next lesson</Value>
+	</Resource>
+	<Resource Name="Course.NoLessons" Area="Front">
+		<Value>No lessons have been published in this course yet.</Value>
+	</Resource>
+	<Resource Name="Course.NotCompleted" Area="Front">
+		<Value>Not completed</Value>
+	</Resource>
+	<Resource Name="Course.OtherLessons" Area="Front">
+		<Value>Other lessons</Value>
+	</Resource>
+	<Resource Name="Course.PreviousLesson" Area="Front">
+		<Value>Previous lesson</Value>
+	</Resource>
+	<Resource Name="Course.Progress" Area="Front">
+		<Value>{0} of {1} lessons completed</Value>
+	</Resource>
+	<Resource Name="Course.Review" Area="Front">
+		<Value>Review the course</Value>
+	</Resource>
+	<Resource Name="Course.Start" Area="Front">
+		<Value>Start the course</Value>
+	</Resource>
+	<Resource Name="Admin.Courses.Course.Subject.HasLessons" Area="Admin">
+		<Value>This subject has lessons. Move them to another subject or delete them first.</Value>
+	</Resource>
+	<Resource Name="Order.GoToCourse" Area="Front">
+		<Value>Go to the course</Value>
+	</Resource>
+	<Resource Name="Admin.Orders.Shipments.SelectedNotUpdated" Area="Admin">
+		<Value>Some of the selected shipments failed: {0}</Value>
+	</Resource>
+	<Resource Name="Vendor.Orders.Shipments.SelectedNotUpdated" Area="Vendor">
+		<Value>Some of the selected shipments failed: {0}</Value>
+	</Resource>
+	<Resource Name="Common.Loading" Area="Front">
+		<Value>Loading…</Value>
+	</Resource>
+	<Resource Name="Common.Breadcrumb" Area="Front">
+		<Value>Breadcrumb</Value>
+	</Resource>
+	<Resource Name="Common.Pause" Area="Front">
+		<Value>Pause the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.Play" Area="Front">
+		<Value>Play the slideshow</Value>
+	</Resource>
+	<Resource Name="Common.SlideNumber" Area="Front">
+		<Value>Slide {0}</Value>
+	</Resource>
+	<Resource Name="ShoppingCart.KeepInCart" Area="Front">
+		<Value>Keep in the cart</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayChecked" Area="Admin">
+		<Value>Checked at the gateway</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayChecked.Done" Area="Admin">
+		<Value>Capture, refund and void are available again.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayCheckRequired" Area="Admin">
+		<Value>The payment gateway may have moved money the shop did not record, so capture, refund and void are blocked. Check the payment at the gateway, record what it did with an offline action, then click &quot;Checked at the gateway&quot;.</Value>
+	</Resource>
+	<Resource Name="Admin.Picture.NotOwned" Area="Admin">
+		<Value>This picture was not uploaded for this record. Upload it again on this page.</Value>
+	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.AlreadyRunning" Area="Admin">
+		<Value>The task is already running. Try again when it has finished.</Value>
+	</Resource>
+	<Resource Name="Admin.System.ScheduleTasks.RunNow.Stopped" Area="Admin">
+		<Value>The task stopped before it finished, because the application is shutting down or another instance took the task over.</Value>
 	</Resource>
 </Language>

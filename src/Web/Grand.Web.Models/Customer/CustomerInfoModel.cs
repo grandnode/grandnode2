@@ -149,6 +149,7 @@ public class CustomerInfoModel : BaseModel
         new List<AssociatedExternalAuthModel>();
 
     public int NumberOfExternalAuthenticationProviders { get; set; }
+    public bool HasUnlinkedExternalProvider { get; set; }
 
     [ModelBinder(BinderType = typeof(CustomAttributesBinder))]
     public IList<CustomAttributeModel> SelectedAttributes { get; set; } = new List<CustomAttributeModel>();

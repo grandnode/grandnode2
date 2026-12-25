@@ -31,6 +31,7 @@
             <admin-field asp-for="OpenLongerThanDays" size="sm"/>
             <admin-field asp-for="SearchReturnShippingProvider" asp-items="Model.AvailableReturnShippingProviders" size="md"/>
             <admin-field asp-for="SearchReasonId" asp-items="Model.AvailableReasons" size="md"/>
+            <admin-field asp-for="ContractWithdrawalOnly"/>
         </admin-filters>
 
         <admin-card flush>
@@ -67,6 +68,11 @@
                         <a class="text-decoration-none" href="Edit/{{ Id }}">{{ MerchandiseReturnStatusStr }}</a>
                     </cell-template>
                 </grid-column>
+                <grid-column field="ContractWithdrawal" title="@Loc["Vendor.Orders.MerchandiseReturns.Fields.ContractWithdrawal"]" width="110">
+                    <cell-template>
+                        <i data-if="ContractWithdrawal" class="bi bi-check-lg text-success contract-withdrawal-mark" aria-hidden="true"></i>
+                    </cell-template>
+                </grid-column>
                 <grid-column field="CreatedOn" title="@Loc["Vendor.Orders.MerchandiseReturns.Fields.CreatedOn"]" width="100" format="{0:G}"/>
                 <grid-column field="DaysOpen" title="@Loc["Vendor.Orders.MerchandiseReturns.Fields.DaysOpen"]" width="90">
                     <cell-template>
@@ -89,7 +95,8 @@
             SearchOrderNumber: $('#@Html.IdFor(model => model.SearchOrderNumber)').val(),
             OpenLongerThanDays: $('#@Html.IdFor(model => model.OpenLongerThanDays)').val(),
             SearchReturnShippingProvider: $('#@Html.IdFor(model => model.SearchReturnShippingProvider)').val(),
-            SearchReasonId: $('#@Html.IdFor(model => model.SearchReasonId)').val()
+            SearchReasonId: $('#@Html.IdFor(model => model.SearchReasonId)').val(),
+            ContractWithdrawalOnly: $('#@Html.IdFor(model => model.ContractWithdrawalOnly)').is(':checked')
         };
         addAntiForgeryToken(data);
         return data;

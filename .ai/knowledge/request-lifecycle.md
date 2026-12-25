@@ -104,9 +104,9 @@ Controller action
 
 Rules that fall out of this:
 
-1. Controllers hold no business logic. They resolve input, send a mediator request, and return a result.
-2. Query handlers live in `Features/Handlers/`, command handlers in `Commands/Handler/`, mirroring the request type's folder.
-3. Handlers prepare view models. Business services do not know about view models.
+1. Controllers hold no business logic. They resolve input, delegate, and return a result. In the storefront a page's view model comes from a mediator query; an action that is one business-service call calls the service directly. The admin panels build screens through `I<Thing>ViewModelService` and define no request handlers of their own; they send the business use-case commands and queries from `Grand.Business.Core` (`CaptureCommand`, `CanRefundQuery`). The few other direct sends from admin controllers are listed as exceptions. See "Grand.Mediator — when to use it" in `.ai/knowledge/architecture.md`.
+2. Storefront query handlers live in `Features/Handlers/`, command handlers in `Commands/Handler/`, mirroring the request type's folder.
+3. Handlers and view-model services prepare view models. Business services do not know about view models.
 4. Caching sits in the business service, wrapping the repository call — not in the handler or controller.
 5. Repository access happens through `IRepository<T>`. The business layer never sees a `MongoCollection`.
 6. After a write, the service publishes an entity event and clears the affected cache prefix. See `.ai/knowledge/domain-events.md` and `.ai/knowledge/caching.md`.
@@ -119,7 +119,8 @@ The active theme's `IThemeView.GetViewLocations()` is consulted before the defau
 
 | You are adding | Put it in |
 |---|---|
-| A page | controller action + mediator query + handler + view model + view |
+| A storefront page | controller action + mediator query + handler + view model + view |
+| An admin screen | controller action + `I<Thing>ViewModelService` in `Grand.Web.AdminShared` + view model + view |
 | A cross-cutting request concern | middleware registered from an `IStartupApplication` |
 | Service registration | `IStartupApplication.ConfigureServices` in the owning project |
 | Something that must run before auth | `IStartupApplication` with `BeforeConfigure = true` and a low `Priority` |

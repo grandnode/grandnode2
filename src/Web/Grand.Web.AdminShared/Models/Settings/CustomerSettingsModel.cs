@@ -189,6 +189,9 @@ public class CustomerSettingsModel : BaseModel
         [GrandResourceDisplayName("Admin.Settings.Customer.HideRecurringPaymentsTab")]
         public bool HideRecurringPaymentsTab { get; set; }
 
+        [GrandResourceDisplayName("Admin.Settings.Customer.HideReservationsTab")]
+        public bool HideReservationsTab { get; set; }
+
         [GrandResourceDisplayName("Admin.Settings.Customer.HideDocumentsTab")]
         public bool HideDocumentsTab { get; set; }
         

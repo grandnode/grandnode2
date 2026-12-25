@@ -62,6 +62,12 @@ public class OrderDetailsModel : BaseEntityModel
 
     public bool IsMerchandiseReturnAllowed { get; set; }
 
+    /// <summary>
+    ///     Whether the order shows the link to the withdrawal from the contract: the store offers it and something is
+    ///     still returnable
+    /// </summary>
+    public bool IsContractWithdrawalAllowed { get; set; }
+
     public bool IsShippable { get; set; }
     public bool PickUpInStore { get; set; }
     public AddressModel PickupAddress { get; set; } = new();
@@ -144,6 +150,11 @@ public class OrderDetailsModel : BaseEntityModel
         //downloadable product properties
         public string? DownloadId { get; set; }
         public string? LicenseId { get; set; }
+
+        /// <summary>
+        ///     The online course the product sells, once the order is paid and the course is open to the customer
+        /// </summary>
+        public string? CourseSeName { get; set; }
     }
 
     public class TaxRate : BaseModel

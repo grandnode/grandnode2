@@ -4,6 +4,7 @@ using Grand.Infrastructure.Configuration;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly;
 using System.Net;
 using System.Text.Json;
 
@@ -70,8 +71,9 @@ public class OidcTokenRefresher(
                 : null;
             return OidcRefreshResult.Refreshed(rotated);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
-                                       or InvalidOperationException or IOException)
+        //ExecutionRejectedException: the resilience handler's attempt timeout or open circuit breaker
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or ExecutionRejectedException
+                                       or JsonException or InvalidOperationException or IOException)
         {
             logger.LogWarning("The identity provider could not be reached to confirm a session ({Exception})", ex.GetType().Name);
             return OidcRefreshResult.Unavailable();

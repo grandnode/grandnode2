@@ -15,8 +15,7 @@ public class ProductCacheEventHandlerTests
     private Mock<ICacheBase> _cacheMock;
     private ProductCacheEventHandler _handler;
 
-    [TestInitialize]
-    public void Init()
+    public ProductCacheEventHandlerTests()
     {
         _cacheMock = new Mock<ICacheBase>();
         _handler = new ProductCacheEventHandler(_cacheMock.Object);
@@ -60,6 +59,7 @@ public class ProductCacheEventHandlerTests
         _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_HOMEPAGE_PATTERN, true), Times.Once);
         _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_LISTING_PATTERN_KEY, true), Times.Once);
         _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_CUSTOMER_TAG_PATTERN, true), Times.Once);
+        _cacheMock.Verify(c => c.RemoveByPrefix(CacheKey.PRODUCTS_ASSOCIATED_PATTERN_KEY, true), Times.Once);
         _cacheMock.VerifyNoOtherCalls();
     }
 }

@@ -110,7 +110,7 @@ public interface IProductService
     /// <param name="ignoreAcl">Ignore acl</param>
     /// <param name="ignoreStore">Ignore store</param>
     /// <returns>Product number</returns>
-    int GetCategoryProductNumber(Customer customer, IList<string>? categoryIds = null, string storeId = "",
+    Task<int> GetCategoryProductNumber(Customer customer, IList<string>? categoryIds = null, string storeId = "",
         bool ignoreAcl = true, bool ignoreStore = true);
 
     /// <summary>

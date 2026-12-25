@@ -29,8 +29,7 @@ public class EndAuctionsTaskTests
     private Mock<IShoppingCartService> _shoppingCartMock;
     private EndAuctionsTask _task;
 
-    [TestInitialize]
-    public void Init()
+    public EndAuctionsTaskTests()
     {
         _auctionMock = new Mock<IAuctionService>();
         _messageProviderMock = new Mock<ICatalogMessageProviderService>();
@@ -46,6 +45,34 @@ public class EndAuctionsTaskTests
         _task = new EndAuctionsTask(_auctionMock.Object, _messageProviderMock.Object, _settings,
             _shoppingCartMock.Object, _customerServiceMock.Object, _languageServiceMock.Object,
             _loggerMock.Object);
+    }
+
+    private void SetupAddToCart(params string[] warnings)
+    {
+        _shoppingCartMock.Setup(c => c.AddToCart(It.IsAny<Customer>(), It.IsAny<Language>(), It.IsAny<string>(),
+                It.IsAny<ShoppingCartType>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IList<CustomAttribute>>(), It.IsAny<double?>(), It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<ShoppingCartValidatorOptions>()))
+            .ReturnsAsync((warnings.ToList(), null));
+    }
+
+    private void SetupAuction(string? highestBidder, params Bid[] bids)
+    {
+        _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product>
+            { new() { Id = "id", HighestBidder = highestBidder } });
+        _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(() => {
+                var list = new PagedList<Bid>();
+                list.AddRange(bids);
+                return list;
+            });
+        SetupAddToCart();
+    }
+
+    private void VerifyWinner(string id)
+    {
+        _auctionMock.Verify(c => c.UpdateBid(It.Is<Bid>(b => b.Id == id && b.Win)), Times.Once);
     }
 
     [TestMethod]
@@ -69,14 +96,7 @@ public class EndAuctionsTaskTests
         _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product> { new() { Id = "id" } });
         _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(() => new PagedList<Bid> { new() });
-        _shoppingCartMock.Setup(c => c.AddToCart(It.IsAny<Customer>(),
-                It.IsAny<Language>(), It.IsAny<string>(), It.IsAny<ShoppingCartType>(),
-                It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<IList<CustomAttribute>>(), It.IsAny<double?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string>(),
-                It.IsAny<ShoppingCartValidatorOptions>()))
-            .ReturnsAsync((new List<string> { "warning" }, null));
+        SetupAddToCart("warning");
         await _task.Execute(CancellationToken.None);
 
         //the warnings only reach the log, so they are written in the admin language
@@ -91,7 +111,33 @@ public class EndAuctionsTaskTests
             It.IsAny<EventId>(),
             It.IsAny<It.IsAnyType>(),
             It.IsAny<Exception>(),
-            (Func<It.IsAnyType, Exception, string>)It.IsAny<object>()), Times.Once);
+            (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Once);
+        //the auction ends without a winner instead of being picked up again on every run
+        _auctionMock.Verify(c => c.UpdateHighestBid(It.IsAny<Product>(), It.IsAny<double>(), ""), Times.Once);
+        _auctionMock.Verify(c => c.UpdateAuctionEnded(It.IsAny<Product>(), true, false), Times.Once);
+        _auctionMock.Verify(c => c.UpdateBid(It.IsAny<Bid>()), Times.Never);
+        _messageProviderMock.Verify(
+            c => c.SendAuctionEndedStoreOwnerMessage(It.IsAny<Product>(), It.IsAny<string>(), null), Times.Once);
+        _messageProviderMock.Verify(
+            c => c.SendAuctionWinEndedCustomerMessage(It.IsAny<Product>(), It.IsAny<string>(), It.IsAny<Bid>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Execute_BidderNoLongerExists_EndsWithoutWinner()
+    {
+        _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>())).ReturnsAsync((Customer?)null);
+        _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product> { new() { Id = "id" } });
+        _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(() => new PagedList<Bid> { new() { CustomerId = "deleted" } });
+
+        await _task.Execute(CancellationToken.None);
+
+        _shoppingCartMock.VerifyNoOtherCalls();
+        _auctionMock.Verify(c => c.UpdateHighestBid(It.IsAny<Product>(), It.IsAny<double>(), ""), Times.Once);
+        _auctionMock.Verify(c => c.UpdateAuctionEnded(It.IsAny<Product>(), true, false), Times.Once);
+        _messageProviderMock.Verify(
+            c => c.SendAuctionEndedStoreOwnerMessage(It.IsAny<Product>(), It.IsAny<string>(), null), Times.Once);
     }
 
     [TestMethod]
@@ -100,13 +146,7 @@ public class EndAuctionsTaskTests
         _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product> { new() { Id = "id" } });
         _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(() => new PagedList<Bid> { new() });
-        _shoppingCartMock.Setup(c => c.AddToCart(It.IsAny<Customer>(),
-                It.IsAny<Language>(), It.IsAny<string>(), It.IsAny<ShoppingCartType>(),
-                It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<IList<CustomAttribute>>(), It.IsAny<double?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<ShoppingCartValidatorOptions>()))
-            .ReturnsAsync((new List<string>(), null));
+        SetupAddToCart();
         await _task.Execute(CancellationToken.None);
 
         _loggerMock.Verify(c => c.Log(
@@ -114,7 +154,7 @@ public class EndAuctionsTaskTests
             It.IsAny<EventId>(),
             It.IsAny<It.IsAnyType>(),
             It.IsAny<Exception>(),
-            (Func<It.IsAnyType, Exception, string>)It.IsAny<object>()), Times.Never);
+            (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), Times.Never);
         _auctionMock.Verify(c => c.UpdateBid(It.IsAny<Bid>()), Times.Once);
         _auctionMock.Verify(c => c.UpdateAuctionEnded(It.IsAny<Product>(), It.IsAny<bool>(), It.IsAny<bool>()),
             Times.Once);
@@ -130,20 +170,77 @@ public class EndAuctionsTaskTests
     }
 
     [TestMethod]
+    public async Task Execute_EqualHighestBids_TheStoredHighestBidderWins()
+    {
+        //the bids come back newest first, so the later equal bid is listed first
+        SetupAuction("first",
+            new Bid { Id = "2", CustomerId = "second", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 1) },
+            new Bid { Id = "1", CustomerId = "first", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 0) });
+
+        await _task.Execute(CancellationToken.None);
+
+        VerifyWinner("1");
+    }
+
+    [TestMethod]
+    public async Task Execute_StoredHighestBidderWithALowerBid_DoesNotWin()
+    {
+        SetupAuction("low",
+            new Bid { Id = "1", CustomerId = "low", Amount = 100, Date = new DateTime(2026, 1, 1, 10, 0, 0) },
+            new Bid { Id = "2", CustomerId = "high", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 1) });
+
+        await _task.Execute(CancellationToken.None);
+
+        VerifyWinner("2");
+    }
+
+    [TestMethod]
+    public async Task Execute_EqualHighestBidsWithoutStoredBidder_TheEarliestBidWins()
+    {
+        SetupAuction(null,
+            new Bid { Id = "2", CustomerId = "second", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 1) },
+            new Bid { Id = "1", CustomerId = "first", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 0) });
+
+        await _task.Execute(CancellationToken.None);
+
+        VerifyWinner("1");
+    }
+
+    [TestMethod]
+    public async Task Execute_EmptyHighestBidderAndABidWithoutCustomer_ThatBidIsNotPreferred()
+    {
+        SetupAuction("",
+            new Bid { Id = "2", CustomerId = "second", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 0) },
+            new Bid { Id = "1", CustomerId = "", Amount = 120, Date = new DateTime(2026, 1, 1, 10, 0, 1) });
+
+        await _task.Execute(CancellationToken.None);
+
+        VerifyWinner("2");
+    }
+
+    [TestMethod]
+    public async Task Execute_EqualAmountAndDate_TheLowestIdWins()
+    {
+        var date = new DateTime(2026, 1, 1, 10, 0, 0);
+        SetupAuction(null,
+            new Bid { Id = "b", CustomerId = "second", Amount = 120, Date = date },
+            new Bid { Id = "a", CustomerId = "first", Amount = 120, Date = date });
+
+        await _task.Execute(CancellationToken.None);
+
+        VerifyWinner("a");
+    }
+
+    [TestMethod]
     public async Task Execute_DeletedAdminLanguage_UsesAPublishedLanguage()
     {
-        _languageServiceMock.Setup(c => c.GetLanguageById("admin-lang")).ReturnsAsync((Language)null);
+        _languageServiceMock.Setup(c => c.GetLanguageById("admin-lang")).ReturnsAsync((Language?)null);
         _languageServiceMock.Setup(c => c.GetAllLanguages(false, ""))
             .ReturnsAsync(new List<Language> { new() { Id = "published-lang" } });
         _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product> { new() { Id = "id" } });
         _auctionMock.Setup(c => c.GetBidsByProductId(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
             .ReturnsAsync(() => new PagedList<Bid> { new() });
-        _shoppingCartMock.Setup(c => c.AddToCart(It.IsAny<Customer>(), It.IsAny<Language>(), It.IsAny<string>(),
-                It.IsAny<ShoppingCartType>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<IList<CustomAttribute>>(), It.IsAny<double?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<ShoppingCartValidatorOptions>()))
-            .ReturnsAsync((new List<string>(), null));
+        SetupAddToCart();
 
         await _task.Execute(CancellationToken.None);
 
@@ -157,7 +254,7 @@ public class EndAuctionsTaskTests
     [TestMethod]
     public async Task Execute_NoLanguageAtAll_SkipsTheBidWithoutThrowing()
     {
-        _languageServiceMock.Setup(c => c.GetLanguageById("admin-lang")).ReturnsAsync((Language)null);
+        _languageServiceMock.Setup(c => c.GetLanguageById("admin-lang")).ReturnsAsync((Language?)null);
         _languageServiceMock.Setup(c => c.GetAllLanguages(It.IsAny<bool>(), It.IsAny<string>()))
             .ReturnsAsync(new List<Language>());
         _auctionMock.Setup(c => c.GetAuctionsToEnd()).ReturnsAsync(new List<Product> { new() { Id = "id" } });

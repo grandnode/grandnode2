@@ -117,6 +117,7 @@ public class AccountController : BasePublicController
 
         var model = await _mediator.Send(new GetDocuments {
             Customer = _contextAccessor.WorkContext.CurrentCustomer,
+            Store = _contextAccessor.StoreContext.CurrentStore,
             Language = _contextAccessor.WorkContext.WorkingLanguage,
             Command = command
         });
@@ -152,8 +153,11 @@ public class AccountController : BasePublicController
         if (_customerSettings.HideCoursesTab)
             return RedirectToRoute("CustomerInfo");
 
-        var model = await _mediator.Send(new GetCourses
-            { Customer = _contextAccessor.WorkContext.CurrentCustomer, Store = _contextAccessor.StoreContext.CurrentStore });
+        var model = await _mediator.Send(new GetCourses {
+            Customer = _contextAccessor.WorkContext.CurrentCustomer,
+            Store = _contextAccessor.StoreContext.CurrentStore,
+            Language = _contextAccessor.WorkContext.WorkingLanguage
+        });
 
         return View(model);
     }
@@ -620,13 +624,17 @@ public class AccountController : BasePublicController
             var customerAttributes = await _mediator.Send(new GetParseCustomAttributes
                 { SelectedAttributes = model.SelectedAttributes });
 
-            await _mediator.Send(new CustomerRegisteredCommand {
+            var newsletterActivationSent = await _mediator.Send(new CustomerRegisteredCommand {
                 Host = _contextAccessor.StoreContext.CurrentHost,
+                Language = _contextAccessor.WorkContext.WorkingLanguage,
                 Customer = _contextAccessor.WorkContext.CurrentCustomer,
                 CustomerAttributes = customerAttributes,
                 Model = model,
                 Store = _contextAccessor.StoreContext.CurrentStore
             });
+            //the subscription waits for the confirmation from that e-mail
+            if (newsletterActivationSent)
+                Success(_translationService.GetResource("Newsletter.SubscribeEmailSent"));
 
             //login customer now
             if (isApproved)
@@ -844,7 +852,7 @@ public class AccountController : BasePublicController
     {
         if (ModelState.IsValid)
         {
-            await _mediator.Send(new UpdateCustomerInfoCommand {
+            var newsletterActivationSent = await _mediator.Send(new UpdateCustomerInfoCommand {
                 Customer = _contextAccessor.WorkContext.CurrentCustomer,
                 CustomerAttributes = await _mediator.Send(new GetParseCustomAttributes {
                     SelectedAttributes = model.SelectedAttributes,
@@ -852,8 +860,13 @@ public class AccountController : BasePublicController
                 }),
                 Model = model,
                 OriginalCustomerIfImpersonated = _contextAccessor.WorkContext.OriginalCustomerIfImpersonated,
-                Store = _contextAccessor.StoreContext.CurrentStore
+                Store = _contextAccessor.StoreContext.CurrentStore,
+                Host = _contextAccessor.StoreContext.CurrentHost,
+                Language = _contextAccessor.WorkContext.WorkingLanguage
             });
+            //the box stays unticked until the subscription is confirmed from that e-mail
+            if (newsletterActivationSent)
+                Success(_translationService.GetResource("Newsletter.SubscribeEmailSent"));
             return RedirectToRoute("CustomerInfo");
         }
 
@@ -1053,7 +1066,12 @@ public class AccountController : BasePublicController
             if (customer.BillingAddress?.Id == address.Id)
                 await _customerService.UpdateBillingAddress(address, customer.Id);
             if (customer.ShippingAddress?.Id == address.Id)
+            {
                 await _customerService.UpdateShippingAddress(address, customer.Id);
+                //the shipping method and its rate were chosen for the address as it was
+                await _customerService.ResetCheckoutData(customer, _contextAccessor.StoreContext.CurrentStore.Id,
+                    clearLoyaltyPoints: false, clearPayment: false);
+            }
 
             return RedirectToRoute("CustomerAddresses");
         }

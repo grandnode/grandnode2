@@ -42,16 +42,24 @@
             <grid-column field="LastEndUtc" title="@Loc["Admin.System.ScheduleTasks.LastEnd"]" width="200" format="{0:G}"/>
             <grid-column field="Id" title="@Loc["Admin.System.ScheduleTasks.RunNow"]" width="100">
                 <cell-template>
-                    <a href="@Url.Action("RunNow", "ScheduleTask", new { area = Constants.AreaAdmin })/{{ Id }}" class="btn btn-outline-secondary btn-sm run-now"><i class="bi bi-fast-forward"></i> {{ $texts.runNow }}</a>
+                    <button type="button" data-id="{{ Id }}" class="btn btn-outline-secondary btn-sm run-now"><i class="bi bi-fast-forward" aria-hidden="true"></i> {{ $texts.runNow }}</button>
                 </cell-template>
             </grid-column>
         </admin-grid>
     </admin-card>
 </admin-page>
+@* Run now changes data, so it is posted with the antiforgery token - never reachable by a plain GET *@
+<form id="run-now-form" asp-area="@Constants.AreaAdmin" asp-controller="ScheduleTask" asp-action="RunNow" method="post" class="d-none">
+    <input type="hidden" name="id" />
+</form>
 <script>
     $(document).ready(function () {
         $("#schedule-tasks-grid").on("click", ".run-now", function (e) {
+            e.preventDefault();
+            var form = $("#run-now-form");
+            form.find("input[name=id]").val($(this).attr("data-id"));
             showThrobber('@Html.Raw(JavaScriptEncoder.Default.Encode(Loc["Admin.System.ScheduleTasks.RunNow.Progress"]))');
+            form[0].submit();
         });
     });
 </script>

@@ -1,15 +1,13 @@
 using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
+using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Domain.Permissions;
-using Grand.SharedKernel.Extensions;
 using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Catalog;
-using Grand.Web.AdminShared.Models.Orders;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.DataSource;
-using Grand.Web.Common.Extensions;
-using Grand.Web.Common.Helpers;
 using Grand.Web.Common.Localization;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +21,7 @@ public abstract class BaseProductReservationController(
     IRequestTranslationService translationService,
     IProductReservationService productReservationService,
     IEnumTranslationService enumTranslationService,
+    IOrderService orderService,
     IAdminDataScope<Product> scope)
     : BaseController
 {
@@ -30,7 +29,8 @@ public abstract class BaseProductReservationController(
 
     [PermissionAuthorizeAction(PermissionActionName.Preview)]
     [HttpPost]
-    public async Task<IActionResult> ListReservations(DataSourceRequest command, string productId)
+    public async Task<IActionResult> ListReservations(DataSourceRequest command, string productId,
+        ProductModel.ReservationListModel model)
     {
         var product = await productService.GetProductById(productId);
 
@@ -46,18 +46,40 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             return Json(new DataSourceResult { Data = Array.Empty<object>(), Total = 0 });
 
-        var reservations =
-            await productReservationService.GetProductReservationsByProductId(productId, null, null,
-                command.Page - 1, command.PageSize);
+        //the slots are generated in the store's time, and shown and filtered by its days
+        var storeTimeZone = await productReservationService.GetTimeZone(product);
+        var reservations = await productReservationService.SearchProductReservations(productId,
+            model.SearchFrom?.Date.StoreTimeToUtc(storeTimeZone),
+            model.SearchTo?.Date.AddDays(1).StoreTimeToUtc(storeTimeZone),
+            (ReservationState?)model.SearchState,
+            model.SearchResource?.Trim(),
+            model.SearchParameter?.Trim(),
+            command.Page - 1, command.PageSize);
+
+        var orderIds = reservations.Select(x => x.OrderId).OfType<string>().Where(x => x != "").Distinct().ToArray();
+        var orderNumbers = orderIds.Length > 0
+            ? (await orderService.GetOrdersByIds(orderIds)).ToDictionary(x => x.Id, x => x.OrderNumber)
+            : [];
+
+        var now = DateTime.UtcNow;
         var reservationModel = reservations
-            .Select(x => new ProductModel.ReservationModel {
-                ReservationId = x.Id,
-                Date = x.Date,
-                OrderId = x.OrderId,
-                ProductId = x.ProductId,
-                Parameter = x.Parameter,
-                Resource = x.Resource,
-                Duration = x.Duration
+            .Select(x => {
+                var state = x.State(now);
+                return new ProductModel.ReservationModel {
+                    ReservationId = x.Id,
+                    Date = x.Date.ToStoreTime(storeTimeZone),
+                    OrderId = x.OrderId,
+                    OrderNumber = x.OrderId != null && orderNumbers.TryGetValue(x.OrderId, out var number)
+                        ? number
+                        : null,
+                    ProductId = x.ProductId,
+                    Parameter = x.Parameter,
+                    Resource = x.Resource,
+                    Duration = x.Duration,
+                    State = (int)state,
+                    HeldUntil = state == ReservationState.Held ? x.HeldUntilUtc!.Value.ToStoreTime(storeTimeZone) : null,
+                    BlockedNote = x.BlockedNote
+                };
             }).ToList();
 
         var gridModel = new DataSourceResult {
@@ -84,163 +106,196 @@ public abstract class BaseProductReservationController(
         if (!await scope.HasAccess(product))
             return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
-        var reservations = await productReservationService.GetProductReservationsByProductId(productId, null, null);
-        if (reservations.Any())
-            if (((product.IntervalUnitId == IntervalUnit.Minute || product.IntervalUnitId == IntervalUnit.Hour) &&
-                 (IntervalUnit)model.Interval == IntervalUnit.Day) ||
-                (product.IntervalUnitId == IntervalUnit.Day &&
-                 ((IntervalUnit)model.IntervalUnit == IntervalUnit.Minute ||
-                  (IntervalUnit)model.IntervalUnit == IntervalUnit.Hour)))
-                return Json(new {
-                    errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CannotChangeInterval")
-                });
-
+        //GenerateCalendarModelValidator: the dates are set and a week day is chosen
         if (!ModelState.IsValid)
-        {
-            var error = (Dictionary<string, Dictionary<string, object>>)ModelState.SerializeErrors();
-            var s = "";
-            foreach (var error1 in error)
-                foreach (var error2 in error1.Value)
-                {
-                    var v = (string[])error2.Value;
-                    s += v[0] + "\n";
-                }
+            return Json(new {
+                errors = string.Join("\n", ModelState.Values.SelectMany(x => x.Errors).Select(x => x.ErrorMessage))
+            });
 
-            return Json(new { errors = s });
-        }
+        //the interval is the product's, saved with it; a product saved before it was a reservation may have none
+        if (product.Interval <= 0)
+            return Json(new {
+                errors = translationService.GetResource("Admin.Catalog.Products.Fields.Calendar.Interval.Positive")
+            });
 
-        //update fields on product
-        await productService.UpdateProductField(product, x => x.Interval, model.Interval);
-        await productService.UpdateProductField(product, x => x.IntervalUnitId, (IntervalUnit)model.IntervalUnit);
-        await productService.UpdateProductField(product, x => x.IncBothDate, model.IncBothDate);
+        var plan = new ReservationCalendarPlan(
+            model.StartDate!.Value,
+            model.EndDate!.Value,
+            model.StartTime.TimeOfDay,
+            model.EndTime.TimeOfDay,
+            product.IntervalUnitId,
+            product.Interval,
+            WeekDays(model),
+            model.Quantity,
+            model.Resource,
+            model.Parameter,
+            product.Interval + " " + enumTranslationService.GetTranslationEnum(product.IntervalUnitId));
 
-        var minutesToAdd = (IntervalUnit)model.IntervalUnit switch {
-            IntervalUnit.Minute => model.Interval,
-            IntervalUnit.Hour => model.Interval * 60,
-            IntervalUnit.Day => model.Interval * 60 * 24,
-            _ => 0
-        };
+        var result = await productReservationService.GenerateCalendar(product, plan);
+        if (result.LimitReached)
+            return Json(new {
+                errors = string.Format(
+                    translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.LimitReached"),
+                    ReservationCalendarPlan.MaxSlots)
+            });
 
-        var _hourFrom = model.StartTime.Hour;
-        var _minutesFrom = model.StartTime.Minute;
-        var _hourTo = model.EndTime.Hour;
-        var _minutesTo = model.EndTime.Minute;
-        var startDate = model.StartDate ?? throw new ArgumentException("The start date is required");
-        var endDate = model.EndDate ?? throw new ArgumentException("The end date is required");
-        var _dateFrom = new DateTime(startDate.Year, startDate.Month, startDate.Day,
-            0, 0, 0, 0);
-        var _dateTo = new DateTime(endDate.Year, endDate.Month, endDate.Day, 23, 59,
-            59, 999);
-        if ((IntervalUnit)model.IntervalUnit == IntervalUnit.Day)
-        {
-            model.Quantity = 1;
-            model.Parameter = "";
-        }
-        else
-        {
-            model.Resource = "";
-        }
+        return Json(new {
+            success = true,
+            message = string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Generated"),
+                result.Created, result.Skipped)
+        });
+    }
 
-        var dates = new List<DateTime>();
-        var counter = 0;
-        for (var iterator = _dateFrom; iterator <= _dateTo; iterator += new TimeSpan(0, minutesToAdd, 0))
-        {
-            if ((IntervalUnit)model.IntervalUnit != IntervalUnit.Day)
-            {
-                if (iterator.Hour >= _hourFrom && iterator.Hour <= _hourTo)
-                {
-                    if (iterator.Hour == _hourTo)
-                        if (iterator.Minute > _minutesTo)
-                            continue;
-                    if (iterator.Hour == _hourFrom)
-                        if (iterator.Minute < _minutesFrom)
-                            continue;
-                }
-                else
-                {
-                    continue;
-                }
-            }
-
-            if ((iterator.DayOfWeek == DayOfWeek.Monday && !model.Monday) ||
-                (iterator.DayOfWeek == DayOfWeek.Tuesday && !model.Tuesday) ||
-                (iterator.DayOfWeek == DayOfWeek.Wednesday && !model.Wednesday) ||
-                (iterator.DayOfWeek == DayOfWeek.Thursday && !model.Thursday) ||
-                (iterator.DayOfWeek == DayOfWeek.Friday && !model.Friday) ||
-                (iterator.DayOfWeek == DayOfWeek.Saturday && !model.Saturday) ||
-                (iterator.DayOfWeek == DayOfWeek.Sunday && !model.Sunday))
-                continue;
-
-            for (var i = 0; i < model.Quantity.MaxQuantity(); i++)
-            {
-                dates.Add(iterator);
-                try
-                {
-                    var insert = true;
-                    if ((IntervalUnit)model.IntervalUnit == IntervalUnit.Day)
-                        if (reservations.Any(x => x.Resource == model.Resource && x.Date == iterator))
-                            insert = false;
-                    if (insert)
-                    {
-                        if (counter++ > 1000)
-                            break;
-
-                        await productReservationService.InsertProductReservation(new ProductReservation {
-                            OrderId = "",
-                            Date = iterator,
-                            ProductId = productId,
-                            Resource = model.Resource,
-                            Parameter = model.Parameter,
-                            Duration = model.Interval + " " + enumTranslationService.GetTranslationEnum((IntervalUnit)model.IntervalUnit)
-                        });
-                    }
-                }
-                catch { }
-            }
-        }
-
-        return Json(new { success = true });
+    private static List<DayOfWeek> WeekDays(ProductModel.GenerateCalendarModel model)
+    {
+        var weekDays = new List<DayOfWeek>();
+        if (model.Monday) weekDays.Add(DayOfWeek.Monday);
+        if (model.Tuesday) weekDays.Add(DayOfWeek.Tuesday);
+        if (model.Wednesday) weekDays.Add(DayOfWeek.Wednesday);
+        if (model.Thursday) weekDays.Add(DayOfWeek.Thursday);
+        if (model.Friday) weekDays.Add(DayOfWeek.Friday);
+        if (model.Saturday) weekDays.Add(DayOfWeek.Saturday);
+        if (model.Sunday) weekDays.Add(DayOfWeek.Sunday);
+        return weekDays;
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ClearCalendar(string productId)
     {
         var product = await productService.GetProductById(productId);
         if (product == null)
             throw new ArgumentException("No product found with the specified id");
 
-        // Throw, not Json({errors}): unlike GenerateCalendar, this view's success callback never reads
-        // the response body at all (see CreateOrUpdate.Calendar.cshtml on all three hosts - identical,
-        // no else branch) - a 200 here would silently refresh the grid as if the clear had succeeded. A
-        // thrown exception at least surfaces a generic error via the ajax error callback. The view not
-        // reading a denial message is a pre-existing gap, out of scope for this migration.
+        //the same {errors} JSON as GenerateCalendar: the view shows it
         if (!await scope.HasAccess(product))
-            throw new ArgumentException(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
-        var toDelete = await productReservationService.GetProductReservationsByProductId(productId, true, null);
-        foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
+        var cleared = await productReservationService.ClearCalendar(product.Id);
 
-        return Json("");
+        var message = DeletedMessage(cleared.Deleted);
+        if (cleared.BlockedKept > 0)
+            message += "\n" + string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedKept"),
+                cleared.BlockedKept);
+
+        return Json(new { success = true, message });
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> ClearOld(string productId)
     {
         var product = await productService.GetProductById(productId);
         if (product == null)
             throw new ArgumentException("No product found with the specified id");
 
-        // Throw, not Json({errors}): see the comment on ClearCalendar above - this view's success
-        // callback doesn't read the response body either.
         if (!await scope.HasAccess(product))
-            throw new ArgumentException(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
 
         var toDelete =
-            (await productReservationService.GetProductReservationsByProductId(productId, true, null)).Where(x =>
-                x.Date < DateTime.UtcNow);
+            await productReservationService.GetProductReservationsByProductId(productId, true, null, DateTime.UtcNow);
         foreach (var record in toDelete) await productReservationService.DeleteProductReservation(record);
 
-        return Json("");
+        return Json(new { success = true, message = DeletedMessage(toDelete.Count) });
+    }
+
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> DeleteSelectedReservations(string productId, ICollection<string>? selectedIds)
+    {
+        var product = await productService.GetProductById(productId);
+        if (product == null)
+            throw new ArgumentException("No product found with the specified id");
+
+        if (!await scope.HasAccess(product))
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
+
+        //the access check covers this product only, so only its slots are deleted; a booked slot belongs to its
+        //order and stays, the free ones and those in a cart go
+        var ids = selectedIds?.Distinct().ToList() ?? [];
+        var deleted = await productReservationService.DeleteVacantReservations(product.Id, ids);
+
+        return Json(new {
+            success = true,
+            message = DeletedMessage(deleted),
+            errors = deleted < ids.Count
+                ? translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.ProductReservations.CantDeleteWithOrder")
+                : null
+        });
+    }
+
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> BlockSelectedReservations(string productId, ICollection<string>? selectedIds,
+        string? note)
+    {
+        var product = await productService.GetProductById(productId);
+        if (product == null)
+            throw new ArgumentException("No product found with the specified id");
+
+        if (!await scope.HasAccess(product))
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
+
+        note = note?.Trim();
+        if (string.IsNullOrEmpty(note))
+            return Json(new {
+                errors = translationService.GetResource(
+                    $"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedNote.Required")
+            });
+        if (note.Length > ProductReservationExtensions.MaxBlockedNoteLength)
+            return Json(new {
+                errors = string.Format(
+                    translationService.GetResource(
+                        $"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.BlockedNote.TooLong"),
+                    ProductReservationExtensions.MaxBlockedNoteLength)
+            });
+
+        //as DeleteSelectedReservations: only this product's slots; a booked one belongs to its order and stays
+        var ids = selectedIds?.Distinct().ToList() ?? [];
+        var blocked = await productReservationService.BlockReservations(product.Id, ids, note);
+
+        //the grid keeps its selection across pages, so a slot left out may be booked or deleted meanwhile
+        return Json(new {
+            success = true,
+            message = string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Blocked"),
+                blocked),
+            errors = blocked < ids.Count
+                ? string.Format(
+                    translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.CantBlockSome"),
+                    ids.Count - blocked)
+                : null
+        });
+    }
+
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> UnblockSelectedReservations(string productId, ICollection<string>? selectedIds)
+    {
+        var product = await productService.GetProductById(productId);
+        if (product == null)
+            throw new ArgumentException("No product found with the specified id");
+
+        if (!await scope.HasAccess(product))
+            return Json(new { errors = translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions") });
+
+        var ids = selectedIds?.Distinct().ToList() ?? [];
+        var unblocked = await productReservationService.UnblockReservations(product.Id, ids);
+
+        return Json(new {
+            success = true,
+            message = string.Format(
+                translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Unblocked"),
+                unblocked)
+        });
+    }
+
+    private string DeletedMessage(int count)
+    {
+        return string.Format(
+            translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Calendar.Deleted"), count);
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]

@@ -103,9 +103,13 @@ public static class ServiceCollectionExtensions
 
         if (redisConfig.PersistKeysToRedis)
         {
+            //AbortOnConnectFail=false lets the multiplexer keep retrying in the background
+            //instead of crashing the instance when Redis is temporarily unavailable at startup
+            var options = ConfigurationOptions.Parse(redisConfig.PersistKeysToRedisUrl ??
+                throw new InvalidOperationException("Redis:PersistKeysToRedisUrl is not set"));
+            options.AbortOnConnectFail = false;
             services.AddDataProtection(opt => opt.ApplicationDiscriminator = "grandnode")
-                .PersistKeysToStackExchangeRedis(ConnectionMultiplexer.Connect(redisConfig.PersistKeysToRedisUrl ??
-                    throw new InvalidOperationException("Redis:PersistKeysToRedisUrl is not set")));
+                .PersistKeysToStackExchangeRedis(ConnectionMultiplexer.Connect(options));
         }
         else if (azureConfig.PersistKeysToAzureKeyVault || azureConfig.PersistKeysToAzureBlobStorage)
         {

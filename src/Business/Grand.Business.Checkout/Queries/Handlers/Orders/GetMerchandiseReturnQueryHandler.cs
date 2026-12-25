@@ -62,6 +62,9 @@ public class
                                       rr.MerchandiseReturnStatusId == (int)MerchandiseReturnStatus.Accepted ||
                                       rr.MerchandiseReturnStatusId == (int)MerchandiseReturnStatus.Received);
 
+        if (request.ContractWithdrawalOnly)
+            query = query.Where(rr => rr.ContractWithdrawal);
+
         if (request.CreatedFromUtc.HasValue)
             query = query.Where(rr => request.CreatedFromUtc.Value <= rr.CreatedOnUtc);
 

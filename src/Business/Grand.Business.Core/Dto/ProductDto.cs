@@ -10,6 +10,7 @@ public class ProductDto
     public string? SeName { get; set; }
     public string? ShortDescription { get; set; }
     public string? FullDescription { get; set; }
+    public string? SafetyInformation { get; set; }
     public string? AdminComment { get; set; }
     public string? ProductLayoutId { get; set; }
     public string? BrandId { get; set; }
@@ -49,6 +50,10 @@ public class ProductDto
     public bool? IncBothDate { get; set; }
     public int? Interval { get; set; }
     public int? IntervalUnitId { get; set; }
+    public int? ReservationMinimumDays { get; set; }
+    public int? ReservationMaximumDays { get; set; }
+    public int? ReservationLeadTimeHours { get; set; }
+    public int? ReservationHorizonDays { get; set; }
     public bool? IsShipEnabled { get; set; }
     public bool? IsFreeShipping { get; set; }
     public bool? ShipSeparately { get; set; }

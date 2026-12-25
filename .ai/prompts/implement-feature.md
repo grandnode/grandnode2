@@ -20,7 +20,7 @@ Implement a new feature or change an existing one in GrandNode without breaking 
    1. Domain entity or settings class in `Grand.Domain`.
    2. Repository access through `IRepository<T>` in the business layer.
    3. Business service + interface in `Grand.Business.Core` / `Grand.Business.*`.
-   4. Mediator command/query + handler for the web layer.
+   4. The web-layer entry: a storefront query/command + handler, or an admin `I<Thing>ViewModelService` method — per "Grand.Mediator — when to use it" in `.ai/knowledge/architecture.md`.
    5. FluentValidation validator.
    6. Controller action with the correct authorization attribute.
    7. View model, Razor view, and localization keys.

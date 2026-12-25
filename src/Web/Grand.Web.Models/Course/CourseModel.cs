@@ -16,6 +16,9 @@ public class CourseModel : BaseEntityModel
     public IList<Subject> Subjects { get; set; } = new List<Subject>();
     public IList<Lesson> Lessons { get; set; } = new List<Lesson>();
     public bool Approved { get; set; }
+    public int TotalLessons { get; set; }
+    public int CompletedLessons { get; set; }
+    public string? ContinueLessonId { get; set; }
 
     public class Subject : BaseEntityModel
     {

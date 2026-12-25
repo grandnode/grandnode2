@@ -68,32 +68,36 @@ public class PictureService : IPictureService
 
     #region Utilities
 
+    //picture files are served by their extension, so only an image format names it
+    private static readonly HashSet<string> ImageSubtypes = new(StringComparer.OrdinalIgnoreCase) {
+        "jpeg", "jpg", "png", "gif", "bmp", "webp", "tiff", "avif"
+    };
+
+    //has no content type mapping, so a file under it is never served
+    private const string UnknownImageExtension = "unknown";
+
     /// <summary>
     ///     Returns the file extension from mime type.
     /// </summary>
     /// <param name="mimeType">Mime type</param>
-    /// <returns>File extension</returns>
+    /// <returns>File extension of an image format, or an extension that is not served for any other type</returns>
     private static string? GetFileExtensionFromMimeType(string? mimeType)
     {
-        if (mimeType == null)
-            return null;
+        if (string.IsNullOrEmpty(mimeType))
+            return mimeType;
 
-        var parts = mimeType.Split('/');
-        var lastPart = parts[^1];
+        var lastPart = mimeType.Split('/')[^1];
         switch (lastPart)
         {
             case "pjpeg":
-                lastPart = "jpg";
-                break;
+                return "jpg";
             case "x-png":
-                lastPart = "png";
-                break;
+                return "png";
             case "x-icon":
-                lastPart = "ico";
-                break;
+                return "ico";
         }
 
-        return lastPart;
+        return ImageSubtypes.Contains(lastPart) ? lastPart : UnknownImageExtension;
     }
 
     /// <summary>

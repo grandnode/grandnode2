@@ -4,6 +4,7 @@ using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
+using Grand.Infrastructure;
 using Payments.StripeCheckout.Services;
 using Grand.Web.Common.Localization;
 
@@ -11,6 +12,7 @@ namespace Payments.StripeCheckout;
 
 public class StripeCheckoutPaymentProvider : IPaymentProvider
 {
+    private readonly IContextAccessor _contextAccessor;
     private readonly IOrderService _orderService;
     private readonly IRecurringPaymentService _recurringPaymentService;
     private readonly StripeCheckoutPaymentSettings _stripeCheckoutPaymentSettings;
@@ -23,8 +25,10 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
         IRequestTranslationService translationService,
         IOrderService orderService,
         IRecurringPaymentService recurringPaymentService,
-        StripeCheckoutPaymentSettings stripeCheckoutPaymentSettings, IStripeCheckoutService stripeCheckoutService)
+        StripeCheckoutPaymentSettings stripeCheckoutPaymentSettings, IStripeCheckoutService stripeCheckoutService,
+        IContextAccessor contextAccessor)
     {
+        _contextAccessor = contextAccessor;
         _translationService = translationService;
         _orderService = orderService;
         _recurringPaymentService = recurringPaymentService;
@@ -55,9 +59,9 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     ///     Init a process a payment transaction
     /// </summary>
     /// <returns>Payment transaction</returns>
-    public async Task<PaymentTransaction> InitPaymentTransaction()
+    public async Task<PaymentTransaction?> InitPaymentTransaction()
     {
-        return await Task.FromResult<PaymentTransaction>(null);
+        return await Task.FromResult<PaymentTransaction?>(null);
     }
 
     /// <summary>
@@ -83,7 +87,8 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// <param name="paymentTransaction"></param>
     public async Task<string> PostRedirectPayment(PaymentTransaction paymentTransaction)
     {
-        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid)
+                    ?? throw new InvalidOperationException("The order of the payment transaction does not exist");
         return await _stripeCheckoutService.CreateRedirectUrl(order);
     }
 
@@ -92,12 +97,10 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// </summary>
     /// <param name="cart">Shopping cart</param>
     /// <returns>true - hide; false - display.</returns>
-    public async Task<bool> HidePaymentMethod(IList<ShoppingCartItem> cart)
+    public Task<bool> HidePaymentMethod(IList<ShoppingCartItem> cart)
     {
-        //you can put any logic here
-        //for example, hide this payment method if all products in the cart are downloadable
-        //or hide this payment method if current customer is from certain country
-        return await Task.FromResult(false);
+        //the order is placed in the customer's currency, which Stripe may take in a unit the plugin does not convert
+        return Task.FromResult(!StripeAmount.IsSupported(_contextAccessor.WorkContext.WorkingCurrency.CurrencyCode));
     }
 
     /// <summary>
@@ -129,7 +132,7 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     public async Task<RefundPaymentResult> Refund(RefundPaymentRequest refundPaymentRequest)
     {
         var result = new RefundPaymentResult {
-            //a partial refund leaves the status to the handler, which compares the refunded amount with the total
+            //a partial refund leaves the status to the handler, which compares the refunded amount with the paid amount
             NewTransactionStatus = refundPaymentRequest.IsPartialRefund
                 ? TransactionStatus.Pending
                 : TransactionStatus.Refunded
@@ -202,9 +205,9 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
     /// </summary>
     /// <param name="model"></param>
     /// <returns>Payment info holder</returns>
-    public async Task<PaymentTransaction> SavePaymentInfo(IDictionary<string, string> model)
+    public async Task<PaymentTransaction?> SavePaymentInfo(IDictionary<string, string> model)
     {
-        return await Task.FromResult<PaymentTransaction>(null);
+        return await Task.FromResult<PaymentTransaction?>(null);
     }
 
 

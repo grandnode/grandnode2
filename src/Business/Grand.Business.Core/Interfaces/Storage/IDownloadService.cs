@@ -15,6 +15,21 @@ public interface IDownloadService
     Task<Download?> GetDownloadById(string? downloadId);
 
     /// <summary>
+    ///     Gets a download, reading its stored file only when asked to
+    /// </summary>
+    /// <param name="downloadId">Download identifier</param>
+    /// <param name="loadBinary">Whether DownloadBinary is filled from file storage</param>
+    /// <returns>Download</returns>
+    Task<Download?> GetDownloadById(string? downloadId, bool loadBinary);
+
+    /// <summary>
+    ///     Opens the stored file of a download for reading, without loading it into memory
+    /// </summary>
+    /// <param name="download">Download</param>
+    /// <returns>The file, or null for a download kept as a URL or in the download record itself, or whose file is gone</returns>
+    Task<Stream?> OpenDownloadStream(Download download);
+
+    /// <summary>
     ///     Gets a download by GUID
     /// </summary>
     /// <param name="downloadGuid">Download GUID</param>

@@ -11,6 +11,9 @@
     <admin-page title="@Loc["Admin.Catalog.Products.Manage"]" icon="bi-boxes">
         <page-actions>
             <vc:store-widget widget-zone="product_list_buttons" additional-data="null"/>
+            <button type="button" id="quick-add-product" class="btn btn-outline-secondary">
+                <i class="bi bi-lightning-charge"></i> @Loc["Admin.Catalog.Products.AddNew"]
+            </button>
             <a href="@Url.Action("Create", new { area = Constants.AreaStore })" class="btn btn-primary">
                 <i class="bi bi-plus-lg"></i> @Loc["Admin.Common.AddNew"]
             </a>
@@ -77,9 +80,18 @@
                         <span data-else class="grand-chip grand-chip--red">{{ $texts.unpublished }}</span>
                     </cell-template>
                 </grid-column>
+                @* the quick-edit screen of the product in a popup over the list *@
+                <grid-text name="details" value="@Loc["Admin.Catalog.Products.EditProductDetails"]"/>
+                <grid-column field="Id" title="" width="64" align="Center">
+                    <cell-template>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-grid-click="openProductPopup"
+                                title="{{ $texts.details }}" aria-label="{{ $texts.details }}"><i class="bi bi-sliders"></i></button>
+                    </cell-template>
+                </grid-column>
             </admin-grid>
         </admin-card>
     </admin-page>
+    <partial name="Partials/ProductListPopups"/>
 
     <script>
 

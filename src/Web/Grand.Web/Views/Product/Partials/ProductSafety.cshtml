@@ -1,0 +1,60 @@
+﻿@model ProductDetailsModel.ProductSafetyModel
+@* Plain text typed in the admin panel: each line encoded, never raw, and the lines joined by <br>.
+   It lands inside the #app template, which Vue compiles: v-pre keeps any {{ }} it contains literal,
+   but the compiler still condenses whitespace, so a line break (or pre-line) would not survive. *@
+<div class="product-safety" v-pre>
+    @if (Model.Manufacturer != null)
+    {
+        <div class="product-safety-brand mb-3">
+            <h3 class="h6 fw-bold">@Loc["Products.ProductSafety.Brand"]</h3>
+            @{ SafetyContact(Model.Manufacturer); }
+        </div>
+    }
+    @if (Model.ResponsiblePerson != null)
+    {
+        <div class="product-safety-responsible-person mb-3">
+            <h3 class="h6 fw-bold">@Loc["Products.ProductSafety.ResponsiblePerson"]</h3>
+            @{ SafetyContact(Model.ResponsiblePerson); }
+        </div>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.SafetyInformation))
+    {
+        <div class="product-safety-information mb-3">
+            <h3 class="h6 fw-bold">@Loc["Products.ProductSafety.SafetyInformation"]</h3>
+            <div>@{ Lines(Model.SafetyInformation); }</div>
+        </div>
+    }
+</div>
+
+@functions {
+    private void SafetyContact(ProductDetailsModel.SafetyContactModel contact)
+    {
+        <address class="mb-0">
+            @if (!string.IsNullOrWhiteSpace(contact.Name))
+            {
+                <div class="name">@contact.Name</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(contact.PostalAddress))
+            {
+                <div class="postal-address">@{ Lines(contact.PostalAddress); }</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(contact.ElectronicAddress))
+            {
+                <div class="electronic-address">@contact.ElectronicAddress</div>
+            }
+        </address>
+    }
+
+    private void Lines(string text)
+    {
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (i > 0)
+            {
+                <br/>
+            }
+            <text>@lines[i]</text>
+        }
+    }
+}

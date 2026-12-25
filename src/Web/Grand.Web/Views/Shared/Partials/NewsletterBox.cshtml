@@ -18,9 +18,8 @@
                         <div class="input-group" role="group">
                             <input id="newsletter-email" class="input-group-text form-control newsletter-email"
                                    placeholder="@Loc["Newsletter.Email.Placeholder"]" aria-label="@Loc["Newsletter.Email.Placeholder"]"/>
-                            <label for="newsletter-email" class="visually-hidden">newsletter</label>
                             <div class="input-group-append">
-                                <button class="btn btn-secondary newsletter-email-button" id="newsletter-subscribe-button" @@click="newsletterBox(@customerSettings.NewsletterBlockAllowToUnsubscribe.ToString().ToLower(), '@(Url.RouteUrl("SubscribeNewsletter"))')">
+                                <button type="button" class="btn btn-secondary newsletter-email-button" id="newsletter-subscribe-button" aria-label="@Loc["Newsletter.Options.Subscribe"]" @@click="newsletterBox(@customerSettings.NewsletterBlockAllowToUnsubscribe.ToString().ToLower(), '@(Url.RouteUrl("SubscribeNewsletter"))')">
                                     <i class="b-icon bi bi-envelope" aria-hidden="true"></i>
                                 </button>
                             </div>

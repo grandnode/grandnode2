@@ -45,8 +45,7 @@ public class DownloadControllerOrderGuestTests
     private Mock<IShipmentService> _shipments;
     private Customer _visitor;
 
-    [TestInitialize]
-    public void Init()
+    public DownloadControllerOrderGuestTests()
     {
         var item1 = new OrderItem {
             Id = "i1", OrderItemGuid = Item1, ProductId = "p1", LicenseDownloadId = "lic",
@@ -69,6 +68,7 @@ public class DownloadControllerOrderGuestTests
         orders.Setup(x => x.GetOrderByOrderItemId("i2")).ReturnsAsync(order2);
         orders.Setup(x => x.GetOrderById("o1")).ReturnsAsync(order1);
         orders.Setup(x => x.GetOrderById("o2")).ReturnsAsync(order2);
+        orders.Setup(x => x.CountDownload(It.IsAny<string>(), It.IsAny<int?>())).ReturnsAsync(true);
         orders.Setup(x => x.GetOrderNote("n1")).ReturnsAsync(() => _note1);
         orders.Setup(x => x.GetOrderNote("n2"))
             .ReturnsAsync(new OrderNote { Id = "n2", OrderId = "o2", DownloadId = "file", DisplayToCustomer = true });
@@ -147,7 +147,7 @@ public class DownloadControllerOrderGuestTests
         return order;
     }
 
-    private static Download File(string id, string customerId = null)
+    private static Download File(string id, string? customerId = null)
     {
         return new Download {
             Id = id, CustomerId = customerId, DownloadBinary = [1, 2], ContentType = "application/pdf",

@@ -104,6 +104,10 @@ public class MerchandiseReturnModel : BaseEntityModel
     //whole days the return has been handled, until now or until it was closed; null when that is not recorded
     public int? DaysOpen { get; set; }
 
+    //a withdrawal from the contract the customer declared online: CreatedOn is when it was received
+    [GrandResourceDisplayName("Admin.Orders.MerchandiseReturns.Fields.ContractWithdrawal")]
+    public bool ContractWithdrawal { get; set; }
+
     //the money given back for the return, or what it comes to; null when the page shows no refund
     public RefundModel? Refund { get; set; }
 

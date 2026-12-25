@@ -24,7 +24,8 @@ public class ContextLoggingMiddleware
         Activity? activity = Activity.Current;
         if (activity != null)
         {
-            activity.AddTag(CustomerPropertyName, workContext?.CurrentCustomer?.Email);
+            //the id, never the e-mail: tags leave the shop with the telemetry, to an exporter like OTLP or Azure Monitor
+            activity.AddTag(CustomerPropertyName, workContext?.CurrentCustomer?.Id);
             activity.AddTag(StorePropertyName, storeContext?.CurrentStore?.Name);
             activity.AddTag(CurrencyPropertyName, workContext?.WorkingCurrency?.Name);
             activity.AddTag(LanguagePropertyName, workContext?.WorkingLanguage?.Name);

@@ -94,6 +94,21 @@ public class LiquidObjectBuilder
         return this;
     }
 
+    public LiquidObjectBuilder AddReservationTokens(OrderItem orderItem, Product product,
+        ProductReservation reservation, Customer? customer, Store store, DomainHost host, Language language)
+    {
+        _chain.Add(async liquidObject =>
+        {
+            var liquidReservation = await _mediator.Send(new GetReservationTokensCommand {
+                OrderItem = orderItem, Product = product, Reservation = reservation, Customer = customer,
+                Store = store, Host = host, Language = language
+            });
+            liquidObject.Reservation = liquidReservation;
+            await _mediator.EntityTokensAdded(reservation, liquidReservation, liquidObject);
+        });
+        return this;
+    }
+
     public LiquidObjectBuilder AddRecurringPaymentTokens(RecurringPayment recurringPayment, Language language)
     {
         _chain.Add(async liquidObject =>
@@ -315,6 +330,17 @@ public class LiquidObjectBuilder
         _chain.Add(async liquidObject =>
         {
             liquidObject.GuestOrderLink = new LiquidGuestOrderLink(order, store, host, token);
+            await Task.CompletedTask;
+        });
+        return this;
+    }
+
+    public LiquidObjectBuilder AddContractWithdrawalLinkTokens(Order order, Store store, DomainHost host,
+        string token)
+    {
+        _chain.Add(async liquidObject =>
+        {
+            liquidObject.ContractWithdrawalLink = new LiquidContractWithdrawalLink(order, store, host, token);
             await Task.CompletedTask;
         });
         return this;

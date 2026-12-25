@@ -23,8 +23,7 @@ public class ApiMappingTests : VerifyBase
 {
     private IMapper _mapper;
 
-    [TestInitialize]
-    public void Setup()
+    public ApiMappingTests()
     {
         var config = new MapperConfiguration(cfg => {
             cfg.AddProfile<AddressProfile>();
@@ -88,6 +87,11 @@ public class ApiMappingTests : VerifyBase
             Name = "Nike",
             SeName = "nike",
             Description = "Sports brand",
+            Manufacturer = new SafetyContactDto { PostalAddress = "One Bowerman Drive, Beaverton", ElectronicAddress = "safety@nike.example" },
+            ResponsiblePerson = new SafetyContactDto {
+                Name = "Nike EU Rep", PostalAddress = "Colosseum 1, Hilversum",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             MetaTitle = "Nike",
             PageSize = 12,
             AllowCustomersToSelectPageSize = true,
@@ -107,6 +111,11 @@ public class ApiMappingTests : VerifyBase
             Name = "Nike",
             SeName = "nike",
             Description = "Sports brand",
+            Manufacturer = new SafetyContact { PostalAddress = "One Bowerman Drive, Beaverton", ElectronicAddress = "safety@nike.example" },
+            ResponsiblePerson = new SafetyContact {
+                Name = "Nike EU Rep", PostalAddress = "Colosseum 1, Hilversum",
+                ElectronicAddress = "https://eu-rep.example/contact"
+            },
             MetaTitle = "Nike",
             PageSize = 12,
             AllowCustomersToSelectPageSize = true,
@@ -457,6 +466,7 @@ public class ApiMappingTests : VerifyBase
             Name = "Test Product",
             ShortDescription = "Short",
             FullDescription = "Full description",
+            SafetyInformation = "Keep away from children.",
             Sku = "SKU001",
             Price = 29.99,
             Published = true,
@@ -474,6 +484,7 @@ public class ApiMappingTests : VerifyBase
             Name = "Test Product",
             ShortDescription = "Short",
             FullDescription = "Full description",
+            SafetyInformation = "Keep away from children.",
             Sku = "SKU001",
             Price = 29.99,
             Published = true,

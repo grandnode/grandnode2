@@ -1,6 +1,8 @@
+using System.Globalization;
 using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Common.Pdf;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Utilities.Catalog;
@@ -31,7 +33,8 @@ public abstract class BaseOrderManagementController(
     IAdminDataScope<Order> scope,
     IOrderNoteViewModelService orderNoteViewModelService,
     IOrderAddressViewModelService orderAddressViewModelService,
-    IOrderProductViewModelService orderProductViewModelService)
+    IOrderProductViewModelService orderProductViewModelService,
+    IPaymentTransactionService paymentTransactionService)
     : BaseOrderController(orderViewModelService, orderService, translationService, contextAccessor,
         pdfService, scope)
 {
@@ -149,6 +152,14 @@ public abstract class BaseOrderManagementController(
             return RedirectToAction("Edit", "Order", new { id });
         }
 
+        //cancelling gave back the stock, loyalty points and gift vouchers, and a status change takes none of them
+        //again, so a reopened order would keep a total paid with them
+        if (order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+        {
+            Error(TranslationService.GetResource("Admin.Orders.Fields.OrderStatus.Change.Cancelled"));
+            return RedirectToAction("Edit", "Order", new { id });
+        }
+
         try
         {
             var status = await orderStatusService.GetByStatusId(model.OrderStatusId);
@@ -183,6 +194,12 @@ public abstract class BaseOrderManagementController(
     {
         if (!(await LoadAuthorizedOrder(id)).TryGet(out var order, out var denied)) return denied;
 
+        if (!ModelState.IsValid)
+        {
+            Error(ModelState);
+            return RedirectToAction("Edit", "Order", new { id });
+        }
+
         order.OrderSubtotalInclTax = model.OrderSubtotalInclTaxValue;
         order.OrderSubtotalExclTax = model.OrderSubtotalExclTaxValue;
         order.OrderSubTotalDiscountInclTax = model.OrderSubTotalDiscountInclTaxValue;
@@ -196,6 +213,7 @@ public abstract class BaseOrderManagementController(
         order.OrderTotal = model.OrderTotalValue;
         order.CurrencyRate = model.CurrencyRate;
         await OrderService.UpdateOrder(order);
+        await paymentTransactionService.SyncAmountWithOrder(order);
 
         await OrderService.InsertOrderNote(new OrderNote {
             Note = "Order totals have been edited",
@@ -491,13 +509,17 @@ public abstract class BaseOrderManagementController(
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
-    public async Task<IActionResult> UploadLicenseFilePopup(OrderModel.UploadLicenseModel model)
+    public async Task<IActionResult> UploadLicenseFilePopup(OrderModel.UploadLicenseModel model,
+        [FromServices] Grand.Business.Core.Interfaces.Storage.IDownloadService downloadService)
     {
         if (!(await LoadAuthorizedOrder(model.OrderId)).TryGet(out var order, out var denied)) return denied;
 
         var orderItem = order.OrderItems.FirstOrDefault(x => x.Id == model.OrderItemId)
             ?? throw new ArgumentException("No order item found with the specified id");
-        orderItem.LicenseDownloadId = !string.IsNullOrEmpty(model.LicenseDownloadId) ? model.LicenseDownloadId : null;
+        //the id comes from the request: a license file is taken only when it was uploaded for this order item
+        var licenseDownloadId = await downloadService.OwnedDownloadId(model.LicenseDownloadId,
+            orderItem.LicenseDownloadId, Grand.Domain.Media.DownloadType.Order, orderItem.Id);
+        orderItem.LicenseDownloadId = !string.IsNullOrEmpty(licenseDownloadId) ? licenseDownloadId : null;
         await OrderService.UpdateOrder(order);
 
         model.RefreshPage = true;
@@ -582,12 +604,56 @@ public abstract class BaseOrderManagementController(
         var product = await LoadProductForOrder(order, model.ProductId, productService, aclService);
         if (product == null) return ProductNotInOrderStore(model.OrderId);
 
+        //the cancellation has freed what the order held: a slot booked now would stay booked
+        if (order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+        {
+            Error("You can't add a product when order is canceled");
+            return RedirectToAction("Edit", "Order", new { id = model.OrderId });
+        }
+
         var warnings = await orderProductViewModelService.AddProductToOrderDetails(order, product, model);
         if (!warnings.Any()) return RedirectToAction("Edit", "Order", new { id = model.OrderId });
 
         var result = await orderProductViewModelService.PrepareAddProductToOrderModel(order, product);
         result.Warnings.AddRange(warnings);
+        //the reservation chosen is offered again, so a refused one is corrected rather than picked anew
+        result.ReservationId = model.ReservationId;
+        result.ReservationDate = model.ReservationDate;
+        result.ReservationStartDate = model.ReservationStartDate;
+        result.ReservationEndDate = model.ReservationEndDate;
         return View(result);
+    }
+
+    // What the order's customer can book of a reservation product between two store dates (yyyy-MM-dd, both
+    // included), read as the storefront's calendar reads it: by days a year at most, by minutes or hours a month.
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpGet]
+    public async Task<IActionResult> ReservationAvailability(string orderId, string productId, DateTime from,
+        DateTime to, [FromServices] IProductService productService, [FromServices] IAclService aclService)
+    {
+        if (!(await LoadAuthorizedOrder(orderId)).TryGet(out var order, out var denied)) return denied;
+        var product = await LoadProductForOrder(order, productId, productService, aclService);
+        if (product is not { ProductTypeId: ProductType.Reservation })
+            return Json(Array.Empty<object>());
+
+        var byDays = product.IntervalUnitId == IntervalUnit.Day;
+        if (to.Year > 9997 || to < from || (to - from).TotalDays >= (byDays ? 366 : 31))
+            return Json(Array.Empty<object>());
+
+        var dates = await orderProductViewModelService.GetReservationAvailability(order, product, from, to);
+        if (byDays)
+            return Json(dates.Select(x => new {
+                Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                FirstEndDate = x.FirstEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                LastEndDate = x.LastEndDate!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            }));
+
+        return Json(dates.Select(x => new {
+            Date = x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            Slots = x.Slots.Select(s => new {
+                s.Id, Time = s.Time.ToString("HH:mm", CultureInfo.InvariantCulture), s.Parameter, s.Duration
+            })
+        }));
     }
 
     // A product id put into the URL by hand must not bring in a product the order's store doesn't sell.

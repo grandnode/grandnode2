@@ -104,6 +104,8 @@ public class PaymentTransactionModel : BaseEntityModel
     [GrandResourceDisplayName("Admin.PaymentTransaction.Fields.Errors")]
     public IList<string> Errors { get; set; } = new List<string>();
 
+    public bool GatewayCheckRequired { get; set; }
+
     [GrandResourceDisplayName("Admin.PaymentTransaction.Fields.CustomValues")]
     public Dictionary<string, object> CustomValues { get; set; } = new();
 
