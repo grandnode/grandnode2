@@ -24,9 +24,21 @@ public class ExternalMethodsViewComponent : BaseViewComponent
         var models = _externalAuthenticationService
             .LoadActiveAuthenticationProviders(_contextAccessor.WorkContext.CurrentCustomer, _contextAccessor.StoreContext.CurrentStore);
 
+        var linked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (HttpContext.User.Identity?.IsAuthenticated == true)
+        {
+            var records = await _externalAuthenticationService.GetExternalIdentifiers(_contextAccessor.WorkContext.CurrentCustomer);
+            foreach (var record in records)
+                if (!string.IsNullOrEmpty(record.ProviderSystemName))
+                    linked.Add(record.ProviderSystemName);
+        }
+
         var model = new List<ExternalAuthenticationMethodModel>();
         foreach (var item in models)
         {
+            if (linked.Contains(item.SystemName))
+                continue;
+
             var viewComponentName = await item.GetPublicViewComponentName();
             model.Add(new ExternalAuthenticationMethodModel {
                 ViewComponentName = viewComponentName

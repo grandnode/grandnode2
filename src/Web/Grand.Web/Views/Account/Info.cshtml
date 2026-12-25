@@ -517,7 +517,7 @@
                     </table>
                 </div>
             }
-            @if (Model.NumberOfExternalAuthenticationProviders > Model.AssociatedExternalAuthRecords.Count)
+            @if (Model.HasUnlinkedExternalProvider)
             {
                 //we can add more external records
                 <div class="form-fields add-more-external-records">
