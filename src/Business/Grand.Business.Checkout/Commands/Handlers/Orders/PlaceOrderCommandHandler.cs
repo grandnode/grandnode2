@@ -291,8 +291,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                         {
                             //an order can be written and still end in an exception, thrown by a handler of its
                             //inserted event: it is placed all the same
-                            _logger.LogError(exc, "Order {OrderId} was saved, but saving it ended with an error",
-                                orderHeader.Id);
+                            _logger.LogError(exc, "Order {OrderNumber} ({OrderId}) was saved, but saving it ended with an error",
+                                orderHeader.OrderNumber, orderHeader.Id);
                             result.PlacedOrder = orderHeader;
                         }
                         else if (PaymentTaken(details, paymentResult))
