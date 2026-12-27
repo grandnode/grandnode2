@@ -5,6 +5,12 @@ namespace Grand.Infrastructure.Configuration;
 public class SecurityConfig
 {
     /// <summary>
+    ///     The rate limiter policy of the Web API sign-in. Declared here because the API module, which names it,
+    ///     does not reference the project that registers it
+    /// </summary>
+    public const string ApiLoginRateLimitPolicy = "ApiLogin";
+
+    /// <summary>
     ///     Gets or sets a value indicating whether to use Forwards proxied headers onto current request
     /// </summary>
     public bool UseForwardedHeaders { get; set; }
@@ -166,4 +172,15 @@ public class SecurityConfig
     ///     The window of the storefront form limit, in minutes. Default 10
     /// </summary>
     public int StorefrontFormRateLimitWindowMinutes { get; set; } = 10;
+
+    /// <summary>
+    ///     How many times one IP address may ask the Web API for a token (/Api/Token/Create) within the window.
+    ///     Default 10; 0 = no limit
+    /// </summary>
+    public int ApiLoginRateLimitPermits { get; set; } = 10;
+
+    /// <summary>
+    ///     The window of the Web API sign-in limit, in minutes. Default 1
+    /// </summary>
+    public int ApiLoginRateLimitWindowMinutes { get; set; } = 1;
 }
