@@ -75,12 +75,26 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
             throw new Exception("Cannot do cancel for order with shipments");
 
         //Cancel order
-        await _mediator.Send(new SetOrderStatusCommand {
-            Order = request.Order,
-            Os = OrderStatusSystem.Cancelled,
-            NotifyCustomer = request.NotifyCustomer,
-            NotifyStoreOwner = request.NotifyStoreOwner
-        }, cancellationToken);
+        try
+        {
+            await _mediator.Send(new SetOrderStatusCommand {
+                Order = request.Order,
+                Os = OrderStatusSystem.Cancelled,
+                NotifyCustomer = request.NotifyCustomer,
+                NotifyStoreOwner = request.NotifyStoreOwner
+            }, cancellationToken);
+        }
+        catch (Exception e)
+        {
+            //once the status is saved the order cannot be cancelled again, so a failed e-mail must not stop the steps
+            //below that give back the points, the gift vouchers and the stock
+            stored = await _orderService.GetOrderById(request.Order.Id);
+            if (stored?.OrderStatusId != (int)OrderStatusSystem.Cancelled)
+                throw;
+
+            _logger.LogError(e, "Order {OrderId} is cancelled, but a step after saving its status failed",
+                request.Order.Id);
+        }
 
         //add a note
         await _orderService.InsertOrderNote(new OrderNote {

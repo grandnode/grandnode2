@@ -82,6 +82,45 @@ public class CancelOrderCommandHandlerTests
             Times.Never);
     }
 
+    //the status is saved, then its e-mail fails: the order cannot be cancelled again
+    [TestMethod]
+    public async Task Handle_FailureAfterTheStatusIsSaved_StillGivesEverythingBack()
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _orderServiceMock.SetupSequence(c => c.GetOrderById("id"))
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending })
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Cancelled });
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException());
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _discountServiceMock.Verify(c => c.CancelDiscount("id"), Times.Once);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<OrderCancelledEvent>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_StatusNotSaved_ThrowsAndGivesNothingBack()
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _orderServiceMock.Setup(c => c.GetOrderById("id"))
+            .ReturnsAsync(new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending });
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
+            _handler.Handle(new CancelOrderCommand { Order = order }, default));
+
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _discountServiceMock.Verify(c => c.CancelDiscount(It.IsAny<string>()), Times.Never);
+    }
+
     [TestMethod]
     public void Handle_OrderNull_ThrowException()
     {
