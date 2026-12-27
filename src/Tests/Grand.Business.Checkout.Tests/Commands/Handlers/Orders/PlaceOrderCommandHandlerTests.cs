@@ -1,5 +1,7 @@
 ﻿using Grand.Business.Checkout.Commands.Handlers.Orders;
 using Grand.Business.Core.Commands.Checkout.Orders;
+using Grand.Business.Core.Commands.Messages.Common;
+using Grand.Business.Core.Events.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Prices;
 using Grand.Business.Core.Interfaces.Catalog.Products;
@@ -956,9 +958,9 @@ public class PlaceOrderCommandHandlerTests
     }
 
     [TestMethod]
-    public async Task Handle_RecurringPaymentWriteFails_CartIsAlreadyCleared()
+    public async Task Handle_RecurringPaymentWriteFails_OrderIsPlacedWithoutGoingOnToTheGateway()
     {
-        //an error shown with the cart still full would let the buyer place and pay a second order
+        //an error would let the buyer place a second order; the gateway would charge once and run no schedule
         var (handler, _, customers, details) = RecurringSetup();
         Assert.IsNotNull(_recurringPayments);
         _recurringPayments.Setup(x => x.InsertRecurringPayment(It.IsAny<RecurringPayment>()))
@@ -966,7 +968,107 @@ public class PlaceOrderCommandHandlerTests
 
         var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
 
-        Assert.IsNotEmpty(result.Errors);
+        Assert.IsEmpty(result.Errors);
+        Assert.AreEqual(details.OrderId, result.PlacedOrder?.Id);
+        Assert.IsNull(result.PaymentTransaction);
+        customers.Verify(x => x.ClearShoppingCartItem("buyer", details.Cart), Times.Once);
+        Assert.IsNotNull(_logger);
+        _logger.Verify(x => x.Log(LogLevel.Critical, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.Is<Exception>(e => e.Message == "write failed"), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+        Assert.IsNotNull(_mediator);
+        _mediator.Verify(x => x.Publish(It.IsAny<OrderPlacedEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private void FailAfterOrderSaved(string step, ClaimTestHandler handler, Mock<IOrderService> orders,
+        Mock<ICustomerService> customers)
+    {
+        Assert.IsNotNull(_mediator);
+        var failure = new Exception("step failed");
+        switch (step)
+        {
+            case "inserted event":
+                //the order is written, then a handler of its inserted event throws out of InsertOrder
+                orders.Setup(x => x.InsertOrder(It.IsAny<Order>())).ThrowsAsync(failure);
+                orders.Setup(x => x.GetOrderById(It.IsAny<string>())).ReturnsAsync(new Order());
+                break;
+            case "bids":
+                handler.BidsFailure = failure;
+                break;
+            case "cart":
+                customers.Setup(x => x.ClearShoppingCartItem(It.IsAny<string>(), It.IsAny<IList<ShoppingCartItem>>()))
+                    .ThrowsAsync(failure);
+                break;
+            case "checkout data":
+                customers.Setup(x => x.ResetCheckoutData(It.IsAny<Customer>(), It.IsAny<string>(), It.IsAny<bool>(),
+                    It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).ThrowsAsync(failure);
+                break;
+            case "notification":
+                _mediator.Setup(x => x.Send(It.IsAny<OrderNotificationCommand>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(failure);
+                break;
+            case "order status":
+                _mediator.Setup(x => x.Send(It.IsAny<CheckOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(failure);
+                break;
+            case "placed event":
+                _mediator.Setup(x => x.Publish(It.IsAny<OrderPlacedEvent>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(failure);
+                break;
+            case "paid processing":
+                _mediator.Setup(x => x.Send(It.IsAny<ProcessOrderPaidCommand>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(failure);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(step), step, null);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("inserted event")]
+    [DataRow("bids")]
+    [DataRow("cart")]
+    [DataRow("checkout data")]
+    [DataRow("notification")]
+    [DataRow("order status")]
+    [DataRow("placed event")]
+    [DataRow("paid processing")]
+    public async Task Handle_StepAfterOrderSavedFails_OrderIsReportedAsPlacedAndTheOtherStepsRun(string step)
+    {
+        //a saved order reported as failed would be placed, and paid, again
+        var (handler, _, orders, _, _, customers, details, _) = ClaimSetup();
+        handler.PaymentResult = new ProcessPaymentResult
+            { NewPaymentTransactionStatus = TransactionStatus.Paid, PaidAmount = 100 };
+        FailAfterOrderSaved(step, handler, orders, customers);
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.IsEmpty(result.Errors);
+        Assert.AreEqual(details.OrderId, result.PlacedOrder?.Id);
+        Assert.AreEqual("tx", result.PaymentTransaction?.Id);
+        Assert.IsNotNull(_logger);
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.Is<Exception>(e => e.Message == "step failed"), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+        customers.Verify(x => x.ClearShoppingCartItem("buyer", details.Cart), Times.Once);
+        customers.Verify(x => x.ResetCheckoutData(details.Customer, "store", true, true, true, true, true), Times.Once);
+        Assert.IsNotNull(_mediator);
+        _mediator.Verify(x => x.Send(It.IsAny<OrderNotificationCommand>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mediator.Verify(x => x.Send(It.IsAny<CheckOrderStatusCommand>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mediator.Verify(x => x.Publish(It.IsAny<OrderPlacedEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mediator.Verify(x => x.Send(It.IsAny<ProcessOrderPaidCommand>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_UnpaidOrderSavedButInsertedEventFails_IsReportedAsPlaced()
+    {
+        var (handler, _, orders, _, _, customers, details, _) = ClaimSetup();
+        FailAfterOrderSaved("inserted event", handler, orders, customers);
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.IsEmpty(result.Errors);
+        Assert.AreEqual(details.OrderId, result.PlacedOrder?.Id);
         customers.Verify(x => x.ClearShoppingCartItem("buyer", details.Cart), Times.Once);
     }
 
@@ -1013,6 +1115,12 @@ public class PlaceOrderCommandHandlerTests
         public bool Declined { get; set; }
         public ProcessPaymentResult? PaymentResult { get; set; }
         public bool UseStoredPaymentTransaction { get; set; }
+        public Exception? BidsFailure { get; set; }
+
+        protected override Task UpdateBids(Order order, PlaceOrderContainer details)
+        {
+            return BidsFailure == null ? base.UpdateBids(order, details) : Task.FromException(BidsFailure);
+        }
 
         protected override Task<PlaceOrderContainer> PreparePlaceOrderDetails(PlaceOrderCommand command)
         {

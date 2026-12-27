@@ -123,6 +123,17 @@ public class StripeCheckoutPaymentProviderTests
     }
 
     [TestMethod]
+    public async Task CanRePostRedirectPayment_RecurringOrderWithoutItsRecord_IsFalse()
+    {
+        //without the record Stripe would take a single payment and start no subscription
+        var transaction = OldTransaction();
+        _orderService.Setup(x => x.GetOrderByGuid(transaction.OrderGuid))
+            .ReturnsAsync(new Order { Id = "o1", IsRecurring = true, RecurringCycleNumber = 1 });
+
+        Assert.IsFalse(await _provider.CanRePostRedirectPayment(transaction));
+    }
+
+    [TestMethod]
     public async Task SupportRefund_And_SupportPartiallyRefund_AreTrue()
     {
         Assert.IsTrue(await _provider.SupportRefund());
