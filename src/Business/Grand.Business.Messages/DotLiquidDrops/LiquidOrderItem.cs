@@ -164,7 +164,7 @@ public class LiquidOrderItem : Drop
 
     public double ProductOldPrice => _product?.OldPrice ?? 0;
 
-    public string? ProductFlag => _product?.Flag;
+    public string? ProductFlag => _product?.GetTranslation(x => x.Flag, _language?.Id);
 
     public DateTime? RentalStartDateUtc => _orderItem.RentalStartDateUtc;
 
