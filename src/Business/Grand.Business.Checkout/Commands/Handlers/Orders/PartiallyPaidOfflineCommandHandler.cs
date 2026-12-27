@@ -41,15 +41,15 @@ public class PartiallyPaidOfflineCommandHandler : IRequestHandler<PartiallyPaidO
                     { PaymentTransaction = paymentTransaction, AmountToPaid = amountToPaid }, cancellationToken);
         if (!canPartiallyPaidOffline)
             throw new GrandException("You can't partially paid (offline) this transaction");
+        //checked before the payment is written, which would otherwise stay paid without an order
+        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid)
+                    ?? throw new GrandException("The payment transaction has no order");
 
         paymentTransaction.PaidAmount += amountToPaid;
         paymentTransaction.TransactionStatus = paymentTransaction.PaidAmount >= paymentTransaction.TransactionAmount
             ? TransactionStatus.Paid
             : TransactionStatus.PartialPaid;
         await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
-
-        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
-        ArgumentNullException.ThrowIfNull(order);
 
         //update order info
         order.PaidAmount += amountToPaid;

@@ -208,4 +208,19 @@ public class MarkAsPaidCommandHandlerTests
         paidMediator.Verify(x => x.Publish(It.IsAny<OrderPaidEvent>(), It.IsAny<CancellationToken>()), Times.Never);
         messageProvider.VerifyNoOtherCalls();
     }
+
+    //a charge the gateway never confirmed has a payment transaction and no order
+    [TestMethod]
+    public async Task Handle_NoOrder_LeavesThePaymentAsItIs()
+    {
+        var transaction = new PaymentTransaction { TransactionAmount = 100 };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        await Assert.ThrowsExactlyAsync<GrandException>(() =>
+            _handler.Handle(new MarkAsPaidCommand { PaymentTransaction = transaction }, default));
+
+        Assert.AreEqual(0, transaction.PaidAmount);
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
 }

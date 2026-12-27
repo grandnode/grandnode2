@@ -3336,6 +3336,12 @@
 	<Resource Name="Admin.PaymentTransaction.GatewayCheckRequired" Area="Admin">
 		<Value>The payment gateway may have moved money the shop did not record, so capture, refund and void are blocked. Check the payment at the gateway, record what it did with an offline action, then click &quot;Checked at the gateway&quot;.</Value>
 	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayChecked.NoOrder.Done" Area="Admin">
+		<Value>The payment is marked as checked at the gateway.</Value>
+	</Resource>
+	<Resource Name="Admin.PaymentTransaction.GatewayCheckRequired.NoOrder" Area="Admin">
+		<Value>The payment gateway may have charged the card, but no order was placed. Find the payment at the gateway by the order code: if the money was taken, return it there or settle it with the customer. Then click &quot;Checked at the gateway&quot;.</Value>
+	</Resource>
 	<Resource Name="Admin.Picture.NotOwned" Area="Admin">
 		<Value>This picture was not uploaded for this record. Upload it again on this page.</Value>
 	</Resource>

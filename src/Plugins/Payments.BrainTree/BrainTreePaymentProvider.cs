@@ -151,12 +151,7 @@ public class BrainTreePaymentProvider : IPaymentProvider
         catch (Exception exc) when (!RefusedByGateway(exc))
         {
             //the answer was lost, by a timeout or a dropped connection, but the card may have been charged
-            if (!await CardCharged(gateway, paymentTransaction))
-                return await PaymentNotConfirmed(paymentTransaction, exc);
-
-            processPaymentResult.PaidAmount = paymentTransaction.TransactionAmount;
-            processPaymentResult.NewPaymentTransactionStatus = TransactionStatus.Paid;
-            return processPaymentResult;
+            return await PaymentNotConfirmed(paymentTransaction, exc);
         }
 
         //result
@@ -178,25 +173,6 @@ public class BrainTreePaymentProvider : IPaymentProvider
     {
         return exception is AuthenticationException or AuthorizationException or ConfigurationException
             or NotFoundException or TooManyRequestsException or UpgradeRequiredException;
-    }
-
-    private async Task<bool> CardCharged(IBraintreeGateway gateway, PaymentTransaction paymentTransaction)
-    {
-        try
-        {
-            var charges = await gateway.Transaction.SearchAsync(new TransactionSearchRequest()
-                .OrderId.Is(paymentTransaction.OrderCode)
-                .Status.IncludedIn(Braintree.TransactionStatus.SUBMITTED_FOR_SETTLEMENT,
-                    Braintree.TransactionStatus.SETTLEMENT_PENDING, Braintree.TransactionStatus.SETTLING,
-                    Braintree.TransactionStatus.SETTLED));
-            return charges.MaximumCount > 0;
-        }
-        catch (Exception exc)
-        {
-            _logger.LogError(exc, "Could not look up the payment of the order code {OrderCode} in BrainTree",
-                paymentTransaction.OrderCode);
-            return false;
-        }
     }
 
     /// <summary>

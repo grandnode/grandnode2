@@ -162,42 +162,12 @@ public class BrainTreePaymentProviderTests
 
         Assert.IsTrue(result.Success);
         Assert.AreEqual("CODE1", OrderIdOf(request!.ToXml()));
-        _gateway.Verify(g => g.SearchAsync(It.IsAny<TransactionSearchRequest>()), Times.Never);
     }
 
     [TestMethod]
-    public async Task ProcessPayment_NoAnswerButTheCardWasCharged_IsPaid()
+    public async Task ProcessPayment_OutcomeUnknown_AsksToContactTheStoreAndFlagsTheTransaction()
     {
-        TransactionSearchRequest? search = null;
         _gateway.Setup(g => g.SaleAsync(It.IsAny<TransactionRequest>())).ThrowsAsync(new TaskCanceledException("timeout"));
-        _gateway.Setup(g => g.SearchAsync(It.IsAny<TransactionSearchRequest>()))
-            .Callback((TransactionSearchRequest s) => search = s)
-            .ReturnsAsync(Found("bt1"));
-        var paymentTransaction = PreparePayment();
-
-        var result = await ProcessPayment(paymentTransaction);
-
-        Assert.IsTrue(result.Success);
-        Assert.AreEqual(TransactionStatus.Paid, result.NewPaymentTransactionStatus);
-        Assert.AreEqual(100, result.PaidAmount);
-        Assert.IsFalse(paymentTransaction.GatewayCheckRequired);
-        var xml = search!.ToXml();
-        Assert.AreEqual("CODE1", OrderIdOf(xml));
-        StringAssert.Contains(xml, "submitted_for_settlement");
-        Assert.DoesNotContain("processor_declined", xml);
-    }
-
-    [TestMethod]
-    [DataRow(false, DisplayName = "the gateway knows no charge")]
-    [DataRow(true, DisplayName = "the gateway cannot be asked")]
-    public async Task ProcessPayment_OutcomeUnknown_AsksToContactTheStoreAndFlagsTheTransaction(bool searchFails)
-    {
-        _gateway.Setup(g => g.SaleAsync(It.IsAny<TransactionRequest>())).ThrowsAsync(new HttpRequestException("reset"));
-        var search = _gateway.Setup(g => g.SearchAsync(It.IsAny<TransactionSearchRequest>()));
-        if (searchFails)
-            search.ThrowsAsync(new HttpRequestException("reset"));
-        else
-            search.ReturnsAsync(Found());
         var paymentTransaction = PreparePayment();
 
         var result = await ProcessPayment(paymentTransaction);
@@ -208,7 +178,7 @@ public class BrainTreePaymentProviderTests
         Assert.AreEqual(TransactionStatus.Pending, paymentTransaction.TransactionStatus);
         _paymentTransactionService.Verify(s => s.UpdatePaymentTransaction(paymentTransaction), Times.Once);
         _logger.Verify(l => l.Log(LogLevel.Critical, It.IsAny<EventId>(),
-            It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("CODE1")), It.IsAny<HttpRequestException>(),
+            It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("CODE1")), It.IsAny<TaskCanceledException>(),
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
@@ -216,7 +186,6 @@ public class BrainTreePaymentProviderTests
     public async Task ProcessPayment_OutcomeUnknownAndTheFlagIsNotSaved_StillAsksToContactTheStore()
     {
         _gateway.Setup(g => g.SaleAsync(It.IsAny<TransactionRequest>())).ThrowsAsync(new GatewayTimeoutException());
-        _gateway.Setup(g => g.SearchAsync(It.IsAny<TransactionSearchRequest>())).ReturnsAsync(Found());
         _paymentTransactionService.Setup(s => s.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()))
             .ThrowsAsync(new Exception("database down"));
 
@@ -234,11 +203,10 @@ public class BrainTreePaymentProviderTests
         await Assert.ThrowsExactlyAsync<AuthenticationException>(() => ProcessPayment(paymentTransaction));
 
         Assert.IsFalse(paymentTransaction.GatewayCheckRequired);
-        _gateway.Verify(g => g.SearchAsync(It.IsAny<TransactionSearchRequest>()), Times.Never);
     }
 
     [TestMethod]
-    public async Task ProcessPayment_CardDeclined_ReturnsTheErrorWithoutASearch()
+    public async Task ProcessPayment_CardDeclined_ReturnsTheError()
     {
         _gateway.Setup(g => g.SaleAsync(It.IsAny<TransactionRequest>()))
             .ReturnsAsync(Mock.Of<Result<Transaction>>(r => !r.IsSuccess() && r.Message == "Declined"));
@@ -248,7 +216,6 @@ public class BrainTreePaymentProviderTests
 
         StringAssert.Contains(result.Errors.Single(), "Declined");
         Assert.IsFalse(paymentTransaction.GatewayCheckRequired);
-        _gateway.Verify(g => g.SearchAsync(It.IsAny<TransactionSearchRequest>()), Times.Never);
     }
 
     private PaymentTransaction PreparePayment()
@@ -271,14 +238,6 @@ public class BrainTreePaymentProviderTests
         var document = new XmlDocument();
         document.LoadXml(xml);
         return document.GetElementsByTagName("order-id")[0]?.InnerText;
-    }
-
-    private static ResourceCollection<Transaction> Found(params string[] ids)
-    {
-        var xml = new XmlDocument();
-        xml.LoadXml("<search-results><page-size type=\"integer\">50</page-size><ids type=\"array\">" +
-                    string.Concat(ids.Select(id => $"<item>{id}</item>")) + "</ids></search-results>");
-        return new ResourceCollection<Transaction>(new NodeWrapper(xml.DocumentElement), _ => []);
     }
 
     //the gateway is a mock, so no request leaves the test
