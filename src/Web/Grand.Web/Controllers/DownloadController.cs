@@ -433,6 +433,10 @@ public class DownloadController : BasePublicController
         if (_contextAccessor.WorkContext.CurrentCustomer == null || customerNote.CustomerId != _contextAccessor.WorkContext.CurrentCustomer.Id)
             return Challenge();
 
+        //the account's notes page shows the notes meant for the customer only
+        if (!customerNote.DisplayToCustomer)
+            return NotFound();
+
         var download = await _downloadService.GetDownloadById(customerNote.DownloadId);
         if (download == null)
             return Content("Download is not available any more.");
