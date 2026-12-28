@@ -105,6 +105,10 @@ public class GrandCommonStartup : IStartupApplication
             options.AddPolicy(StorefrontFormRateLimitPolicy, context =>
                 FixedWindow($"{context.Connection.RemoteIpAddress}|{context.GetEndpoint()?.DisplayName}",
                     securityConfig.StorefrontFormRateLimitPermits, securityConfig.StorefrontFormRateLimitWindowMinutes));
+            //the Web API sign-in: limited by address, not by account, so nobody can lock an integration out
+            options.AddPolicy(SecurityConfig.ApiLoginRateLimitPolicy, context =>
+                FixedWindow(context.Connection.RemoteIpAddress?.ToString() ?? "",
+                    securityConfig.ApiLoginRateLimitPermits, securityConfig.ApiLoginRateLimitWindowMinutes));
         });
     }
 

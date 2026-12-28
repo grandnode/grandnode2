@@ -149,6 +149,7 @@ public class CustomerInfoModel : BaseModel
         new List<AssociatedExternalAuthModel>();
 
     public int NumberOfExternalAuthenticationProviders { get; set; }
+    public bool HasUnlinkedExternalProvider { get; set; }
 
     [ModelBinder(BinderType = typeof(CustomAttributesBinder))]
     public IList<CustomAttributeModel> SelectedAttributes { get; set; } = new List<CustomAttributeModel>();
@@ -178,6 +179,7 @@ public class CustomerInfoModel : BaseModel
         public string? ExternalIdentifier { get; set; }
         public string? AuthMethodName { get; set; }
         public bool CanRemove { get; set; } = true;
+        public bool CanReconnect { get; set; }
     }
 
     public class TwoFactorAuthenticationModel : BaseModel

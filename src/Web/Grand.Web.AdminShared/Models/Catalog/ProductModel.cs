@@ -66,6 +66,7 @@ public class ProductModel : BaseEntityModel, ILocalizedModel<ProductLocalizedMod
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.SafetyInformation")]
     public string? SafetyInformation { get; set; }
 
+    [NoHtml]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Flag")]
     public string? Flag { get; set; }
 
@@ -1168,6 +1169,10 @@ public class ProductLocalizedModel : ILocalizedModelLocal, ISlugModelLocal
     [NoHtml]
     [GrandResourceDisplayName("Admin.Catalog.Products.Fields.MetaTitle")]
     public string? MetaTitle { get; set; }
+
+    [NoHtml]
+    [GrandResourceDisplayName("Admin.Catalog.Products.Fields.Flag")]
+    public string? Flag { get; set; }
 
     public string? LanguageId { get; set; }
 

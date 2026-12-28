@@ -105,7 +105,6 @@ public class VendorInfoController : BaseVendorController
         vendor.SeName = await _seNameService.ValidateSeName(vendor, model.SeName, vendor.Name, true);
         
         vendor.Address = model.Address.ToEntity();
-        vendor.SeName = model.SeName;
 
         await _vendorService.UpdateVendor(vendor);
 

@@ -3,6 +3,7 @@ using Grand.Business.Core.Extensions;
 using Grand.Domain.Catalog;
 using Grand.Domain.Localization;
 using Grand.Domain.Stores;
+using System.Net;
 
 namespace Grand.Business.Messages.DotLiquidDrops;
 
@@ -50,7 +51,7 @@ public class LiquidProduct : Drop
 
     public double OldPrice => _product.OldPrice;
 
-    public string? Flag => _product.Flag;
+    public string? Flag => WebUtility.HtmlEncode(_product.GetTranslation(x => x.Flag, _language.Id));
 
     public string ProductURLForCustomer => $"{url}/{_product.GetSeName(_language.Id)}";
 

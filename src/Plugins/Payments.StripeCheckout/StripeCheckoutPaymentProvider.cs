@@ -182,12 +182,15 @@ public class StripeCheckoutPaymentProvider : IPaymentProvider
         //the customer completed the checkout and Stripe runs the subscription, whose first invoice is still to be
         //reported: paying again would start a second subscription charging every cycle twice
         var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
-        if (order != null &&
-            await _recurringPaymentService.GetRecurringPaymentByInitialOrderId(order.Id) is { } recurringPayment &&
-            !string.IsNullOrEmpty(recurringPayment.ProviderReference))
-            return false;
+        if (order == null)
+            return true;
 
-        return true;
+        var recurringPayment = await _recurringPaymentService.GetRecurringPaymentByInitialOrderId(order.Id);
+        //a first recurring order whose record was not saved: Stripe would take one payment and start no subscription
+        if (recurringPayment == null)
+            return !(order.IsRecurring && order.RecurringCycleNumber == 1);
+
+        return string.IsNullOrEmpty(recurringPayment.ProviderReference);
     }
 
     /// <summary>
