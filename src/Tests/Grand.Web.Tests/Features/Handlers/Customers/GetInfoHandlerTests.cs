@@ -22,15 +22,18 @@ public class GetInfoHandlerTests
     private const string Oidc = "ExternalAuth.OpenIdConnect";
     private const string Google = "ExternalAuth.Google";
 
-    private static async Task<CustomerInfoModel> Handle(OidcLoginConfig config)
+    private static async Task<CustomerInfoModel> Handle(OidcLoginConfig config, bool legacyDuplicate = false)
     {
         var external = new Mock<IExternalAuthenticationService>();
         external.Setup(x => x.LoadActiveAuthenticationProviders(It.IsAny<Customer>(), It.IsAny<Domain.Stores.Store>()))
-            .Returns(new List<IExternalAuthenticationProvider>());
+            .Returns(new List<IExternalAuthenticationProvider> {
+                Mock.Of<IExternalAuthenticationProvider>(p => p.SystemName == Oidc),
+                Mock.Of<IExternalAuthenticationProvider>(p => p.SystemName == Google)
+            });
         external.Setup(x => x.GetExternalIdentifiers(It.IsAny<Customer>())).ReturnsAsync(
             (IList<ExternalAuthentication>)new List<ExternalAuthentication> {
                 new() { Id = "1", ProviderSystemName = Oidc },
-                new() { Id = "2", ProviderSystemName = Google }
+                new() { Id = "2", ProviderSystemName = legacyDuplicate ? Oidc : Google }
             });
         external.Setup(x => x.AuthenticationProviderIsAvailable(It.IsAny<string>(), It.IsAny<Grand.Domain.Customers.Customer>(), It.IsAny<Grand.Domain.Stores.Store>())).Returns(true);
         var providerMock = new Mock<IExternalAuthenticationProvider>();
@@ -85,5 +88,13 @@ public class GetInfoHandlerTests
     {
         var model = await Handle(new OidcLoginConfig());
         Assert.IsTrue(model.AssociatedExternalAuthRecords.All(x => x.CanRemove));
+        Assert.IsFalse(model.HasUnlinkedExternalProvider);
+    }
+
+    [TestMethod]
+    public async Task Info_DuplicateLinks_DoNotHideAnotherAvailableProvider()
+    {
+        var model = await Handle(new OidcLoginConfig(), legacyDuplicate: true);
+        Assert.IsTrue(model.HasUnlinkedExternalProvider);
     }
 }
