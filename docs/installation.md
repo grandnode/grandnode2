@@ -32,8 +32,10 @@ docker pull grandnode/grandnode2:x.xx
 
 Give every instance the connection string with the `ConnectionStrings:Mongodb` setting
 (`ConnectionStrings__Mongodb` as an environment variable) rather than through a copy of `App_Data/Settings.cfg`.
-With this setting the installer does not ask for a connection string: on an empty database it installs into the
-configured one and writes no `Settings.cfg`.
+With this setting the installer asks only for the administrator account and the sample data: on an empty database it
+installs into the configured one and writes no `Settings.cfg`. The connection string has to name the database, as in
+`mongodb://mongo:27017/grandnode`. The company details, which the installer leaves empty then, are edited on the store
+in the admin panel.
 
 Run the installation with only one instance started, restart that instance when it is done, and then start the
 others. An instance that served a request before the installation remembers that there was no database and keeps
@@ -249,3 +251,7 @@ On the first run the application redirects to `/install`, where you enter the Mo
 example `mongodb://localhost/grandnode`) and the administrator account, and choose whether to load the sample
 data. The installer writes the connection string to `App_Data/Settings.cfg` - delete that file to run the
 installer again against a fresh database.
+
+To leave the database out of the form, for example on a prepared server, set the `ConnectionStrings__Mongodb`
+environment variable before the first run, see
+[Running more than one instance](#running-more-than-one-instance).

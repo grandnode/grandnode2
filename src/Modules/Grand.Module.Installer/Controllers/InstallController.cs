@@ -55,6 +55,12 @@ public class InstallController : Controller
 
     #region Methods
 
+    /// <summary>
+    ///     The connection string comes from the configuration (an environment variable for example), so the form
+    ///     asks for nothing about the database
+    /// </summary>
+    private bool ConnectionConfigured => !string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]);
+
     protected virtual string? GetLanguage()
     {
         HttpContext.Request.Cookies.TryGetValue(LANGUAGE_COOKIE_NAME, out var language);
@@ -77,10 +83,7 @@ public class InstallController : Controller
             ConfirmPassword = ""
         };
 
-        if (!string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]))
-        {
-            model.SkipConnection = true;
-        }
+        model.SkipConnection = ConnectionConfigured;
 
         model.AvailableProviders = Enum.GetValues(typeof(DbProvider)).Cast<DbProvider>().Select(v => new SelectListItem {
             Text = v.ToString(),
@@ -112,6 +115,10 @@ public class InstallController : Controller
                 Text = col.Name,
                 Selected = installationLocalizedService.GetCurrentLanguage().Code == col.Value
             });
+
+        //the short form has no collation list: sort by the rules of the language it is shown in
+        if (model.SkipConnection)
+            model.Collation ??= model.AvailableCollation.FirstOrDefault(x => x.Value == model.SelectedLanguage)?.Value;
 
         return model;
     }
@@ -216,7 +223,11 @@ public class InstallController : Controller
         if (model.DatabaseConnectionString != null)
             model.DatabaseConnectionString = model.DatabaseConnectionString.Trim();
 
-        var connectionString = !string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]) ?
+        //the provider belongs to the configured connection, the form does not ask for it
+        if (ConnectionConfigured)
+            model.DataProvider = DataSettingsManager.Instance.LoadSettings().DbProvider;
+
+        var connectionString = ConnectionConfigured ?
             _configuration[SettingsConstants.ConnectionStrings]:
             BuildConnectionString(locService, model);            
 
@@ -230,7 +241,7 @@ public class InstallController : Controller
                 ConnectionString = connectionString,
                 DbProvider = model.DataProvider
             };
-            if (string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]))
+            if (!ConnectionConfigured)
             {
                 await DataSettingsManager.Instance.SaveSettings(settings);
                 DataSettingsManager.Instance.LoadSettings(true);
