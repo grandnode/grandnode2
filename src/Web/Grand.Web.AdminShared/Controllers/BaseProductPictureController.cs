@@ -36,6 +36,7 @@ public abstract class BaseProductPictureController(
 
     #region Product pictures
 
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
     public async Task<IActionResult> ProductPictureAdd(
         IFormFileCollection files,
