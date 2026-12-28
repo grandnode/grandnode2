@@ -1,9 +1,11 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
 using Grand.Domain.Tasks;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Configuration;
+using Grand.Infrastructure.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -170,6 +172,11 @@ public class BackgroundServiceTask : BackgroundService
                 var leaseRenewal = ScheduleTaskLease.Renew(_serviceProvider.GetRequiredService<IServiceScopeFactory>(),
                     task.Id, Name, InstanceId, runStartUtc.Add(_leaseDuration), _leaseDuration, _leaseRenewInterval,
                     logger, leaseCts);
+                //one trace per run: what the task does (database calls, HTTP) hangs under it
+                using var activity = GrandDiagnostics.ActivitySource.StartActivity($"schedule_task {Name}");
+                activity?.SetTag("grandnode.schedule_task.name", Name);
+                activity?.SetTag("grandnode.store.id", task.StoreId);
+                var startTimestamp = Stopwatch.GetTimestamp();
                 try
                 {
                     //assign current customer (background task) / current store (from task).
@@ -203,9 +210,17 @@ public class BackgroundServiceTask : BackgroundService
                     logger.LogError(exc,
                         "Error while running the \'{TaskScheduleTaskName}\' schedule task",
                         task.ScheduleTaskName);
+                    activity?.AddException(exc);
+                    activity?.SetStatus(ActivityStatusCode.Error);
                 }
                 finally
                 {
+                    var outcome = succeeded ? "success" : stopped ? "stopped" : "error";
+                    activity?.SetTag("grandnode.schedule_task.outcome", outcome);
+                    GrandDiagnostics.ScheduleTaskDuration.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds,
+                        new KeyValuePair<string, object?>("grandnode.schedule_task.name", Name),
+                        new KeyValuePair<string, object?>("grandnode.schedule_task.outcome", outcome));
+
                     await leaseCts.CancelAsync();
                     await leaseRenewal;
                 }

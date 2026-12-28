@@ -203,6 +203,18 @@ public class PlaceRecurringCycleOrderCommandHandlerTests
     }
 
     [TestMethod]
+    public async Task Handle_CountsAPlacedOrder()
+    {
+        _initialOrder.StoreId = "metrics-cycle";
+        using var measurements = new MeasurementCapture();
+
+        await Place();
+
+        var placed = measurements.Of("grandnode.orders.placed", "grandnode.store.id", "metrics-cycle").Single();
+        Assert.AreEqual("Payments.Stripe", placed.Tags["grandnode.payment.method"]);
+    }
+
+    [TestMethod]
     public async Task Handle_GoesThroughTheNormalPaidOrderPath()
     {
         await Place();

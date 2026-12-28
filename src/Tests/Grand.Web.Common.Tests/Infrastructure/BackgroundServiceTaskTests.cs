@@ -1,7 +1,9 @@
 using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.System.ScheduleTasks;
+using System.Diagnostics;
 using Grand.Domain.Tasks;
 using Grand.Infrastructure;
+using Grand.Infrastructure.Diagnostics;
 using Grand.Web.Common.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -388,6 +390,89 @@ public class BackgroundServiceTaskTests
         //and a shutdown is not a task error - even a StopOnError task stays enabled
         _scheduleTaskServiceMock.Verify(s => s.CompleteTaskRun(_task.Id, It.IsAny<string>(), false,
             It.IsAny<DateTime>(), false), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_TaskSucceeds_RecordsSpanAndDuration()
+    {
+        var (spans, measurements) = await RunOnce("telemetry-success", _ => Task.CompletedTask);
+
+        var span = spans.Single();
+        Assert.AreEqual("schedule_task telemetry-success", span.OperationName);
+        Assert.AreEqual(ActivityStatusCode.Unset, span.Status);
+        Assert.AreEqual("store-1", span.GetTagItem("grandnode.store.id"));
+        Assert.AreEqual("success", span.GetTagItem("grandnode.schedule_task.outcome"));
+        Assert.AreEqual("success", measurements.Single().Tags["grandnode.schedule_task.outcome"]);
+        Assert.IsTrue(measurements.Single().Value >= 0);
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_TaskFails_MarksSpanAsErrorWithTheException()
+    {
+        var (spans, measurements) = await RunOnce("telemetry-error",
+            _ => Task.FromException(new InvalidOperationException("task failure")));
+
+        var span = spans.Single();
+        Assert.AreEqual(ActivityStatusCode.Error, span.Status);
+        Assert.AreEqual("exception", span.Events.Single().Name);
+        Assert.AreEqual("error", measurements.Single().Tags["grandnode.schedule_task.outcome"]);
+    }
+
+    [TestMethod]
+    public async Task ExecuteAsync_LeaseLost_RecordsTheRunAsStopped()
+    {
+        _scheduleTaskServiceMock.Setup(s => s.RenewTaskLease(_task.Id, It.IsAny<string>(), It.IsAny<DateTime>()))
+            .ReturnsAsync(false);
+
+        var (spans, measurements) = await RunOnce("telemetry-stopped",
+            cancellationToken => Task.Delay(Timeout.Infinite, cancellationToken));
+
+        Assert.AreEqual(ActivityStatusCode.Unset, spans.Single().Status);
+        Assert.AreEqual("stopped", measurements.Single().Tags["grandnode.schedule_task.outcome"]);
+    }
+
+    //a task name of its own: listeners are process-wide, and other tests run tasks too
+    private async Task<(List<Activity> Spans, List<(double Value, Dictionary<string, object?> Tags)> Measurements)>
+        RunOnce(string taskName, Func<CancellationToken, Task> execute)
+    {
+        _task.ScheduleTaskName = taskName;
+        _task.StoreId = "store-1";
+        _scheduleTaskServiceMock.Setup(s => s.GetTaskByName(taskName)).ReturnsAsync(_task);
+        _scheduleTaskServiceMock.Setup(s => s.TryClaimTaskRun(_task.Id, It.IsAny<DateTime?>(),
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string>()))
+            .ReturnsAsync(true);
+        _scheduleTaskMock.Setup(t => t.Execute(It.IsAny<CancellationToken>())).Returns(execute);
+
+        var spans = new List<Activity>();
+        using var listener = new ActivityListener {
+            ShouldListenTo = source => source.Name == GrandDiagnostics.Name,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => {
+                if (Equals(activity.GetTagItem("grandnode.schedule_task.name"), taskName))
+                    spans.Add(activity);
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var measurements = new MeasurementCapture();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_scheduleTaskServiceMock.Object);
+        services.AddKeyedSingleton(taskName, _scheduleTaskMock.Object);
+        services.AddSingleton(_settingServiceMock.Object);
+        services.AddSingleton(Mock.Of<IContextAccessor>());
+        services.AddSingleton(_serviceProvider.GetRequiredService<IStoreContextSetter>());
+        services.AddSingleton(_serviceProvider.GetRequiredService<IWorkContextSetter>());
+
+        var service = new BackgroundServiceTask(taskName, services.BuildServiceProvider(), TimeSpan.FromMilliseconds(20));
+        using var cts = new CancellationTokenSource();
+        await service.StartAsync(cts.Token);
+
+        //the span ends after the run is completed
+        await WaitFor(() => spans.Count > 0);
+        cts.Cancel();
+
+        return (spans, measurements.Of("grandnode.schedule_task.duration", "grandnode.schedule_task.name", taskName));
     }
 
     private static async Task WaitFor(Func<bool> condition)
