@@ -292,6 +292,67 @@ public class ExternalAuthenticationServiceTests
     }
 
     [TestMethod]
+    public async Task Authenticate_SameAccountLinkedMeanwhileWhileLoggedIn_IsAssociated()
+    {
+        //the other request inserted the link after this one looked the identifier up
+        var customer = new Customer { Id = "registered", Email = "own@example.com" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        var parameters = new ExternalAuthParam {
+            ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "A", Email = "other@example.com"
+        };
+        await _externalAuthenticationService.AssociateCustomer(customer, parameters);
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.Associated, result.Status);
+        Assert.AreEqual("A", _externalAuthenticationRecordRepository.Table.Single().ExternalIdentifier);
+    }
+
+    [TestMethod]
+    [DataRow("A", ExternalAuthStatus.Associated)]
+    [DataRow("B", ExternalAuthStatus.ProviderAlreadyConnected)]
+    public async Task Authenticate_ConcurrentLinkWinsTheInsertWhileLoggedIn_ReportsWhetherItIsTheSameAccount(
+        string winner, ExternalAuthStatus expected)
+    {
+        var customer = new Customer { Id = "registered" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        var service = new LosingTheInsertService(winner, _customerManagerServiceMock.Object,
+            _customerServiceMock.Object, _groupServiceMock.Object, _mediatorMock.Object,
+            _externalAuthenticationRecordRepository, _externalAuthenticationProviders);
+        var parameters = new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "A" };
+
+        var result = await service.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(expected, result.Status);
+        Assert.AreEqual(winner, _externalAuthenticationRecordRepository.Table.Single().ExternalIdentifier);
+    }
+
+    /// <summary>
+    ///     Another request links the winner identifier just before this one inserts its link
+    /// </summary>
+    private sealed class LosingTheInsertService(
+        string winner,
+        ICustomerManagerService customerManagerService,
+        ICustomerService customerService,
+        IGroupService groupService,
+        IMediator mediator,
+        IRepository<ExternalAuthentication> repository,
+        IEnumerable<IExternalAuthenticationProvider> providers)
+        : ExternalAuthenticationService(customerManagerService, customerService, groupService, mediator, repository,
+            providers, new CustomerSettings(),
+            new ExternalAuthenticationSettings {
+                ActiveAuthenticationMethodSystemNames = ["ExternalAuthenticationProviderTest"]
+            })
+    {
+        public override async Task AssociateCustomer(Customer customer, ExternalAuthParam parameters)
+        {
+            await base.AssociateCustomer(customer,
+                new ExternalAuthParam { ProviderSystemName = parameters.ProviderSystemName, Identifier = winner });
+            await base.AssociateCustomer(customer, parameters);
+        }
+    }
+
+    [TestMethod]
     public async Task Authenticate_AccountOfAnotherProviderWhileLoggedIn_IsAssociated()
     {
         var customer = new Customer { Id = "registered" };

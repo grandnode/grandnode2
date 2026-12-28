@@ -223,6 +223,8 @@ public class GetInfoHandler : IRequestHandler<GetInfo, CustomerInfoModel>
                 Email = ear.Email,
                 ExternalIdentifier = ear.ExternalDisplayIdentifier,
                 AuthMethodName = authMethod?.FriendlyName,
+                //in provider-only mode the login page offers a signed-in customer no provider button
+                CanReconnect = !_loginConfig.ProviderOnly,
                 CanRemove = !(_loginConfig.ProviderOnly &&
                               ear.ProviderSystemName == OidcResourceServerDefaults.ProviderSystemName)
             });
