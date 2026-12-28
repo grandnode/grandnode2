@@ -15,6 +15,7 @@ using Grand.Domain.Blogs;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Courses;
+using Grand.Domain.Customers;
 using Grand.Domain.Discounts;
 using Grand.Domain.Media;
 using Grand.Domain.News;
@@ -72,6 +73,8 @@ public class PictureOwnershipTests
         _discountServiceMock.Setup(x => x.GetDiscountsQuery(It.IsAny<DiscountType?>(), It.IsAny<string>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(new List<Discount>());
+
+        _contextAccessorMock.Setup(x => x.WorkContext.CurrentCustomer).Returns(new Customer());
 
         //a picture of a product, and a picture imported for another record, which carries no reference
         AddPicture(Foreign, Reference.Product, "product-1");

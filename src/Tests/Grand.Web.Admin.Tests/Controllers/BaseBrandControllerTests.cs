@@ -226,6 +226,27 @@ public class BaseBrandControllerTests
         _brandViewModelServiceMock.Verify(v => v.UpdateBrandModel(brand, It.IsAny<BrandModel>()), Times.Once);
     }
 
+    [TestMethod]
+    [DataRow("store-1", "stored")]
+    [DataRow(null, "posted")]
+    public async Task EditPost_CustomerGroups_AreKeptInThePanelThatDoesNotShowThem(string? storeId, string expected)
+    {
+        var brand = new Brand { Id = "x1", LimitedToGroups = true, CustomerGroups = ["stored"] };
+        _brandServiceMock.Setup(c => c.GetBrandById("x1")).ReturnsAsync(brand);
+        _scopeMock.Setup(s => s.HasAccess(brand)).ReturnsAsync(true);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns(storeId);
+        BrandModel? saved = null;
+        _brandViewModelServiceMock
+            .Setup(v => v.UpdateBrandModel(brand, It.IsAny<BrandModel>()))
+            .Callback((Brand _, BrandModel m) => saved = m)
+            .ReturnsAsync(brand);
+
+        await _controller.Edit(new BrandModel { Id = "x1", CustomerGroups = ["posted"] }, false);
+
+        Assert.IsNotNull(saved?.CustomerGroups);
+        Assert.AreEqual(expected, saved.CustomerGroups.Single());
+    }
+
     // --- Delete --------------------------------------------------------------------------------------
 
     [TestMethod]

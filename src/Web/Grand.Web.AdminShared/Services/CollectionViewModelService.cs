@@ -73,6 +73,13 @@ public class CollectionViewModelService : ICollectionViewModelService
 
     #endregion
 
+    /// <summary>
+    ///     The discounts the form lists and the save may change: those of the staff member's store, all of them for
+    ///     an administrator
+    /// </summary>
+    private Task<IList<Discount>> GetFormDiscounts() => _discountService.GetDiscountsQuery(DiscountType.AssignedToCollections,
+        _contextAccessor.WorkContext.CurrentCustomer.StaffStoreId);
+
     public virtual void PrepareSortOptionsModel(CollectionModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -98,8 +105,7 @@ public class CollectionViewModelService : ICollectionViewModelService
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        model.AvailableDiscounts = (await _discountService
-                .GetDiscountsQuery(DiscountType.AssignedToCollections, _contextAccessor.WorkContext.CurrentCustomer.Id))
+        model.AvailableDiscounts = (await GetFormDiscounts())
             .Select(d => d.ToModel())
             .ToList();
 
@@ -112,7 +118,7 @@ public class CollectionViewModelService : ICollectionViewModelService
         //a picture is uploaded once the record is saved, so a new record never points at an existing one
         collection.PictureId = "";
         //discounts
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCollections);
+        var allDiscounts = await GetFormDiscounts();
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
                 collection.AppliedDiscounts.Add(discount.Id);
@@ -138,7 +144,7 @@ public class CollectionViewModelService : ICollectionViewModelService
         collection.SeName = await _seNameService.ValidateSeName(collection, model.SeName, collection.Name, true);
         
         //discounts
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCollections);
+        var allDiscounts = await GetFormDiscounts();
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
             {

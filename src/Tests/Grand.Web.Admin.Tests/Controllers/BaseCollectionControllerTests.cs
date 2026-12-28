@@ -210,6 +210,27 @@ public class BaseCollectionControllerTests
         _collectionViewModelServiceMock.Verify(v => v.UpdateCollectionModel(It.IsAny<Collection>(), It.IsAny<CollectionModel>()), Times.Never);
     }
 
+    [TestMethod]
+    [DataRow("store-1", "stored")]
+    [DataRow(null, "posted")]
+    public async Task EditPost_CustomerGroups_AreKeptInThePanelThatDoesNotShowThem(string? storeId, string expected)
+    {
+        var collection = new Collection { Id = "x1", LimitedToGroups = true, CustomerGroups = ["stored"] };
+        _collectionServiceMock.Setup(c => c.GetCollectionById("x1")).ReturnsAsync(collection);
+        _scopeMock.Setup(s => s.HasAccess(collection)).ReturnsAsync(true);
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns(storeId);
+        CollectionModel? saved = null;
+        _collectionViewModelServiceMock
+            .Setup(v => v.UpdateCollectionModel(collection, It.IsAny<CollectionModel>()))
+            .Callback((Collection _, CollectionModel m) => saved = m)
+            .ReturnsAsync(collection);
+
+        await _controller.Edit(new CollectionModel { Id = "x1", CustomerGroups = ["posted"] }, false);
+
+        Assert.IsNotNull(saved?.CustomerGroups);
+        Assert.AreEqual(expected, saved.CustomerGroups.Single());
+    }
+
     // --- Delete --------------------------------------------------------------------------------------
 
     [TestMethod]
