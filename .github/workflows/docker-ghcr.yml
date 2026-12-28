@@ -25,21 +25,20 @@ env:
   IMAGE_NAME: grandnode/grandnode2
 
 jobs:
-  release:
-    name: Build, Sign, SBOM and Verify
+  version:
+    name: Resolve version
     runs-on: ubuntu-latest
 
-    permissions:
-      contents: read
-      packages: write       # push to GHCR
-      id-token: write       # Sigstore keyless (Fulcio) certificate
-      attestations: write   # GitHub artifact attestation (SLSA provenance)
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      source_ref: ${{ steps.resolve.outputs.source_ref }}
 
     steps:
       # The image is named after a release tag, taken from the manual input
       # or from the tag the workflow runs on, and validated before it reaches
       # a ref, an image tag or a label.
       - name: Resolve version
+        id: resolve
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
@@ -57,9 +56,43 @@ jobs:
             exit 1
           fi
 
-          echo "VERSION=${version}" >> "${GITHUB_ENV}"
-          echo "SOURCE_REF=refs/tags/${version}" >> "${GITHUB_ENV}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "source_ref=refs/tags/${version}" >> "${GITHUB_OUTPUT}"
 
+  tests:
+    name: Tests
+    needs: version
+    uses: ./.github/workflows/aspnetcore.yml
+    with:
+      ref: ${{ needs.version.outputs.source_ref }}
+    permissions:
+      contents: read
+
+  frontend:
+    name: Frontend tests
+    needs: version
+    uses: ./.github/workflows/frontend.yml
+    with:
+      ref: ${{ needs.version.outputs.source_ref }}
+    permissions:
+      contents: read
+
+  release:
+    name: Build, Sign, SBOM and Verify
+    needs: [ version, tests, frontend ]
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write       # push to GHCR
+      id-token: write       # Sigstore keyless (Fulcio) certificate
+      attestations: write   # GitHub artifact attestation (SLSA provenance)
+
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      SOURCE_REF: ${{ needs.version.outputs.source_ref }}
+
+    steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
