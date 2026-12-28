@@ -101,10 +101,15 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
         if (currentLoggedInUser != null)
         {
             //one account per provider: a second one of the same provider is refused
-            var existingLink = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(
-                LinksOfProvider(parameters.ProviderSystemName).Where(q => q.CustomerId == currentLoggedInUser.Id));
+            var query = LinksOfProvider(parameters.ProviderSystemName)
+                .Where(q => q.CustomerId == currentLoggedInUser.Id);
+            var existingLink = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(query);
             if (existingLink != null)
             {
+                //a concurrent request linked this very account after it was looked up
+                if (existingLink.ExternalIdentifier == parameters.Identifier)
+                    return ExternalAuthResult.Associated(currentLoggedInUser);
+
                 //the provider issued a new identifier for the customer's own account (a replaced app, rotated
                 //subject identifiers): refresh the stale link instead of locking the customer out
                 if (!IsOwnEmail(currentLoggedInUser, parameters.Email))
@@ -122,11 +127,11 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
             {
                 //a concurrent request linked an account of this provider first: the link identifier is unique
                 //per customer and provider, so the second insert fails. Any other failure is rethrown
-                if (!await _externalAuthenticationRecordRepository.AnyAsync(
-                        LinksOfProvider(parameters.ProviderSystemName)
-                            .Where(q => q.CustomerId == currentLoggedInUser.Id)))
+                var concurrentLink = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(query);
+                if (concurrentLink == null)
                     throw;
-                return ExternalAuthResult.ProviderAlreadyConnected();
+                if (concurrentLink.ExternalIdentifier != parameters.Identifier)
+                    return ExternalAuthResult.ProviderAlreadyConnected();
             }
 
             return ExternalAuthResult.Associated(currentLoggedInUser);
@@ -400,8 +405,9 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
     {
         ArgumentNullException.ThrowIfNull(parameters);
 
-        var associationRecord = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(
-            LinksOfProvider(parameters.ProviderSystemName).Where(q => q.ExternalIdentifier == parameters.Identifier));
+        var query = LinksOfProvider(parameters.ProviderSystemName)
+            .Where(q => q.ExternalIdentifier == parameters.Identifier);
+        var associationRecord = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(query);
 
         if (associationRecord == null)
             return null;

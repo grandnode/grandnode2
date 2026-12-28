@@ -179,6 +179,7 @@ public class CustomerInfoModel : BaseModel
         public string? ExternalIdentifier { get; set; }
         public string? AuthMethodName { get; set; }
         public bool CanRemove { get; set; } = true;
+        public bool CanReconnect { get; set; }
     }
 
     public class TwoFactorAuthenticationModel : BaseModel

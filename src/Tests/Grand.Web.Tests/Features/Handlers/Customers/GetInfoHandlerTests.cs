@@ -92,6 +92,21 @@ public class GetInfoHandlerTests
     }
 
     [TestMethod]
+    public async Task Info_Mixed_RecordsCanBeReconnected()
+    {
+        var model = await Handle(new OidcLoginConfig());
+        Assert.IsTrue(model.AssociatedExternalAuthRecords.All(x => x.CanReconnect));
+    }
+
+    [TestMethod]
+    public async Task Info_ProviderOnly_NoRecordCanBeReconnected()
+    {
+        //the login page offers a signed-in customer no provider button in this mode
+        var model = await Handle(new OidcLoginConfig { SignInMode = OidcSignInMode.ProviderOnly });
+        Assert.IsFalse(model.AssociatedExternalAuthRecords.Any(x => x.CanReconnect));
+    }
+
+    [TestMethod]
     public async Task Info_DuplicateLinks_DoNotHideAnotherAvailableProvider()
     {
         var model = await Handle(new OidcLoginConfig(), legacyDuplicate: true);
