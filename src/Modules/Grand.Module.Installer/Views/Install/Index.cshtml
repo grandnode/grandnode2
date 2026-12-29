@@ -256,10 +256,28 @@ else
         </div>
         <div class="row">
             <div class="col text-center">
-                <h2 class="text-center">@LocalizedService.GetResource(Model.SelectedLanguage, "Installed")</h2>
+                <h2 class="text-center">@LocalizedService.GetResource(Model.SelectedLanguage, Model.Restarting ? "InstalledRestarting" : "Installed")</h2>
             </div>
         </div>
     </div>
+    if (Model.Restarting)
+    {
+        @* inline: the application that is stopping may no longer serve a script file *@
+        <script>
+            //the stopping application answers "not ready", the one started again answers "ready"
+            function openStoreWhenReady() {
+                fetch('@Url.Content("~/health/ready")', { cache: 'no-store' })
+                    .then(function (response) { return response.ok; }, function () { return false; })
+                    .then(function (ready) {
+                        if (ready)
+                            window.location.href = '@Url.Content("~/")';
+                        else
+                            window.setTimeout(openStoreWhenReady, 2000);
+                    });
+            }
+            openStoreWhenReady();
+        </script>
+    }
 }
 </div>
 </body>
