@@ -168,7 +168,13 @@ public abstract class BaseCollectionController(
 
         if (ModelState.IsValid)
         {
-            if (scope.DefaultStoreId is not null) model.Stores = [scope.DefaultStoreId];
+            if (scope.DefaultStoreId is not null)
+            {
+                model.Stores = [scope.DefaultStoreId];
+                //the store form does not show the customer groups: the stored ones stay
+                model.CustomerGroups = collection.CustomerGroups.ToArray();
+            }
+
             collection = await collectionViewModelService.UpdateCollectionModel(collection, model);
             Success(translationService.GetResource("Admin.Catalog.Collections.Updated"));
 
