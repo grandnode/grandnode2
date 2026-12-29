@@ -50,6 +50,9 @@ public class MarkAsPaidCommandHandler : IRequestHandler<MarkAsPaidCommand, bool>
                     cancellationToken);
             if (!canMarkOrderAsPaid)
                 throw new GrandException("You can't mark this Payment Transaction as paid");
+            //a payment without an order stays as it is: it may wait for a check at the gateway
+            if (await _orderService.GetOrderByGuid(stored.OrderGuid) == null)
+                throw new GrandException("The payment transaction has no order");
 
             //what the payment method reports it took, else what was still to pay
             paid = request.Amount ?? stored.AmountLeftToPay();

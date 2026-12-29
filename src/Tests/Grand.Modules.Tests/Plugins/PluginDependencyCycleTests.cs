@@ -85,7 +85,8 @@ public class PluginDependencyCycleTests
             typeof(IGiftVoucherService), typeof(ILoyaltyPointsService), typeof(IProductService),
             typeof(ICurrencyService), typeof(IGroupService), typeof(IDiscountValidationService),
             typeof(ISettingService), typeof(ITranslationService), typeof(IRequestTranslationService), typeof(IPaymentTransactionService),
-            typeof(ICustomerService), typeof(IHttpContextAccessor), typeof(ICompanyCreditService));
+            typeof(ICustomerService), typeof(IHttpContextAccessor), typeof(ICompanyCreditService),
+            typeof(ILogger<BrainTreePaymentProvider>));
         services.AddSingleton(new TaxSettings());
         services.AddSingleton(new LoyaltyPointsSettings());
         services.AddSingleton(new ShippingSettings());

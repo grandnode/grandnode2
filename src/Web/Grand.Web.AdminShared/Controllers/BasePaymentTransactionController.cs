@@ -266,12 +266,13 @@ public abstract class BasePaymentTransactionController(
             GatewayCheckRequired = paymentTransaction.GatewayCheckRequired,
             CustomValues = paymentTransaction.CustomValues ?? new Dictionary<string, object>(),
             CanCapture = await mediator.Send(new CanCaptureQuery { PaymentTransaction = paymentTransaction }),
-            CanMarkAsPaid = await mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }),
+            //an offline payment is recorded on the order, so there has to be one
+            CanMarkAsPaid = order != null && await mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }),
             CanRefund = await mediator.Send(new CanRefundQuery { PaymentTransaction = paymentTransaction }),
             CanRefundOffline = await mediator.Send(new CanRefundOfflineQuery { PaymentTransaction = paymentTransaction }),
             CanPartiallyRefund = await mediator.Send(new CanPartiallyRefundQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 0 }),
             CanPartiallyRefundOffline = await mediator.Send(new CanPartiallyRefundOfflineQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 0 }),
-            CanPartiallyPaidOffline = await mediator.Send(new CanPartiallyPaidOfflineQuery { PaymentTransaction = paymentTransaction, AmountToPaid = 0 }),
+            CanPartiallyPaidOffline = order != null && await mediator.Send(new CanPartiallyPaidOfflineQuery { PaymentTransaction = paymentTransaction, AmountToPaid = 0 }),
             CanVoid = await mediator.Send(new CanVoidQuery { PaymentTransaction = paymentTransaction }),
             CanVoidOffline = await mediator.Send(new CanVoidOfflineQuery { PaymentTransaction = paymentTransaction }),
             CanDelete = await mediator.Send(new CanDeletePaymentTransactionQuery { PaymentTransaction = paymentTransaction }),
@@ -342,7 +343,11 @@ public abstract class BasePaymentTransactionController(
 
         paymentTransaction.GatewayCheckRequired = false;
         await paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
-        Success(translationService.GetResource("Admin.PaymentTransaction.GatewayChecked.Done"));
+        //without an order there is no capture, refund or void to get back
+        var order = await orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+        Success(translationService.GetResource(order == null
+            ? "Admin.PaymentTransaction.GatewayChecked.NoOrder.Done"
+            : "Admin.PaymentTransaction.GatewayChecked.Done"));
 
         return RedirectToAction("Edit", "PaymentTransaction", new { id });
     }

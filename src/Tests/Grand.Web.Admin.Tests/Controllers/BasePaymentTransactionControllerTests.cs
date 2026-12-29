@@ -359,23 +359,38 @@ public class BasePaymentTransactionControllerTests
         Assert.AreEqual("On account", model.PaymentMethodName);
     }
 
+    //a charge the gateway never confirmed: an offline payment has no order to be recorded on
+    [TestMethod]
+    public async Task Edit_NoOrder_OffersNoOfflinePayment()
+    {
+        _mediatorMock.Setup(m => m.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), default)).ReturnsAsync(true);
+        _mediatorMock.Setup(m => m.Send(It.IsAny<CanPartiallyPaidOfflineQuery>(), default)).ReturnsAsync(true);
+
+        var model = await EditModel(new PaymentTransaction { Id = "pt-1", TransactionAmount = 100 }, null);
+
+        Assert.IsNotNull(model);
+        Assert.IsFalse(model.CanMarkAsPaid);
+        Assert.IsFalse(model.CanPartiallyPaidOffline);
+        Assert.AreEqual(0, model.AmountDue);
+    }
+
     [TestMethod]
     public async Task Edit_AmountDue_OnlyWhileTheTransactionCanBePaid()
     {
         var transaction = new PaymentTransaction { Id = "pt-1", TransactionAmount = 100, PaidAmount = 40 };
 
-        var paymentTransactionModel = await EditModel(transaction, null);
+        var paymentTransactionModel = await EditModel(transaction, new Order());
         Assert.IsNotNull(paymentTransactionModel);
         Assert.AreEqual(0, paymentTransactionModel.AmountDue);
 
         _mediatorMock.Setup(m => m.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), default)).ReturnsAsync(true);
-        var paymentTransactionModel2 = await EditModel(transaction, null);
+        var paymentTransactionModel2 = await EditModel(transaction, new Order());
         Assert.IsNotNull(paymentTransactionModel2);
         Assert.AreEqual(60, paymentTransactionModel2.AmountDue);
 
         //a checkout never completed owes nothing
         transaction.Temp = true;
-        var paymentTransactionModel3 = await EditModel(transaction, null);
+        var paymentTransactionModel3 = await EditModel(transaction, new Order());
         Assert.IsNotNull(paymentTransactionModel3);
         Assert.AreEqual(0, paymentTransactionModel3.AmountDue);
     }

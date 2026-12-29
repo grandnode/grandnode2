@@ -22,6 +22,10 @@ public class CanDeletePaymentTransactionQueryHandler(IRepository<Order> orderRep
         var paymentTransaction = request.PaymentTransaction;
         ArgumentNullException.ThrowIfNull(paymentTransaction);
 
+        //the card may have been charged without an order: this record is what the store settles it from
+        if (paymentTransaction.GatewayCheckRequired)
+            return false;
+
         if (paymentTransaction.TransactionStatus != TransactionStatus.Pending
             || paymentTransaction.PaidAmount != 0 || paymentTransaction.RefundedAmount != 0
             || !string.IsNullOrEmpty(paymentTransaction.AuthorizationTransactionId)
