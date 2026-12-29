@@ -261,3 +261,8 @@ set a setup code with the `Installer__SetupCode` environment variable, for examp
 `openssl rand -hex 16`. The page then asks for the code and refuses the installation without it. The number of attempts
 is not limited, so use a long random value, a different one for every server, and keep it where only the owner of the
 server can read it. The code has no effect once the store is installed.
+
+The application has to be restarted after the installation. Set `Installer__RestartAfterInstall=true` to have it stop by
+itself when the installation is done; the page then waits for the application and opens the store. The application only
+stops, so use the setting where something starts it again, also after a normal exit: a container with
+`--restart unless-stopped` (`on-failure` is not enough), or a systemd service with `Restart=always`.

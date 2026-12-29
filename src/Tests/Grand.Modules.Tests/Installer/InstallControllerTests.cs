@@ -3,12 +3,14 @@ using Grand.Data;
 using Grand.Domain.Common;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
+using Grand.Infrastructure.Plugins;
 using Grand.Module.Installer.Controllers;
 using Grand.Module.Installer.Interfaces;
 using Grand.Module.Installer.Models;
 using Grand.Module.Installer.Utilities;
 using Grand.SharedKernel.Extensions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Configuration;
@@ -31,7 +33,13 @@ public class InstallControllerTests
     private static readonly FieldInfo InstanceField = typeof(DataSettingsManager)
         .GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static)!;
 
+    private static readonly PropertyInfo StateStoreProperty = typeof(PluginManager)
+        .GetProperty(nameof(PluginManager.StateStore), BindingFlags.Public | BindingFlags.Static)!;
+
     private readonly object? _previousSettings;
+    private readonly object? _previousStateStore = StateStoreProperty.GetValue(null);
+    private readonly Mock<IDatabaseContext> _databaseMock = new();
+    private readonly CompletedResponse _response = new();
     private readonly Mock<IDatabaseFactoryContext> _databaseFactoryMock = new();
     private readonly Mock<IInstallationService> _installationServiceMock = new();
     private readonly Mock<IInstallationLocalizedService> _localizedServiceMock = new();
@@ -45,10 +53,9 @@ public class InstallControllerTests
         DataSettingsManager.Initialize(Path.Join(Path.GetTempPath(), $"{Guid.NewGuid()}.cfg"));
 
         //an installed database ends the post before anything is written
-        var databaseMock = new Mock<IDatabaseContext>();
-        databaseMock.Setup(x => x.DatabaseExist()).ReturnsAsync(true);
+        _databaseMock.Setup(x => x.DatabaseExist()).ReturnsAsync(true);
         _databaseFactoryMock.Setup(x => x.GetDatabaseContext(It.IsAny<string>(), It.IsAny<DbProvider?>()))
-            .Returns(databaseMock.Object);
+            .Returns(_databaseMock.Object);
 
         var english = new InstallationLanguage { Code = "en", Name = "English", IsDefault = true };
         var polish = new InstallationLanguage { Code = "pl", Name = "Polski" };
@@ -67,10 +74,11 @@ public class InstallControllerTests
     public void Cleanup()
     {
         InstanceField.SetValue(null, _previousSettings);
+        StateStoreProperty.SetValue(null, _previousStateStore);
     }
 
     private InstallController CreateController(string? configuredConnection, DbProvider configuredProvider = DbProvider.MongoDB,
-        string? language = null, string? setupCode = null)
+        string? language = null, string? setupCode = null, string? restartAfterInstall = null)
     {
         //what StartupBase does with the configured connection
         if (configuredConnection != null)
@@ -79,7 +87,8 @@ public class InstallControllerTests
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
             [SettingsConstants.ConnectionStrings] = configuredConnection,
-            [SettingsConstants.InstallerSetupCode] = setupCode
+            [SettingsConstants.InstallerSetupCode] = setupCode,
+            [SettingsConstants.InstallerRestartAfterInstall] = restartAfterInstall
         }).Build();
 
         var httpContext = new DefaultHttpContext {
@@ -90,6 +99,7 @@ public class InstallControllerTests
                 .AddSingleton(_versionRepositoryMock.Object)
                 .BuildServiceProvider()
         };
+        httpContext.Features.Set<IHttpResponseFeature>(_response);
         if (language != null)
             httpContext.Request.Headers.AcceptLanguage = language;
 
@@ -300,5 +310,77 @@ public class InstallControllerTests
 
         Assert.AreEqual("Index", (result as RedirectToActionResult)?.ActionName);
         _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
+    }
+
+    private void DatabaseIsEmpty()
+    {
+        _databaseMock.Setup(x => x.DatabaseExist()).ReturnsAsync(false);
+        StateStoreProperty.SetValue(null, new Mock<IPluginStateStore>().Object);
+        PluginPaths.Initialize(Path.Join(Path.GetTempPath(), $"{Guid.NewGuid()}.cfg"));
+    }
+
+    //the page has to reach the browser first
+    [TestMethod]
+    public async Task IndexPost_WhenRestartIsConfigured_StopsTheApplicationOnceThePageIsSent()
+    {
+        DatabaseIsEmpty();
+
+        var model = Model(await CreateController(ConfiguredConnection, restartAfterInstall: "true").Index(PostedModel()));
+
+        Assert.IsTrue(model.Installed);
+        Assert.IsTrue(model.Restarting);
+        _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
+
+        await _response.Complete();
+        _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("false")]
+    public async Task IndexPost_WhenRestartIsNotConfigured_LeavesTheApplicationRunning(string? restartAfterInstall)
+    {
+        DatabaseIsEmpty();
+        var controller = CreateController(ConfiguredConnection, restartAfterInstall: restartAfterInstall);
+
+        var model = Model(await controller.Index(PostedModel()));
+        await _response.Complete();
+
+        Assert.IsTrue(model.Installed);
+        Assert.IsFalse(model.Restarting);
+        _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task IndexPost_WhenTheInstallationFails_LeavesTheApplicationRunning()
+    {
+        DatabaseIsEmpty();
+        _installationServiceMock.SetReturnsDefault(Task.FromException(new InvalidOperationException("failed")));
+        var controller = CreateController(ConfiguredConnection, restartAfterInstall: "true");
+
+        var model = Model(await controller.Index(PostedModel()));
+        await _response.Complete();
+
+        Assert.IsFalse(model.Installed);
+        CollectionAssert.AreEqual(new[] { "SetupFailed" }, Errors(controller));
+        _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
+    }
+
+    //the default response feature drops the callbacks
+    private sealed class CompletedResponse : HttpResponseFeature
+    {
+        private readonly List<Func<Task>> _callbacks = [];
+
+        public override void OnCompleted(Func<object, Task> callback, object state)
+        {
+            _callbacks.Add(() => callback(state));
+        }
+
+        public async Task Complete()
+        {
+            foreach (var callback in _callbacks)
+                await callback();
+        }
     }
 }

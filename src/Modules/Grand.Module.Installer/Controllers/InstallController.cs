@@ -70,6 +70,12 @@ public class InstallController : Controller
     /// </summary>
     private bool SetupCodeRequired => !string.IsNullOrEmpty(_configuration[SettingsConstants.InstallerSetupCode]);
 
+    /// <summary>
+    ///     Stops the application after the installation. Only for a server where something starts it again
+    /// </summary>
+    private bool RestartAfterInstall =>
+        bool.TryParse(_configuration[SettingsConstants.InstallerRestartAfterInstall], out var restart) && restart;
+
     private bool IsSetupCodeValid(string? setupCode)
     {
         if (!SetupCodeRequired) return true;
@@ -156,10 +162,22 @@ public class InstallController : Controller
         return model;
     }
 
+    private InstallModel InstalledModel()
+    {
+        return new InstallModel {
+            Installed = true,
+            Restarting = RestartAfterInstall,
+            SelectedLanguage = GetLanguage(),
+            AdminEmail = "",
+            AdminPassword = "",
+            ConfirmPassword = ""
+        };
+    }
+
     public virtual async Task<IActionResult> Index()
     {        
         var installed = await _cacheBase.GetAsync("Installed", async () => await Task.FromResult(false));
-        return View(installed ? new InstallModel { Installed = true, AdminEmail = "", AdminPassword = "", ConfirmPassword = "" } : PrepareModel(null));
+        return View(installed ? InstalledModel() : PrepareModel(null));
     }
 
     private string? BuildConnectionString(IInstallationLocalizedService locService, InstallModel model)
@@ -249,7 +267,7 @@ public class InstallController : Controller
     {
         var installed = await _cacheBase.GetAsync("Installed", async () => await Task.FromResult(false));
         if (installed)
-            return View(new InstallModel { Installed = true, AdminEmail = "", AdminPassword = "", ConfirmPassword = "" });
+            return View(InstalledModel());
 
         var locService = HttpContext.RequestServices.GetRequiredService<IInstallationLocalizedService>();
 
@@ -317,9 +335,17 @@ public class InstallController : Controller
                         ex.Message + " " + ex.InnerException?.Message);
                 }
 
-            //restart application
             await _cacheBase.SetAsync("Installed", async () => await Task.FromResult(true));
-            return View(new InstallModel { Installed = true, AdminEmail = "", AdminPassword = "", ConfirmPassword = "" });
+
+            //the application reads the installed database when it starts; the page has to reach the browser first
+            if (RestartAfterInstall)
+                HttpContext.Response.OnCompleted(() =>
+                {
+                    _applicationLifetime.StopApplication();
+                    return Task.CompletedTask;
+                });
+
+            return View(InstalledModel());
         }
         catch (Exception exception)
         {
