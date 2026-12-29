@@ -70,7 +70,7 @@ public class InstallControllerTests
     }
 
     private InstallController CreateController(string? configuredConnection, DbProvider configuredProvider = DbProvider.MongoDB,
-        string? language = null)
+        string? language = null, string? setupCode = null)
     {
         //what StartupBase does with the configured connection
         if (configuredConnection != null)
@@ -78,7 +78,8 @@ public class InstallControllerTests
                 { ConnectionString = configuredConnection, DbProvider = configuredProvider });
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
-            [SettingsConstants.ConnectionStrings] = configuredConnection
+            [SettingsConstants.ConnectionStrings] = configuredConnection,
+            [SettingsConstants.InstallerSetupCode] = setupCode
         }).Build();
 
         var httpContext = new DefaultHttpContext {
@@ -245,6 +246,59 @@ public class InstallControllerTests
 
         await CreateController(ConfiguredConnection).RestartInstall();
 
+        _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow(null, false)]
+    [DataRow("", false)]
+    [DataRow("k7Qp-42", true)]
+    public async Task Index_AsksForTheSetupCodeOnlyWhenItIsConfigured(string? setupCode, bool required)
+    {
+        var model = Model(await CreateController(null, setupCode: setupCode).Index());
+
+        Assert.AreEqual(required, model.SetupCodeRequired);
+        Assert.IsNull(model.SetupCode);
+    }
+
+    //the connection is not tried either: without the code nobody may use the form to reach other servers
+    [TestMethod]
+    [DataRow(null, null)]
+    [DataRow(null, "K7QP-42")]
+    [DataRow(ConfiguredConnection, null)]
+    [DataRow(ConfiguredConnection, "wrong")]
+    public async Task IndexPost_WhenTheSetupCodeIsWrong_StopsBeforeTheDatabase(string? configuredConnection, string? posted)
+    {
+        var controller = CreateController(configuredConnection, setupCode: "k7Qp-42");
+        var model = PostedModel();
+        model.SetupCode = posted;
+
+        Assert.IsTrue(Model(await controller.Index(model)).SetupCodeRequired);
+
+        CollectionAssert.AreEqual(new[] { "SetupCodeWrong" }, Errors(controller));
+        _databaseFactoryMock.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow("k7Qp-42")]
+    [DataRow(" k7Qp-42 ")]
+    public async Task IndexPost_WhenTheSetupCodeIsRight_GoesOnToTheDatabase(string posted)
+    {
+        var controller = CreateController(ConfiguredConnection, setupCode: "k7Qp-42\n");
+        var model = PostedModel();
+        model.SetupCode = posted;
+
+        await controller.Index(model);
+
+        CollectionAssert.AreEqual(new[] { "AlreadyInstalled" }, Errors(controller));
+    }
+
+    [TestMethod]
+    public async Task RestartInstall_WhenTheSetupCodeIsConfigured_LeavesTheApplicationRunning()
+    {
+        var result = await CreateController(ConfiguredConnection, setupCode: "k7Qp-42").RestartInstall();
+
+        Assert.AreEqual("Index", (result as RedirectToActionResult)?.ActionName);
         _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
     }
 }

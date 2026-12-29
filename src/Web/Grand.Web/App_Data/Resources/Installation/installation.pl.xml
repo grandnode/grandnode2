@@ -107,6 +107,15 @@
   <LocaleResource Name="RestartInstallationTooltip">
     <Value>Kliknij, aby ponownie uruchomić proces instalacji</Value>
   </LocaleResource>
+  <LocaleResource Name="SetupCode">
+    <Value>Kod instalacji</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeHint">
+    <Value>Kod ustawiony przez osobę, która przygotowała serwer. Potwierdza, że serwer należy do Ciebie</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeWrong">
+    <Value>Kod instalacji jest nieprawidłowy</Value>
+  </LocaleResource>
   <LocaleResource Name="SetupFailed">
     <Value>Błąd instalacji: {0}</Value>
   </LocaleResource>

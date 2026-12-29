@@ -18,6 +18,8 @@ public class InstallModel : BaseModel
     [DataType(DataType.Password)]
     public required string ConfirmPassword { get; set; }
 
+    public bool SetupCodeRequired { get; set; }
+    public string? SetupCode { get; set; }
     public string? DatabaseConnectionString { get; set; }
     public DbProvider DataProvider { get; set; }
     public bool SkipConnection { get; set; }

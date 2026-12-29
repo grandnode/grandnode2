@@ -91,6 +91,14 @@
                         @LocalizedService.GetResource(Model.SelectedLanguage, "StoreInformation")
                     </h3>
                     <div class="card-body">
+                        @if (Model.SetupCodeRequired)
+                        {
+                            <label for="SetupCode" class="col-form-label">
+                                @LocalizedService.GetResource(Model.SelectedLanguage, "SetupCode"):
+                            </label>
+                            <input asp-for="SetupCode" class="form-control" autocomplete="off" aria-describedby="SetupCodeHint" required/>
+                            <small id="SetupCodeHint" class="form-text text-muted">@LocalizedService.GetResource(Model.SelectedLanguage, "SetupCodeHint")</small>
+                        }
                         <label for="AdminEmail" class="col-form-label">
                             @LocalizedService.GetResource(Model.SelectedLanguage, "AdminEmail"):
                         </label>
@@ -207,9 +215,12 @@
                 <input class="btn btn-success" type="button" id="installation" name="installation" value="@LocalizedService.GetResource(Model.SelectedLanguage, "Install")" style="width: 100px;"/>
             </div>
             <div class="col-6 text-right">
-                <a class="btn btn-secondary" href="@Url.RouteUrl("InstallRestart")" title="@LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallationTooltip")">
-                    @LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallation")
-                </a>
+                @if (!Model.SetupCodeRequired)
+                {
+                    <a class="btn btn-secondary" href="@Url.RouteUrl("InstallRestart")" title="@LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallationTooltip")">
+                        @LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallation")
+                    </a>
+                }
             </div>
         </div>
         <div class="throbber">

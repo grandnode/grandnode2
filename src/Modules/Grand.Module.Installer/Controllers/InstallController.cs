@@ -15,6 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Grand.Module.Installer.Controllers;
 
@@ -63,6 +65,21 @@ public class InstallController : Controller
     private bool ConnectionConfigured => !string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]);
 
     /// <summary>
+    ///     A server open to the internet before the installation can ask for a code only its owner knows, so nobody
+    ///     else takes the store over. Empty asks for nothing
+    /// </summary>
+    private bool SetupCodeRequired => !string.IsNullOrEmpty(_configuration[SettingsConstants.InstallerSetupCode]);
+
+    private bool IsSetupCodeValid(string? setupCode)
+    {
+        if (!SetupCodeRequired) return true;
+        if (string.IsNullOrWhiteSpace(setupCode)) return false;
+
+        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(setupCode.Trim()),
+            Encoding.UTF8.GetBytes(_configuration[SettingsConstants.InstallerSetupCode]!.Trim()));
+    }
+
+    /// <summary>
     ///     A configured connection string is there before the installation, so then the database has to tell, by the
     ///     version InstallUrlMiddleware looks for
     /// </summary>
@@ -99,6 +116,7 @@ public class InstallController : Controller
         };
 
         model.SkipConnection = ConnectionConfigured;
+        model.SetupCodeRequired = SetupCodeRequired;
 
         model.AvailableProviders = Enum.GetValues(typeof(DbProvider)).Cast<DbProvider>().Select(v => new SelectListItem {
             Text = v.ToString(),
@@ -235,6 +253,13 @@ public class InstallController : Controller
 
         var locService = HttpContext.RequestServices.GetRequiredService<IInstallationLocalizedService>();
 
+        //before anything else: without the code the form must not even connect to a posted server
+        if (!IsSetupCodeValid(model.SetupCode))
+        {
+            ModelState.AddModelError("", locService.GetResource(GetLanguage(), "SetupCodeWrong"));
+            return View(PrepareModel(model));
+        }
+
         if (model.DatabaseConnectionString != null)
             model.DatabaseConnectionString = model.DatabaseConnectionString.Trim();
 
@@ -334,6 +359,10 @@ public class InstallController : Controller
     {
         if (await IsInstalled())
             return RedirectToRoute("HomePage");
+
+        //a visitor without the code must not stop the installation of the owner
+        if (SetupCodeRequired)
+            return RedirectToAction("Index", "Install");
 
         //stop application
         _applicationLifetime.StopApplication();
