@@ -255,3 +255,9 @@ installer again against a fresh database.
 To leave the database out of the form, for example on a prepared server, set the `ConnectionStrings__Mongodb`
 environment variable before the first run, see
 [Running more than one instance](#running-more-than-one-instance).
+
+Until the store is installed, anyone who can open `/install` can install it. On a server reachable from the internet,
+set a setup code with the `Installer__SetupCode` environment variable, for example the output of
+`openssl rand -hex 16`. The page then asks for the code and refuses the installation without it. The number of attempts
+is not limited, so use a long random value, a different one for every server, and keep it where only the owner of the
+server can read it. The code has no effect once the store is installed.
