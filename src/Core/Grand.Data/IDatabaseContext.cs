@@ -5,6 +5,12 @@ namespace Grand.Data;
 public interface IDatabaseContext
 {    
     Task<bool> DatabaseExist();   
+
+    /// <summary>
+    ///     The names of the tables the database holds, also of those no entity of the application uses
+    /// </summary>
+    Task<IList<string>> GetTableNames();
+
     Task CreateTable(string name, string collation);
     Task DeleteTable(string name);
     Task CreateIndex<T>(IRepository<T> repository, OrderBuilder<T> orderBuilder, string indexName, bool unique = false)

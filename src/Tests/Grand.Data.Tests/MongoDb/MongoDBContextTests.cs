@@ -85,4 +85,12 @@ public class MongoDBContextTests
         return _repository.Collection.Indexes.List().ToList()
             .Any(x => x["name"] == indexName && x.Contains("unique") && x["unique"].ToBoolean());
     }
+
+    [TestMethod]
+    public async Task GetTableNames_ListsTheCollections()
+    {
+        await _repository.InsertAsync(new SampleCollection { Count = 1 });
+
+        Assert.Contains(nameof(SampleCollection), await _context.GetTableNames());
+    }
 }
