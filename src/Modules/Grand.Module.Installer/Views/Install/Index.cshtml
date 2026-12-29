@@ -36,7 +36,7 @@
                 </div>
                 <div class="content">
                     <p>
-                        @LocalizedService.GetResource(Model.SelectedLanguage, "Tooltip2")
+                        @LocalizedService.GetResource(Model.SelectedLanguage, Model.SkipConnection ? "Tooltip1" : "Tooltip2")
                         <div style="color: Red;">
                             @Html.ValidationSummary(false)
                         </div>
@@ -47,47 +47,58 @@
                         <img class="img-fluid" title="" alt="GrandNode Support Services" src="~/banner.jpg"/>
                     </a>
                 </div>
-                <div class="card">
-                    <h3 class="card-header">
-                        @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyInformation")
-                    </h3>
-                    <div class="card-body">
+                @if (!Model.SkipConnection)
+                {
+                    <div class="card">
+                        <h3 class="card-header">
+                            @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyInformation")
+                        </h3>
+                        <div class="card-body">
 
-                        <div class="row">
-                            <div class="col-md-6 col-12">
-                                <label for="AdminPassword">
-                                    @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyName"):
-                                </label>
-                                <input asp-for="CompanyName" class="form-control"/>
+                            <div class="row">
+                                <div class="col-md-6 col-12">
+                                    <label for="AdminPassword">
+                                        @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyName"):
+                                    </label>
+                                    <input asp-for="CompanyName" class="form-control"/>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="ConfirmPassword">
+                                        @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyAddress"):
+                                    </label>
+                                    <input asp-for="CompanyAddress" class="form-control"/>
+                                </div>
                             </div>
-                            <div class="col-md-6">
-                                <label for="ConfirmPassword">
-                                    @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyAddress"):
-                                </label>
-                                <input asp-for="CompanyAddress" class="form-control"/>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6 col-12">
-                                <label for="AdminPassword">
-                                    @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyPhoneNumber"):
-                                </label>
-                                <input asp-for="CompanyPhoneNumber" class="form-control"/>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="ConfirmPassword">
-                                    @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyEmail"):
-                                </label>
-                                <input asp-for="CompanyEmail" class="form-control"/>
+                            <div class="row">
+                                <div class="col-md-6 col-12">
+                                    <label for="AdminPassword">
+                                        @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyPhoneNumber"):
+                                    </label>
+                                    <input asp-for="CompanyPhoneNumber" class="form-control"/>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="ConfirmPassword">
+                                        @LocalizedService.GetResource(Model.SelectedLanguage, "CompanyEmail"):
+                                    </label>
+                                    <input asp-for="CompanyEmail" class="form-control"/>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                }
                 <div class="card">
                     <h3 class="card-header">
                         @LocalizedService.GetResource(Model.SelectedLanguage, "StoreInformation")
                     </h3>
                     <div class="card-body">
+                        @if (Model.SetupCodeRequired)
+                        {
+                            <label for="SetupCode" class="col-form-label">
+                                @LocalizedService.GetResource(Model.SelectedLanguage, "SetupCode"):
+                            </label>
+                            <input asp-for="SetupCode" class="form-control" autocomplete="off" aria-describedby="SetupCodeHint" required/>
+                            <small id="SetupCodeHint" class="form-text text-muted">@LocalizedService.GetResource(Model.SelectedLanguage, "SetupCodeHint")</small>
+                        }
                         <label for="AdminEmail" class="col-form-label">
                             @LocalizedService.GetResource(Model.SelectedLanguage, "AdminEmail"):
                         </label>
@@ -108,24 +119,20 @@
                         </div>
                     </div>
                 </div>
-                <div class="card">
-                    <h3 class="card-header">
-                        @LocalizedService.GetResource(Model.SelectedLanguage, "DataProvider")
-                    </h3>
-                    <div class="card-body">
-                        @Html.DropDownList("DataProvider", Model.AvailableProviders, new { @class = "custom-select", onchange = "DataProviderChange(this.value);" })
-                    </div>
-                </div>
-                @if (Model.SkipConnection)
+                @if (!Model.SkipConnection)
                 {
                     <div class="card">
                         <h3 class="card-header">
-                        @LocalizedService.GetResource(Model.SelectedLanguage, "Collation")
+                            @LocalizedService.GetResource(Model.SelectedLanguage, "DataProvider")
                         </h3>
                         <div class="card-body">
-                            @Html.DropDownList("Collation", Model.AvailableCollation, new { @class = "custom-select" })
-                        </div>                    
+                            @Html.DropDownList("DataProvider", Model.AvailableProviders, new { @class = "custom-select", onchange = "DataProviderChange(this.value);" })
+                        </div>
                     </div>
+                }
+                else
+                {
+                    <input type="hidden" asp-for="Collation"/>
                 }
                 @if (!Model.DisableSampleDataOption)
                 {
@@ -208,9 +215,12 @@
                 <input class="btn btn-success" type="button" id="installation" name="installation" value="@LocalizedService.GetResource(Model.SelectedLanguage, "Install")" style="width: 100px;"/>
             </div>
             <div class="col-6 text-right">
-                <a class="btn btn-secondary" href="@Url.Action("RestartInstall", "Install")" title="@LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallationTooltip")">
-                    @LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallation")
-                </a>
+                @if (!Model.SetupCodeRequired)
+                {
+                    <a class="btn btn-secondary" href="@Url.RouteUrl("InstallRestart")" title="@LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallationTooltip")">
+                        @LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallation")
+                    </a>
+                }
             </div>
         </div>
         <div class="throbber">

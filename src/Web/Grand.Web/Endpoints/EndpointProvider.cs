@@ -837,5 +837,10 @@ public class EndpointProvider : IEndpointProvider
 
         endpointRouteBuilder.MapControllerRoute("InstallChangeLanguage", "installchangelanguage",
             new { controller = "Install", action = "ChangeLanguage" });
+
+        //with a configured connection the general routes are there before the installation, but they need a store
+        if (DataSettingsManager.DatabaseIsInstalled())
+            endpointRouteBuilder.MapControllerRoute("InstallRestart", "installrestart",
+                new { controller = "Install", action = "RestartInstall" });
     }
 }

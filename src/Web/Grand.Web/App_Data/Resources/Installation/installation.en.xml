@@ -104,6 +104,15 @@
   <LocaleResource Name="RestartInstallationTooltip">
     <Value>Click to restart the installation process (clear all cached values)</Value>
   </LocaleResource>
+  <LocaleResource Name="SetupCode">
+    <Value>Setup code</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeHint">
+    <Value>The code set by whoever prepared this server. It confirms that the server is yours</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeWrong">
+    <Value>The setup code is wrong</Value>
+  </LocaleResource>
   <LocaleResource Name="SetupFailed">
     <Value>Setup failed: {0}</Value>
   </LocaleResource>

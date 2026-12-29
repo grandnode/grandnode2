@@ -1,4 +1,5 @@
 ﻿using Grand.Data;
+using Grand.Domain.Common;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Plugins;
@@ -14,6 +15,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Grand.Module.Installer.Controllers;
 
@@ -55,6 +58,41 @@ public class InstallController : Controller
 
     #region Methods
 
+    /// <summary>
+    ///     The connection string comes from the configuration (an environment variable for example), so the form
+    ///     asks for nothing about the database
+    /// </summary>
+    private bool ConnectionConfigured => !string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]);
+
+    /// <summary>
+    ///     A server open to the internet before the installation can ask for a code only its owner knows, so nobody
+    ///     else takes the store over. Empty asks for nothing
+    /// </summary>
+    private bool SetupCodeRequired => !string.IsNullOrEmpty(_configuration[SettingsConstants.InstallerSetupCode]);
+
+    private bool IsSetupCodeValid(string? setupCode)
+    {
+        if (!SetupCodeRequired) return true;
+        if (string.IsNullOrWhiteSpace(setupCode)) return false;
+
+        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(setupCode.Trim()),
+            Encoding.UTF8.GetBytes(_configuration[SettingsConstants.InstallerSetupCode]!.Trim()));
+    }
+
+    /// <summary>
+    ///     A configured connection string is there before the installation, so then the database has to tell, by the
+    ///     version InstallUrlMiddleware looks for
+    /// </summary>
+    private async Task<bool> IsInstalled()
+    {
+        if (!DataSettingsManager.DatabaseIsInstalled()) return false;
+        if (!ConnectionConfigured) return true;
+
+        var repository = HttpContext.RequestServices.GetRequiredService<IRepository<GrandNodeVersion>>();
+        var query = repository.Table;
+        return await repository.FirstOrDefaultAsync(query) != null;
+    }
+
     protected virtual string? GetLanguage()
     {
         HttpContext.Request.Cookies.TryGetValue(LANGUAGE_COOKIE_NAME, out var language);
@@ -77,10 +115,8 @@ public class InstallController : Controller
             ConfirmPassword = ""
         };
 
-        if (!string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]))
-        {
-            model.SkipConnection = true;
-        }
+        model.SkipConnection = ConnectionConfigured;
+        model.SetupCodeRequired = SetupCodeRequired;
 
         model.AvailableProviders = Enum.GetValues(typeof(DbProvider)).Cast<DbProvider>().Select(v => new SelectListItem {
             Text = v.ToString(),
@@ -112,6 +148,10 @@ public class InstallController : Controller
                 Text = col.Name,
                 Selected = installationLocalizedService.GetCurrentLanguage().Code == col.Value
             });
+
+        //the short form has no collation list: sort by the rules of the language it is shown in
+        if (model.SkipConnection)
+            model.Collation ??= model.AvailableCollation.FirstOrDefault(x => x.Value == model.SelectedLanguage)?.Value;
 
         return model;
     }
@@ -213,10 +253,21 @@ public class InstallController : Controller
 
         var locService = HttpContext.RequestServices.GetRequiredService<IInstallationLocalizedService>();
 
+        //before anything else: without the code the form must not even connect to a posted server
+        if (!IsSetupCodeValid(model.SetupCode))
+        {
+            ModelState.AddModelError("", locService.GetResource(GetLanguage(), "SetupCodeWrong"));
+            return View(PrepareModel(model));
+        }
+
         if (model.DatabaseConnectionString != null)
             model.DatabaseConnectionString = model.DatabaseConnectionString.Trim();
 
-        var connectionString = !string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]) ?
+        //the provider belongs to the configured connection, the form does not ask for it
+        if (ConnectionConfigured)
+            model.DataProvider = DataSettingsManager.Instance.LoadSettings().DbProvider;
+
+        var connectionString = ConnectionConfigured ?
             _configuration[SettingsConstants.ConnectionStrings]:
             BuildConnectionString(locService, model);            
 
@@ -230,7 +281,7 @@ public class InstallController : Controller
                 ConnectionString = connectionString,
                 DbProvider = model.DataProvider
             };
-            if (string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]))
+            if (!ConnectionConfigured)
             {
                 await DataSettingsManager.Instance.SaveSettings(settings);
                 DataSettingsManager.Instance.LoadSettings(true);
@@ -287,9 +338,9 @@ public class InstallController : Controller
         return View(PrepareModel(model));
     }
 
-    public virtual IActionResult ChangeLanguage(string language)
+    public virtual async Task<IActionResult> ChangeLanguage(string language)
     {
-        if (DataSettingsManager.DatabaseIsInstalled())
+        if (await IsInstalled())
             return RedirectToRoute("HomePage");
 
         var cookieOptions = new CookieOptions {
@@ -304,10 +355,14 @@ public class InstallController : Controller
         return RedirectToAction("Index", "Install");
     }
 
-    public virtual IActionResult RestartInstall()
+    public virtual async Task<IActionResult> RestartInstall()
     {
-        if (DataSettingsManager.DatabaseIsInstalled())
+        if (await IsInstalled())
             return RedirectToRoute("HomePage");
+
+        //a visitor without the code must not stop the installation of the owner
+        if (SetupCodeRequired)
+            return RedirectToAction("Index", "Install");
 
         //stop application
         _applicationLifetime.StopApplication();
