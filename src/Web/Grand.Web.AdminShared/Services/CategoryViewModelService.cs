@@ -63,6 +63,12 @@ public class CategoryViewModelService : ICategoryViewModelService
         _enumTranslationService = enumTranslationService;
     }
 
+    /// <summary>
+    ///     The discounts the form lists and the save may change: those of the panel's store, all of them without one
+    /// </summary>
+    private Task<IList<Discount>> GetFormDiscounts(string? storeId) =>
+        _discountService.GetDiscountsQuery(DiscountType.AssignedToCategories, storeId);
+
     public virtual async Task<CategoryListModel> PrepareCategoryListModel(string? storeId)
     {
         var model = new CategoryListModel();
@@ -126,12 +132,12 @@ public class CategoryViewModelService : ICategoryViewModelService
         return model;
     }
 
-    public async Task<Category> InsertCategoryModel(CategoryModel model)
+    public async Task<Category> InsertCategoryModel(CategoryModel model, string? storeId)
     {
         var category = model.ToEntity();
         //a picture is uploaded once the record is saved, so a new record never points at an existing one
         category.PictureId = "";
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCategories);
+        var allDiscounts = await GetFormDiscounts(storeId);
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
                 category.AppliedDiscounts.Add(discount.Id);
@@ -146,7 +152,8 @@ public class CategoryViewModelService : ICategoryViewModelService
         return category;
     }
 
-    public virtual async Task<Category> UpdateCategoryModel(Category category, CategoryModel model)
+    public virtual async Task<Category> UpdateCategoryModel(Category category, CategoryModel model,
+        string? storeId)
     {
         var prevPictureId = category.PictureId;
         category = model.ToEntity(category);
@@ -157,7 +164,7 @@ public class CategoryViewModelService : ICategoryViewModelService
         category.SeName = await _seNameService.ValidateSeName(category, model.SeName, category.Name, true);
 
         //discounts
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCategories);
+        var allDiscounts = await GetFormDiscounts(storeId);
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
             {
@@ -307,7 +314,7 @@ public class CategoryViewModelService : ICategoryViewModelService
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        model.AvailableDiscounts = (await _discountService.GetDiscountsQuery(DiscountType.AssignedToCategories, storeId))
+        model.AvailableDiscounts = (await GetFormDiscounts(storeId))
             .Select(d => d.ToModel())
             .ToList();
 

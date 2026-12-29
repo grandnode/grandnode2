@@ -92,7 +92,7 @@ public abstract class BaseCategoryController(
         if (ModelState.IsValid)
         {
             if (scope.DefaultStoreId is not null) model.Stores = [scope.DefaultStoreId];
-            var category = await categoryViewModelService.InsertCategoryModel(model);
+            var category = await categoryViewModelService.InsertCategoryModel(model, scope.DefaultStoreId);
             Success(translationService.GetResource("Admin.Catalog.Categories.Added"));
             return continueEditing ? RedirectToAction("Edit", new { id = category.Id }) : RedirectToAction("List");
         }
@@ -148,7 +148,7 @@ public abstract class BaseCategoryController(
                 model.CustomerGroups = category.CustomerGroups.ToArray();
             }
 
-            category = await categoryViewModelService.UpdateCategoryModel(category, model);
+            category = await categoryViewModelService.UpdateCategoryModel(category, model, scope.DefaultStoreId);
             Success(translationService.GetResource("Admin.Catalog.Categories.Updated"));
             if (continueEditing)
             {
