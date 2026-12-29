@@ -166,4 +166,14 @@ public class LiteDBContextTests
 
         Assert.AreEqual(1, _context.TextSearch(_repository, "phone").Count());
     }
+
+    [TestMethod]
+    public async Task GetTableNames_ListsTheCollections()
+    {
+        Assert.IsEmpty(await _context.GetTableNames());
+
+        await _repository.InsertAsync(new SampleCollection { Count = 1 });
+
+        CollectionAssert.AreEqual(new[] { nameof(SampleCollection) }, (await _context.GetTableNames()).ToArray());
+    }
 }

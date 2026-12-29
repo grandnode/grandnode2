@@ -274,8 +274,12 @@ public partial class InstallationService : IInstallationService
     {
         defaultUserEmail = defaultUserEmail.ToLower();
 
-        await CreateTables(collation);
-        await InstallVersion();
+        var dataSettings = DataSettingsManager.Instance.LoadSettings(true);
+        var dbContext = GetDatabaseContext(dataSettings);
+
+        await UnfinishedInstallation.Start(dbContext,
+            _serviceProvider.GetRequiredService<IRepository<InstallationMark>>());
+        await CreateTables(dbContext, dataSettings, collation);
         await InstallMenuAdminSiteMap();
         await InstallStores(httpscheme, host, companyName, companyAddress, companyPhoneNumber, companyEmail);
         await InstallMeasures();
@@ -323,6 +327,10 @@ public partial class InstallationService : IInstallationService
             await InstallAffiliates();
             await InstallOrderTags();
         }
+
+        await UnfinishedInstallation.Finish(dbContext);
+        //the last step: a database with a version is taken for an installed store
+        await InstallVersion();
     }
 
     #endregion
@@ -1063,18 +1071,24 @@ public partial class InstallationService : IInstallationService
         //}
     }
 
-    private async Task CreateTables(string? local)
+    private IDatabaseContext GetDatabaseContext(DataSettings dataSettings)
+    {
+        //a second LiteDatabase on the same file fails on its lock, so LiteDB uses the context over the shared one
+        if (dataSettings.DbProvider == DbProvider.LiteDB)
+            return _serviceProvider.GetRequiredService<IDatabaseContext>();
+
+        var configuration = _serviceProvider.GetRequiredService<IConfiguration>();
+        return _serviceProvider.GetRequiredService<IDatabaseFactoryContext>()
+            .GetDatabaseContext(configuration[SettingsConstants.ConnectionStrings]);
+    }
+
+    private async Task CreateTables(IDatabaseContext dbContext, DataSettings dataSettings, string? local)
     {
         try
         {
-            var configuration = _serviceProvider.GetRequiredService<IConfiguration>();
-            var dataSettings = DataSettingsManager.Instance.LoadSettings(true);
-            IDatabaseContext dbContext;
-            //LiteDB has no tables to create, and a second LiteDatabase on the same file fails on its lock - the
-            //context over the shared one creates only the unique indexes
+            //LiteDB has no tables to create, only the unique indexes
             if (dataSettings.DbProvider != DbProvider.LiteDB)
             {
-                dbContext = _serviceProvider.GetRequiredService<IDatabaseFactoryContext>().GetDatabaseContext(configuration[SettingsConstants.ConnectionStrings]);
                 //no collation chosen: the collections are created on the first write, with the server's default
                 if (!string.IsNullOrEmpty(local))
                 {
@@ -1087,10 +1101,6 @@ public partial class InstallationService : IInstallationService
                 }
 
                 await CreateIndexes(dbContext, dataSettings);
-            }
-            else
-            {
-                dbContext = _serviceProvider.GetRequiredService<IDatabaseContext>();
             }
 
             await UniqueIndexes.Create(dbContext, _serviceProvider);

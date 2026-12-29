@@ -7,6 +7,7 @@ using Grand.Infrastructure.Plugins;
 using Grand.Module.Installer.Controllers;
 using Grand.Module.Installer.Interfaces;
 using Grand.Module.Installer.Models;
+using Grand.Module.Installer.Services;
 using Grand.Module.Installer.Utilities;
 using Grand.SharedKernel.Extensions;
 using Microsoft.AspNetCore.Http;
@@ -54,6 +55,7 @@ public class InstallControllerTests
 
         //an installed database ends the post before anything is written
         _databaseMock.Setup(x => x.DatabaseExist()).ReturnsAsync(true);
+        _databaseMock.Setup(x => x.GetTableNames()).ReturnsAsync([nameof(GrandNodeVersion)]);
         _databaseFactoryMock.Setup(x => x.GetDatabaseContext(It.IsAny<string>(), It.IsAny<DbProvider?>()))
             .Returns(_databaseMock.Object);
 
@@ -365,6 +367,40 @@ public class InstallControllerTests
         Assert.IsFalse(model.Installed);
         CollectionAssert.AreEqual(new[] { "SetupFailed" }, Errors(controller));
         _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task IndexPost_AfterAnUnfinishedInstallation_InstallsAgain()
+    {
+        DatabaseIsEmpty();
+        _databaseMock.Setup(x => x.DatabaseExist()).ReturnsAsync(true);
+        _databaseMock.Setup(x => x.GetTableNames()).ReturnsAsync([nameof(GrandNodeVersion), nameof(InstallationMark)]);
+
+        var model = Model(await CreateController(ConfiguredConnection).Index(PostedModel()));
+
+        Assert.IsTrue(model.Installed);
+    }
+
+    //a proxy may give up on the first request, and its visitor sends the form again
+    [TestMethod]
+    public async Task IndexPost_WhileAnInstallationRuns_DoesNotStartAnother()
+    {
+        DatabaseIsEmpty();
+        var installation = new TaskCompletionSource();
+        _installationServiceMock.SetReturnsDefault<Task>(installation.Task);
+        var first = CreateController(ConfiguredConnection).Index(PostedModel());
+        var controller = CreateController(ConfiguredConnection);
+
+        var second = controller.Index(PostedModel());
+        installation.SetResult();
+
+        Assert.IsFalse(Model(await second).Installed);
+        CollectionAssert.AreEqual(new[] { "InstallationRunning" }, Errors(controller));
+        Assert.IsTrue(Model(await first).Installed);
+        Assert.HasCount(1, _installationServiceMock.Invocations);
+
+        //the next one is free to start
+        Assert.IsTrue(Model(await CreateController(ConfiguredConnection).Index(PostedModel())).Installed);
     }
 
     //the default response feature drops the callbacks

@@ -5,6 +5,7 @@ using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Plugins;
 using Grand.Module.Installer.Interfaces;
 using Grand.Module.Installer.Models;
+using Grand.Module.Installer.Services;
 using Grand.SharedKernel.Extensions;
 using Grand.SharedKernel;
 using Microsoft.AspNetCore.Http;
@@ -35,6 +36,11 @@ public class InstallController : Controller
     ///     Cookie name to language for the installation page
     /// </summary>
     private const string LANGUAGE_COOKIE_NAME = ".Grand.installation.lang";
+
+    /// <summary>
+    ///     One installation at a time: another one would remove the tables of the one that runs
+    /// </summary>
+    private static readonly SemaphoreSlim InstallationLock = new(1, 1);
 
     #endregion
 
@@ -249,7 +255,7 @@ public class InstallController : Controller
                 if (model.DataProvider != DbProvider.LiteDB)
                 {
                     var mdb = HttpContext.RequestServices.GetRequiredService<IDatabaseFactoryContext>().GetDatabaseContext(connectionString, DbProvider.MongoDB);
-                    if (await mdb.DatabaseExist())
+                    if (await mdb.DatabaseExist() && !await UnfinishedInstallation.IsLeftIn(mdb))
                         ModelState.AddModelError("",
                             locService.GetResource(model.SelectedLanguage, "AlreadyInstalled"));
                 }
@@ -278,6 +284,24 @@ public class InstallController : Controller
             return View(PrepareModel(model));
         }
 
+        if (!await InstallationLock.WaitAsync(0))
+        {
+            ModelState.AddModelError("", locService.GetResource(GetLanguage(), "InstallationRunning"));
+            return View(PrepareModel(model));
+        }
+
+        try
+        {
+            return await Install(model, locService);
+        }
+        finally
+        {
+            InstallationLock.Release();
+        }
+    }
+
+    private async Task<IActionResult> Install(InstallModel model, IInstallationLocalizedService locService)
+    {
         if (model.DatabaseConnectionString != null)
             model.DatabaseConnectionString = model.DatabaseConnectionString.Trim();
 

@@ -161,6 +161,9 @@
   <LocaleResource Name="WindowsAuthentication">
     <Value>Użyj zintegrowane uwierzytelniania Windows</Value>
   </LocaleResource>
+  <LocaleResource Name="InstallationRunning">
+    <Value>Instalacja już trwa. Odczekaj kilka minut i odśwież stronę.</Value>
+  </LocaleResource>
   <LocaleResource Name="InstalledRestarting">
     <Value>Sklep został zainstalowany. Aplikacja uruchamia się ponownie, za chwilę sklep otworzy się w tym oknie.</Value>
   </LocaleResource>

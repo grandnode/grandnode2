@@ -23,6 +23,11 @@ public class LiteDBContext : IDatabaseContext
         return await Task.FromResult(_database.CollectionExists(nameof(GrandNodeVersion)));
     }
 
+    public Task<IList<string>> GetTableNames()
+    {
+        return Task.FromResult<IList<string>>(_database.GetCollectionNames().ToList());
+    }
+
     public Task CreateTable(string name, string collation)
     {
         //Not supported by LiteDB

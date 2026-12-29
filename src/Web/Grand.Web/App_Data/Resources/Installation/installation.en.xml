@@ -167,6 +167,9 @@
   <LocaleResource Name="WindowsAuthentication">
     <Value>Use integrated Windows authentication</Value>
   </LocaleResource>
+  <LocaleResource Name="InstallationRunning">
+    <Value>An installation is already running. Wait a few minutes and refresh the page.</Value>
+  </LocaleResource>
   <LocaleResource Name="InstalledRestarting">
     <Value>The store has been installed. The application is restarting, and the store will open here in a moment.</Value>
   </LocaleResource>

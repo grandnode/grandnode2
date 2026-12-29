@@ -266,3 +266,7 @@ The application has to be restarted after the installation. Set `Installer__Rest
 itself when the installation is done; the page then waits for the application and opens the store. The application only
 stops, so use the setting where something starts it again, also after a normal exit: a container with
 `--restart unless-stopped` (`on-failure` is not enough), or a systemd service with `Restart=always`.
+
+When an installation fails or is stopped halfway, open `/install` and install again: what the unfinished one left in
+the database is removed first. A database that already holds a store, or tables of the same names from another
+application, is never touched.
