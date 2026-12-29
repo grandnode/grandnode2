@@ -219,4 +219,22 @@ public class CancelOrderCommandHandlerTests
 
         _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
     }
+
+    //a tab opened before the order was deleted: deleting it gave everything back already
+    [TestMethod]
+    public async Task Handle_StoredOrderDeletedMeanwhile_NothingGivenBackTwice()
+    {
+        var order = new Order { Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending };
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
+        _orderServiceMock.Setup(c => c.GetOrderById("id")).ReturnsAsync(new Order {
+            Id = "id", OrderStatusId = (int)OrderStatusSystem.Pending, Deleted = true
+        });
+
+        var result = await _handler.Handle(new CancelOrderCommand { Order = order }, default);
+
+        Assert.IsFalse(result);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
 }
