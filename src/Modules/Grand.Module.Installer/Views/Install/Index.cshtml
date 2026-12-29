@@ -207,7 +207,7 @@
                 <input class="btn btn-success" type="button" id="installation" name="installation" value="@LocalizedService.GetResource(Model.SelectedLanguage, "Install")" style="width: 100px;"/>
             </div>
             <div class="col-6 text-right">
-                <a class="btn btn-secondary" href="@Url.Action("RestartInstall", "Install")" title="@LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallationTooltip")">
+                <a class="btn btn-secondary" href="@Url.RouteUrl("InstallRestart")" title="@LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallationTooltip")">
                     @LocalizedService.GetResource(Model.SelectedLanguage, "RestartInstallation")
                 </a>
             </div>

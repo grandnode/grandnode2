@@ -1,4 +1,5 @@
 ﻿using Grand.Data;
+using Grand.Domain.Common;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Plugins;
@@ -60,6 +61,20 @@ public class InstallController : Controller
     ///     asks for nothing about the database
     /// </summary>
     private bool ConnectionConfigured => !string.IsNullOrEmpty(_configuration[SettingsConstants.ConnectionStrings]);
+
+    /// <summary>
+    ///     A configured connection string is there before the installation, so then the database has to tell, by the
+    ///     version InstallUrlMiddleware looks for
+    /// </summary>
+    private async Task<bool> IsInstalled()
+    {
+        if (!DataSettingsManager.DatabaseIsInstalled()) return false;
+        if (!ConnectionConfigured) return true;
+
+        var repository = HttpContext.RequestServices.GetRequiredService<IRepository<GrandNodeVersion>>();
+        var query = repository.Table;
+        return await repository.FirstOrDefaultAsync(query) != null;
+    }
 
     protected virtual string? GetLanguage()
     {
@@ -298,9 +313,9 @@ public class InstallController : Controller
         return View(PrepareModel(model));
     }
 
-    public virtual IActionResult ChangeLanguage(string language)
+    public virtual async Task<IActionResult> ChangeLanguage(string language)
     {
-        if (DataSettingsManager.DatabaseIsInstalled())
+        if (await IsInstalled())
             return RedirectToRoute("HomePage");
 
         var cookieOptions = new CookieOptions {
@@ -315,9 +330,9 @@ public class InstallController : Controller
         return RedirectToAction("Index", "Install");
     }
 
-    public virtual IActionResult RestartInstall()
+    public virtual async Task<IActionResult> RestartInstall()
     {
-        if (DataSettingsManager.DatabaseIsInstalled())
+        if (await IsInstalled())
             return RedirectToRoute("HomePage");
 
         //stop application

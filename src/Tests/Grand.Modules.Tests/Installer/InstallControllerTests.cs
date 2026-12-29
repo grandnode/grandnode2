@@ -1,5 +1,6 @@
 using System.Reflection;
 using Grand.Data;
+using Grand.Domain.Common;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
 using Grand.Module.Installer.Controllers;
@@ -34,12 +35,14 @@ public class InstallControllerTests
     private readonly Mock<IDatabaseFactoryContext> _databaseFactoryMock = new();
     private readonly Mock<IInstallationService> _installationServiceMock = new();
     private readonly Mock<IInstallationLocalizedService> _localizedServiceMock = new();
+    private readonly Mock<IHostApplicationLifetime> _applicationLifetimeMock = new();
+    private readonly Mock<IRepository<GrandNodeVersion>> _versionRepositoryMock = new();
 
     public InstallControllerTests()
     {
         _previousSettings = InstanceField.GetValue(null);
         InstanceField.SetValue(null, null);
-        DataSettingsManager.Initialize(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.cfg"));
+        DataSettingsManager.Initialize(Path.Join(Path.GetTempPath(), $"{Guid.NewGuid()}.cfg"));
 
         //an installed database ends the post before anything is written
         var databaseMock = new Mock<IDatabaseContext>();
@@ -83,12 +86,13 @@ public class InstallControllerTests
                 .AddSingleton(_localizedServiceMock.Object)
                 .AddSingleton(_databaseFactoryMock.Object)
                 .AddSingleton(_installationServiceMock.Object)
+                .AddSingleton(_versionRepositoryMock.Object)
                 .BuildServiceProvider()
         };
         if (language != null)
             httpContext.Request.Headers.AcceptLanguage = language;
 
-        return new InstallController(new Mock<ICacheBase>().Object, new Mock<IHostApplicationLifetime>().Object,
+        return new InstallController(new Mock<ICacheBase>().Object, _applicationLifetimeMock.Object,
             new DatabaseConfig(), configuration, NullLogger<InstallController>.Instance) {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
             Url = new Mock<IUrlHelper>().Object,
@@ -185,5 +189,62 @@ public class InstallControllerTests
         var model = Model(await CreateController(ConfiguredConnection).Index(posted));
 
         Assert.AreEqual("pl", model.Collation);
+    }
+
+    //the version the installation writes to the database
+    private void DatabaseHoldsAnInstallation()
+    {
+        _versionRepositoryMock.Setup(x => x.FirstOrDefaultAsync(It.IsAny<IQueryable<GrandNodeVersion>>(),
+            It.IsAny<CancellationToken>())).ReturnsAsync(new GrandNodeVersion());
+    }
+
+    private static string LanguageCookie(InstallController controller)
+    {
+        return controller.Response.Headers.SetCookie.ToString();
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(ConfiguredConnection)]
+    public async Task ChangeLanguage_WhenNotInstalled_KeepsTheLanguageAndReturnsToTheForm(string? configuredConnection)
+    {
+        var controller = CreateController(configuredConnection);
+
+        var result = await controller.ChangeLanguage("pl");
+
+        Assert.AreEqual("Index", ((RedirectToActionResult)result).ActionName);
+        Assert.Contains(".Grand.installation.lang=pl", LanguageCookie(controller));
+    }
+
+    [TestMethod]
+    public async Task ChangeLanguage_WhenInstalled_GoesToTheHomePage()
+    {
+        DatabaseHoldsAnInstallation();
+        var controller = CreateController(ConfiguredConnection);
+
+        var result = await controller.ChangeLanguage("pl");
+
+        Assert.AreEqual("HomePage", ((RedirectToRouteResult)result).RouteName);
+        Assert.AreEqual("", LanguageCookie(controller));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(ConfiguredConnection)]
+    public async Task RestartInstall_WhenNotInstalled_StopsTheApplication(string? configuredConnection)
+    {
+        await CreateController(configuredConnection).RestartInstall();
+
+        _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task RestartInstall_WhenInstalled_LeavesTheApplicationRunning()
+    {
+        DatabaseHoldsAnInstallation();
+
+        await CreateController(ConfiguredConnection).RestartInstall();
+
+        _applicationLifetimeMock.Verify(x => x.StopApplication(), Times.Never);
     }
 }
