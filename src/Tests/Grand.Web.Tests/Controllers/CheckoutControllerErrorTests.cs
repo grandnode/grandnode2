@@ -172,6 +172,44 @@ public class CheckoutControllerErrorTests
         AssertRefusalLogged(nameof(CheckoutController.SavePaymentMethod), activity);
     }
 
+    [TestMethod]
+    [DataRow(nameof(CheckoutController.SaveBilling))]
+    [DataRow(nameof(CheckoutController.SaveShipping))]
+    [DataRow(nameof(CheckoutController.SaveShippingMethod))]
+    [DataRow(nameof(CheckoutController.SavePaymentMethod))]
+    [DataRow(nameof(CheckoutController.SavePaymentInfo))]
+    [DataRow(nameof(CheckoutController.ConfirmOrder))]
+    [DataRow(nameof(CheckoutController.CompleteRedirectionPayment))]
+    public async Task AbortedRequest_IsLeftToTheExceptionHandler_AndIsNotAnError(string step)
+    {
+        var aborted = new OperationCanceledException();
+        _cartService.Setup(s => s.GetShoppingCart(It.IsAny<Customer>(), "s1", It.IsAny<ShoppingCartType[]>()))
+            .ThrowsAsync(aborted);
+        _paymentService.Setup(p => p.PostRedirectPayment(It.IsAny<PaymentTransaction>())).ThrowsAsync(aborted);
+        _controller.HttpContext.RequestAborted = new CancellationToken(true);
+        using var activity = new Activity("request").Start();
+
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => Invoke(step));
+
+        Assert.AreEqual(0, _logger.Invocations.Count);
+        Assert.AreEqual(ActivityStatusCode.Unset, activity.Status);
+    }
+
+    [TestMethod]
+    public async Task CancellationOfSomethingElse_IsAnUnexpectedError()
+    {
+        //a call that ran out of time, while the customer is still waiting for the answer
+        var failure = new TaskCanceledException();
+        _cartService.Setup(s => s.GetShoppingCart(It.IsAny<Customer>(), "s1", It.IsAny<ShoppingCartType[]>()))
+            .ThrowsAsync(failure);
+        using var activity = new Activity("request").Start();
+
+        var result = await _controller.ConfirmOrder("");
+
+        AssertError(GenericMessage, result);
+        AssertFailureRecorded(nameof(CheckoutController.ConfirmOrder), failure, activity);
+    }
+
     private Task<IActionResult> Invoke(string step)
     {
         return step switch {
@@ -186,6 +224,7 @@ public class CheckoutControllerErrorTests
             nameof(CheckoutController.SavePaymentInfo) =>
                 _controller.SavePaymentInfo(new Dictionary<string, string>()),
             nameof(CheckoutController.ConfirmOrder) => _controller.ConfirmOrder(""),
+            nameof(CheckoutController.CompleteRedirectionPayment) => _controller.CompleteRedirectionPayment("t1"),
             _ => throw new ArgumentOutOfRangeException(nameof(step))
         };
     }

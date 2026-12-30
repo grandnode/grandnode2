@@ -289,7 +289,7 @@ public class CheckoutController : BasePublicController
             //load next step
             return await LoadStepAfterShippingMethod(cart);
         }
-        catch (Exception exc)
+        catch (Exception exc) when (!IsRequestAborted(exc))
         {
             return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SaveBilling)) });
         }
@@ -465,7 +465,7 @@ public class CheckoutController : BasePublicController
                 goto_section = "billing"
             });
         }
-        catch (Exception exc)
+        catch (Exception exc) when (!IsRequestAborted(exc))
         {
             return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SaveShipping)) });
         }
@@ -544,7 +544,7 @@ public class CheckoutController : BasePublicController
             var message = string.Join(", ", warnings.ToArray());
             return Json(new { error = 1, message });
         }
-        catch (Exception exc)
+        catch (Exception exc) when (!IsRequestAborted(exc))
         {
             return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SaveShippingMethod)) });
         }
@@ -631,7 +631,7 @@ public class CheckoutController : BasePublicController
 
             return await LoadStepAfterPaymentMethod(paymentMethodInst, cart);
         }
-        catch (Exception exc)
+        catch (Exception exc) when (!IsRequestAborted(exc))
         {
             return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SavePaymentMethod)) });
         }
@@ -686,7 +686,7 @@ public class CheckoutController : BasePublicController
                 warnings = warnings.ToArray()
             });
         }
-        catch (Exception exc)
+        catch (Exception exc) when (!IsRequestAborted(exc))
         {
             return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SavePaymentInfo)) });
         }
@@ -802,7 +802,7 @@ public class CheckoutController : BasePublicController
                 goto_section = "confirm_order"
             });
         }
-        catch (Exception exc)
+        catch (Exception exc) when (!IsRequestAborted(exc))
         {
             return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(ConfirmOrder)) });
         }
@@ -848,7 +848,7 @@ public class CheckoutController : BasePublicController
             
             return RedirectToRoute("CheckoutCompleted", new { orderId = order.Id });
         }
-        catch (Exception exc)
+        catch (Exception exc) when (!IsRequestAborted(exc))
         {
             return Content(CheckoutFailureMessage(exc, nameof(CompleteRedirectionPayment)));
         }
