@@ -59,6 +59,14 @@ public class SettingController(
         await cacheBase.Clear();
     }
 
+    //a value that did not bind is left at its default in the model: saving it would overwrite the stored setting
+    private async Task<IActionResult> RejectedSettings(string action)
+    {
+        Error(ModelState);
+        await SaveSelectedTabIndex();
+        return RedirectToAction(action);
+    }
+
     public async Task<IActionResult> Content()
     {
         //load settings for a chosen store scope
@@ -79,6 +87,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Content(ContentSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Content");
+
         var storeScope = await GetActiveStore();
         //blog
         var blogSettings = await settingService.LoadSetting<BlogSettings>(storeScope);
@@ -120,6 +130,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Vendor(VendorSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Vendor");
+
         //load settings for a chosen store scope
         var storeScope = await GetActiveStore();
         var vendorSettings = await settingService.LoadSetting<VendorSettings>(storeScope);
@@ -160,6 +172,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Catalog(CatalogSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Catalog");
+
         //load settings for a chosen store scope
         var storeScope = await GetActiveStore();
         var catalogSettings = await settingService.LoadSetting<CatalogSettings>(storeScope);
@@ -565,6 +579,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Media(MediaSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Media");
+
         //load settings for a chosen store scope
         var storeScope = await GetActiveStore();
 
@@ -600,6 +616,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Customer(CustomerSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Customer");
+
         var storeScope = await GetActiveStore();
         var customerSettings = await settingService.LoadSetting<CustomerSettings>(storeScope);
         var addressSettings = await settingService.LoadSetting<AddressSettings>(storeScope);
@@ -687,6 +705,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> GeneralCommon(GeneralCommonSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("GeneralCommon");
+
         //load settings for a chosen store scope
         var storeScope = await GetActiveStore();
 
@@ -766,6 +786,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> AdminSearch(AdminSearchSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("AdminSearch");
+
         var settings = await settingService.LoadSetting<AdminSearchSettings>();
         settings = model.ToEntity(settings);
         await settingService.SaveSetting(settings);
@@ -818,6 +840,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> SystemSetting([FromServices] IMediator mediator, SystemSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("SystemSetting");
+
         //system 
         var settings = await settingService.LoadSetting<SystemSettings>();
         settings.DaysToCancelUnpaidOrder = model.DaysToCancelUnpaidOrder;
