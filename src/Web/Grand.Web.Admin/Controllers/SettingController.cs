@@ -299,10 +299,12 @@ public class SettingController(
 
             //now clear cache
             await ClearCache();
+
+            Success(translationService.GetResource("Admin.Configuration.Updated"));
         }
         else
         {
-            //If we got this far, something failed, redisplay form
+            //nothing is saved, tell why
             foreach (var modelState in ModelState.Values)
                 foreach (var error in modelState.Errors)
                     Error(error.ErrorMessage);
@@ -311,10 +313,6 @@ public class SettingController(
         //selected tab
         await SaveSelectedTabIndex();
 
-        //now clear cache
-        await ClearCache();
-
-        Success(translationService.GetResource("Admin.Configuration.Updated"));
         return RedirectToAction("Sales");
     }
 
