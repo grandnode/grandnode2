@@ -39,6 +39,7 @@ public class MarkAsPaidCommandHandler : IRequestHandler<MarkAsPaidCommand, bool>
         ArgumentNullException.ThrowIfNull(paymentTransaction);
 
         double paid;
+        Order? order;
         //two deliveries of the same gateway event, or one racing staff, would both find the payment still open and
         //both send the order paid: the stored state is checked and changed while no other caller can do the same
         await using (await _resourceLock.Acquire([$"PaymentTransaction:{paymentTransaction.Id}"], cancellationToken))
@@ -63,14 +64,16 @@ public class MarkAsPaidCommandHandler : IRequestHandler<MarkAsPaidCommand, bool>
             paymentTransaction.PaidAmount = paymentTransaction.TransactionAmount;
 
             await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
-        }
-        var order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
-        ArgumentNullException.ThrowIfNull(order);
 
-        order.PaidAmount = paymentTransaction.PaidAmount;
-        order.PaymentStatusId = PaymentStatus.Paid;
-        order.PaidDateUtc = DateTime.UtcNow;
-        await _orderService.UpdateOrder(order);
+            //under the lock as well: a cancel saves the whole order and must not do it from before the payment
+            order = await _orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+            ArgumentNullException.ThrowIfNull(order);
+
+            order.PaidAmount = paymentTransaction.PaidAmount;
+            order.PaymentStatusId = PaymentStatus.Paid;
+            order.PaidDateUtc = DateTime.UtcNow;
+            await _orderService.UpdateOrder(order);
+        }
 
         await _paymentTransactionHistoryService.Record(paymentTransaction, order, PaymentTransactionEntryType.Payment,
             paid, request.CreatedBy, request.Reference, request.Note);

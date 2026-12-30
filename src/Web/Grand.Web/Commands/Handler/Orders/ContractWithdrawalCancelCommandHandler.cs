@@ -17,9 +17,8 @@ public class ContractWithdrawalCancelCommandHandler(IMediator mediator, IOrderSe
         if (!await mediator.Send(new IsContractWithdrawalCancellation { Order = order }, cancellationToken))
             return false;
 
-        //read before the cancellation, which may void the payment: money taken or held
-        var paid = order.PaymentStatusId is PaymentStatus.Authorized or PaymentStatus.Paid
-            or PaymentStatus.PartiallyPaid or PaymentStatus.PartiallyRefunded;
+        //read before the cancellation, which may void the payment
+        var paid = MoneyTakenOrHeld(order);
 
         //the customer's message of a cancellation is the acknowledgement of the withdrawal. False when another caller
         //(a second confirmation sent at the same moment) cancelled the order meanwhile: it is cancelled, and noted once
@@ -31,7 +30,8 @@ public class ContractWithdrawalCancelCommandHandler(IMediator mediator, IOrderSe
         //who declared it, as the return of a withdrawal keeps. Cancelling a payment does not refund what was captured,
         //and some providers neither void an authorization nor let the panel refund a cancelled one
         var note = $"Withdrawal from the contract declared online before shipping by {request.Name} ({request.Email}) - order cancelled";
-        if (paid)
+        //and after it: the cancel reads the stored order, so a payment that arrived meanwhile shows now
+        if (paid || MoneyTakenOrHeld(order))
             note += ". The order was paid or authorized: release the authorization or refund the payment to the customer within 14 days, with the payment provider or offline";
         await orderService.InsertOrderNote(new OrderNote {
             Note = note,
@@ -39,5 +39,11 @@ public class ContractWithdrawalCancelCommandHandler(IMediator mediator, IOrderSe
             OrderId = order.Id
         });
         return true;
+    }
+
+    private static bool MoneyTakenOrHeld(Order order)
+    {
+        return order.PaymentStatusId is PaymentStatus.Authorized or PaymentStatus.Paid
+            or PaymentStatus.PartiallyPaid or PaymentStatus.PartiallyRefunded;
     }
 }

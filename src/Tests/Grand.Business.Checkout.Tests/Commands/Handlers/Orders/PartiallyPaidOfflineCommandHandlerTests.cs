@@ -18,6 +18,7 @@ public class PartiallyPaidOfflineCommandHandlerTests
     private PartiallyPaidOfflineCommandHandler _handler;
     private Mock<IMediator> _mediatorMock;
     private Mock<IOrderService> _orderServiceMock;
+    private readonly InMemoryResourceLock _resourceLock = new();
 
     private Mock<IPaymentTransactionService> _paymentTransactionMock;
     private Mock<IPaymentTransactionHistoryService> _historyMock;
@@ -30,7 +31,7 @@ public class PartiallyPaidOfflineCommandHandlerTests
         _historyMock = new Mock<IPaymentTransactionHistoryService>();
 
         _handler = new PartiallyPaidOfflineCommandHandler(_orderServiceMock.Object, _paymentTransactionMock.Object,
-            _mediatorMock.Object, _historyMock.Object);
+            _mediatorMock.Object, _historyMock.Object, _resourceLock);
     }
 
     [TestMethod]
@@ -97,5 +98,24 @@ public class PartiallyPaidOfflineCommandHandlerTests
 
         Assert.AreEqual(0, transaction.PaidAmount);
         _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
+
+    //a cancel holds this lock from reading the order until its status is saved
+    [TestMethod]
+    public async Task Handle_WaitsForTheLockOfThePaymentTransaction()
+    {
+        var transaction = new PaymentTransaction { Id = "t1", TransactionAmount = 100 };
+        _mediatorMock.Setup(x => x.Send(It.IsAny<CanPartiallyPaidOfflineQuery>(), default)).ReturnsAsync(true);
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order());
+        var held = await _resourceLock.Acquire(["PaymentTransaction:t1"]);
+
+        var handling = _handler.Handle(new PartiallyPaidOfflineCommand { PaymentTransaction = transaction, AmountToPaid = 30 }, default);
+
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        await held.DisposeAsync();
+        await handling;
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(transaction), Times.Once);
+        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
     }
 }

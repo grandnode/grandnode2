@@ -169,7 +169,10 @@ public class OrderController : BasePublicController
 
             return Challenge();
 
-        await _mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true, NotifyStoreOwner = true });
+        //refused when a payment arrived since the order was read: the order page then shows it
+        await _mediator.Send(new CancelOrderCommand {
+            Order = order, NotifyCustomer = true, NotifyStoreOwner = true, OnlyIfUnpaid = true
+        });
 
         return RedirectToRoute("OrderDetails", new { orderId });
     }

@@ -76,6 +76,10 @@ public interface IPaymentProvider : IProvider
     /// <summary>
     ///     Cancel payment transaction
     /// </summary>
+    /// <remarks>
+    ///     Called for a cancelled order while the payment transaction is locked, so do not send a command that
+    ///     registers a payment for it from here
+    /// </remarks>
     /// <param name="paymentTransaction">Payment transaction</param>
     Task CancelPayment(PaymentTransaction paymentTransaction);
 

@@ -8,6 +8,7 @@ using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Data;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
+using Grand.Domain.Shipping;
 using Grand.Mediator;
 using Microsoft.Extensions.Logging;
 
@@ -67,51 +68,29 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
         //give back the stock, the loyalty points and the gift vouchers: the second finds the order cancelled and stops.
         //DeleteOrderCommand takes the same lock, and a deleted order has nothing left to give back either
         await using var _ = await _resourceLock.Acquire([$"OrderCancel:{request.Order.Id}"], cancellationToken);
-        var stored = await _orderService.GetOrderById(request.Order.Id);
-        if (stored != null && (stored.Deleted || stored.OrderStatusId == (int)OrderStatusSystem.Cancelled))
+
+        var order = await CancelAndCloseThePayment(request, cancellationToken);
+        if (order == null)
             return false;
 
-        var shipments = await _shipmentService.GetShipmentsByOrder(request.Order.Id);
-        if (shipments.Any())
-            throw new Exception("Cannot do cancel for order with shipments");
-
-        //Cancel order
-        try
-        {
-            await _mediator.Send(new SetOrderStatusCommand {
-                Order = request.Order,
-                Os = OrderStatusSystem.Cancelled,
-                NotifyCustomer = request.NotifyCustomer,
-                NotifyStoreOwner = request.NotifyStoreOwner
-            }, cancellationToken);
-        }
-        catch (Exception e)
-        {
-            //once the status is saved the order cannot be cancelled again, so a failed e-mail must not stop the steps
-            //below that give back the points, the gift vouchers and the stock
-            stored = await _orderService.GetOrderById(request.Order.Id);
-            if (stored?.OrderStatusId != (int)OrderStatusSystem.Cancelled)
-                throw;
-
-            _logger.LogError(e, "Order {OrderId} is cancelled, but a step after saving its status failed",
-                request.Order.Id);
-        }
+        //the caller goes on with its own copy, which may be from before a payment
+        CopyStatus(order, request.Order);
 
         //add a note
         await _orderService.InsertOrderNote(new OrderNote {
             Note = "Order has been cancelled",
             DisplayToCustomer = false,
-            OrderId = request.Order.Id
+            OrderId = order.Id
         });
 
         //return (add) back redeemed loyalty points
-        await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
+        await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = order }, cancellationToken);
 
         //return back the amount taken from gift vouchers
-        await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = request.Order }, cancellationToken);
+        await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = order }, cancellationToken);
 
         //Adjust inventory
-        foreach (var orderItem in request.Order.OrderItems)
+        foreach (var orderItem in order.OrderItems)
         {
             var product = await _productService.GetProductById(orderItem.ProductId);
             //a product deleted meanwhile has no stock to give back
@@ -121,32 +100,106 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
                 orderItem.Attributes, orderItem.WarehouseId);
         }
 
-        //update open qty
-        foreach (var orderItem in request.Order.OrderItems) orderItem.OpenQty = 0;
-
-        await _orderService.UpdateOrder(request.Order);
-
         //cancel reservations
-        await _productReservationService.CancelReservationsByOrderId(request.Order.Id);
+        await _productReservationService.CancelReservationsByOrderId(order.Id);
 
         //cancel bid
-        await _auctionService.CancelBidByOrder(request.Order.Id);
+        await _auctionService.CancelBidByOrder(order.Id);
 
         //cancel discount
-        await _discountService.CancelDiscount(request.Order.Id);
-
-        //cancel payments
-        var payment = await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid);
-        if (payment != null)
-        {
-            await CancelPayment(request.Order, payment);
-            await CancelUnpaidPayment(payment.Id, cancellationToken);
-        }
+        await _discountService.CancelDiscount(order.Id);
 
         //event notification
-        await _mediator.Publish(new OrderCancelledEvent(request.Order), cancellationToken);
+        await _mediator.Publish(new OrderCancelledEvent(order), cancellationToken);
 
         return true;
+    }
+
+    /// <summary>
+    ///     The part of a cancel that a payment must not run into: the stored order is checked, saved as cancelled and
+    ///     its payment closed while the payment transaction is locked
+    /// </summary>
+    /// <returns>The cancelled order as stored, or null when nothing was cancelled</returns>
+    private async Task<Order?> CancelAndCloseThePayment(CancelOrderCommand request,
+        CancellationToken cancellationToken)
+    {
+        var paymentTransactionId =
+            (await _paymentTransactionService.GetOrderByGuid(request.Order.OrderGuid))?.Id;
+
+        //the lock the payment commands take: a payment arriving now is either recorded first, and read below, or
+        //finds the order cancelled and the transaction closed
+        await using var _ = paymentTransactionId == null
+            ? null
+            : await _resourceLock.Acquire([$"PaymentTransaction:{paymentTransactionId}"], cancellationToken);
+
+        var order = await _orderService.GetOrderById(request.Order.Id);
+        if (order == null || order.Deleted || order.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+            return null;
+
+        var payment = paymentTransactionId == null
+            ? null
+            : await _paymentTransactionService.GetById(paymentTransactionId);
+        if (request.OnlyIfUnpaid && !IsUnpaid(order, payment))
+            return null;
+
+        var shipments = await _shipmentService.GetShipmentsByOrder(order.Id);
+        if (shipments.Any())
+            throw new Exception("Cannot do cancel for order with shipments");
+
+        //update open qty; saved with the status, as a later save of this copy would replace what changed meanwhile
+        foreach (var orderItem in order.OrderItems) orderItem.OpenQty = 0;
+
+        //Cancel order
+        try
+        {
+            await _mediator.Send(new SetOrderStatusCommand {
+                Order = order,
+                Os = OrderStatusSystem.Cancelled,
+                NotifyCustomer = request.NotifyCustomer,
+                NotifyStoreOwner = request.NotifyStoreOwner
+            }, cancellationToken);
+        }
+        catch (Exception e)
+        {
+            //once the status is saved the order cannot be cancelled again, so a failed e-mail must not stop the steps
+            //that give back the points, the gift vouchers and the stock
+            var stored = await _orderService.GetOrderById(order.Id);
+            if (stored?.OrderStatusId != (int)OrderStatusSystem.Cancelled)
+                throw;
+
+            _logger.LogError(e, "Order {OrderId} is cancelled, but a step after saving its status failed", order.Id);
+        }
+
+        //cancel payments
+        if (payment != null)
+        {
+            await CancelPayment(order, payment);
+            await CancelUnpaidPayment(order, payment.Id);
+        }
+
+        return order;
+    }
+
+    private static bool IsUnpaid(Order order, PaymentTransaction? payment)
+    {
+        return order is {
+                   OrderStatusId: (int)OrderStatusSystem.Pending,
+                   PaymentStatusId: PaymentStatus.Pending,
+                   ShippingStatusId: ShippingStatus.Pending or ShippingStatus.ShippingNotRequired
+               } &&
+               //a payment is on its transaction before it is on the order
+               payment?.TransactionStatus is not (TransactionStatus.Authorized or TransactionStatus.PartialPaid
+                   or TransactionStatus.Paid or TransactionStatus.PartiallyRefunded or TransactionStatus.Refunded);
+    }
+
+    private static void CopyStatus(Order from, Order to)
+    {
+        to.OrderStatusId = from.OrderStatusId;
+        to.PaymentStatusId = from.PaymentStatusId;
+        to.PaidAmount = from.PaidAmount;
+        to.PaidDateUtc = from.PaidDateUtc;
+        to.CalcLoyaltyPoints = from.CalcLoyaltyPoints;
+        foreach (var orderItem in to.OrderItems) orderItem.OpenQty = 0;
     }
 
     /// <summary>
@@ -177,18 +230,22 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
     ///     arriving late), and a Pending transaction can still be marked as paid: whatever the provider, a payment never
     ///     made is closed here. A paid one keeps its status, so it can still be refunded.
     /// </summary>
-    private async Task CancelUnpaidPayment(string paymentTransactionId, CancellationToken cancellationToken)
+    private async Task CancelUnpaidPayment(Order order, string paymentTransactionId)
     {
-        //the lock MarkAsPaidCommand takes: a payment arriving now is either recorded first or refused afterwards
-        await using (await _resourceLock.Acquire([$"PaymentTransaction:{paymentTransactionId}"], cancellationToken))
+        try
         {
-            //the provider may have changed the transaction, and the caller's copy may be stale
+            //the provider may have changed the transaction
             var stored = await _paymentTransactionService.GetById(paymentTransactionId);
             if (stored is not { TransactionStatus: TransactionStatus.Pending })
                 return;
 
             stored.TransactionStatus = TransactionStatus.Canceled;
             await _paymentTransactionService.UpdatePaymentTransaction(stored);
+        }
+        catch (Exception e)
+        {
+            //the stock, points and gift vouchers are still to be given back
+            _logger.LogError(e, "Order {OrderId}: the payment transaction could not be closed", order.Id);
         }
     }
 }
