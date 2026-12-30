@@ -296,7 +296,7 @@ public static class ApplicationBuilderExtensions
     /// <param name="application">Builder for configuring an application's request pipeline</param>
     public static void UseInstallUrl(this WebApplication application)
     {
-        application.UseMiddlewareForFeature<InstallUrlMiddleware>("Grand.Module.Installer");
+        application.UseMiddlewareForFeature<InstallUrlMiddleware>(InstallUrlMiddleware.InstallerModule);
     }
 
     /// <summary>
