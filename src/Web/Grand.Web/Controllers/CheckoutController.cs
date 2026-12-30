@@ -17,6 +17,7 @@ using Grand.Domain.Stores;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Extensions;
+using Grand.SharedKernel;
 using Grand.SharedKernel.Attributes;
 using Grand.Web.Common.Controllers;
 using Grand.Web.Common.Extensions;
@@ -29,6 +30,7 @@ using Grand.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Grand.Web.Common.Localization;
+using System.Diagnostics;
 
 namespace Grand.Web.Controllers;
 
@@ -214,7 +216,7 @@ public class CheckoutController : BasePublicController
                 var address =
                     _contextAccessor.WorkContext.CurrentCustomer.Addresses.FirstOrDefault(a => a.Id == model.BillingAddressId);
                 _contextAccessor.WorkContext.CurrentCustomer.BillingAddress =
-                    address ?? throw new Exception("Address can't be loaded");
+                    address ?? throw new CheckoutRefusedException("Address can't be loaded");
                 await _customerService.UpdateBillingAddress(address, _contextAccessor.WorkContext.CurrentCustomer.Id);
             }
             else
@@ -289,8 +291,7 @@ public class CheckoutController : BasePublicController
         }
         catch (Exception exc)
         {
-            _logger.LogWarning(exc.Message);
-            return Json(new { error = 1, message = exc.Message });
+            return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SaveBilling)) });
         }
     }
 
@@ -307,7 +308,7 @@ public class CheckoutController : BasePublicController
             await CartValidate(cart);
 
             if (!cart.RequiresShipping())
-                throw new Exception("Shipping is not required");
+                throw new CheckoutRefusedException("Shipping is not required");
 
             //Pick up in store?
             //var pickup in store = false;
@@ -332,7 +333,7 @@ public class CheckoutController : BasePublicController
                         await _pickupPointService.LoadActivePickupPoints(_contextAccessor.StoreContext.CurrentStore.Id);
                     var selectedPoint = pickupPoints.FirstOrDefault(x => x.Id.Equals(model.PickupPointId));
                     if (selectedPoint == null)
-                        throw new Exception("Pickup point is not allowed");
+                        throw new CheckoutRefusedException("Pickup point is not allowed");
 
                     //save "pick up in store" shipping method
                     var pickUpInStoreShippingOption = new ShippingOption {
@@ -369,7 +370,7 @@ public class CheckoutController : BasePublicController
                     var address =
                         _contextAccessor.WorkContext.CurrentCustomer.Addresses.FirstOrDefault(a => a.Id == model.ShippingAddressId);
                     if (address == null)
-                        throw new Exception("Address can't be loaded");
+                        throw new CheckoutRefusedException("Address can't be loaded");
 
                     _contextAccessor.WorkContext.CurrentCustomer.ShippingAddress = address;
                     await _customerService.UpdateShippingAddress(address, _contextAccessor.WorkContext.CurrentCustomer.Id);
@@ -466,8 +467,7 @@ public class CheckoutController : BasePublicController
         }
         catch (Exception exc)
         {
-            _logger.LogWarning(exc.Message);
-            return Json(new { error = 1, message = exc.Message });
+            return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SaveShipping)) });
         }
     }
 
@@ -485,16 +485,16 @@ public class CheckoutController : BasePublicController
             await CartValidate(cart);
 
             if (!cart.RequiresShipping())
-                throw new Exception("Shipping is not required");
+                throw new CheckoutRefusedException("Shipping is not required");
 
             //parse selected method 
             //model.TryGetValue("shipping option", out var shipping);
             if (string.IsNullOrEmpty(model.ShippingOption))
-                throw new Exception("Selected shipping method can't be parsed");
+                throw new CheckoutRefusedException("Selected shipping method can't be parsed");
 
             var splitOption = model.ShippingOption.Split([":"], StringSplitOptions.RemoveEmptyEntries);
             if (splitOption.Length != 2)
-                throw new Exception("Selected shipping method can't be parsed");
+                throw new CheckoutRefusedException("Selected shipping method can't be parsed");
 
             var selectedName = splitOption[0];
             var shippingRateProviderSystemName = splitOption[1];
@@ -508,7 +508,7 @@ public class CheckoutController : BasePublicController
             //validate customer's input
             var shippingMethod =
                 _shippingService.LoadShippingRateCalculationProviderBySystemName(shippingRateProviderSystemName)
-                ?? throw new Exception("Shipping method is not selected");
+                ?? throw new CheckoutRefusedException("Shipping method is not selected");
             var warnings = (await shippingMethod.ValidateShippingForm(model.ShippingOption, model.Data)).ToList();
 
             //find it
@@ -531,7 +531,7 @@ public class CheckoutController : BasePublicController
                 .FirstOrDefault(so => !string.IsNullOrEmpty(so.Name) &&
                             so.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase));
             if (shippingOption == null)
-                throw new Exception("Selected shipping method can't be loaded");
+                throw new CheckoutRefusedException("Selected shipping method can't be loaded");
 
             //save
             await _customerService.UpdateUserField(customer, SystemCustomerFieldNames.SelectedShippingOption,
@@ -546,8 +546,7 @@ public class CheckoutController : BasePublicController
         }
         catch (Exception exc)
         {
-            _logger.LogWarning(exc.Message);
-            return Json(new { error = 1, message = exc.Message });
+            return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SaveShippingMethod)) });
         }
     }
 
@@ -577,7 +576,7 @@ public class CheckoutController : BasePublicController
 
             //payment method 
             if (string.IsNullOrEmpty(model.PaymentMethod))
-                throw new Exception("Selected payment method can't be parsed");
+                throw new CheckoutRefusedException("Selected payment method can't be parsed");
 
             //loyalty points
             if (_loyaltyPointsSettings.Enabled)
@@ -609,13 +608,13 @@ public class CheckoutController : BasePublicController
 
             var refusal = await GetPaymentMethodRefusal(cart, model.PaymentMethod);
             if (refusal != null)
-                throw new Exception(refusal);
+                throw new CheckoutRefusedException(refusal);
 
             var paymentMethodInst = _paymentService.LoadPaymentMethodBySystemName(model.PaymentMethod);
             if (paymentMethodInst == null ||
                 !paymentMethodInst.IsPaymentMethodActive(_paymentSettings) ||
                 !paymentMethodInst.IsAuthenticateStore(_contextAccessor.StoreContext.CurrentStore))
-                throw new Exception("Selected payment method can't be parsed");
+                throw new CheckoutRefusedException("Selected payment method can't be parsed");
 
             //save
             await _customerService.UpdateUserField(_contextAccessor.WorkContext.CurrentCustomer,
@@ -634,8 +633,7 @@ public class CheckoutController : BasePublicController
         }
         catch (Exception exc)
         {
-            _logger.LogWarning(exc.Message);
-            return Json(new { error = 1, message = exc.Message });
+            return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SavePaymentMethod)) });
         }
     }
 
@@ -652,7 +650,7 @@ public class CheckoutController : BasePublicController
             var paymentMethodSystemName = _contextAccessor.WorkContext.CurrentCustomer.GetUserFieldFromEntity<string>(SystemCustomerFieldNames.SelectedPaymentMethod, _contextAccessor.StoreContext.CurrentStore.Id);
             var paymentMethod = _paymentService.LoadPaymentMethodBySystemName(paymentMethodSystemName);
             if (paymentMethod == null)
-                throw new Exception("Payment method is not selected");
+                throw new CheckoutRefusedException("Payment method is not selected");
 
             var warnings = await paymentMethod.ValidatePaymentForm(model);
             if (!warnings.Any())
@@ -690,8 +688,7 @@ public class CheckoutController : BasePublicController
         }
         catch (Exception exc)
         {
-            _logger.LogWarning(exc.Message);
-            return Json(new { error = 1, message = exc.Message });
+            return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(SavePaymentInfo)) });
         }
     }
 
@@ -807,8 +804,7 @@ public class CheckoutController : BasePublicController
         }
         catch (Exception exc)
         {
-            _logger.LogWarning(exc.Message);
-            return Json(new { error = 1, message = exc.Message });
+            return Json(new { error = 1, message = CheckoutFailureMessage(exc, nameof(ConfirmOrder)) });
         }
     }
 
@@ -854,8 +850,7 @@ public class CheckoutController : BasePublicController
         }
         catch (Exception exc)
         {
-            _logger.LogWarning(exc.Message);
-            return Content(exc.Message);
+            return Content(CheckoutFailureMessage(exc, nameof(CompleteRedirectionPayment)));
         }
     }
 
@@ -913,6 +908,32 @@ public class CheckoutController : BasePublicController
     #region Private methods
 
     /// <summary>
+    ///     A checkout step refused for a reason the customer is told
+    /// </summary>
+    private sealed class CheckoutRefusedException(string message) : GrandException(message);
+
+    /// <summary>
+    ///     Records why a checkout step failed and returns what the customer is told about it: the reason of a refusal,
+    ///     and a generic message for any other error, whose details are for the store only
+    /// </summary>
+    private string CheckoutFailureMessage(Exception exception, string step)
+    {
+        var customerId = _contextAccessor.WorkContext.CurrentCustomer.Id;
+        if (exception is CheckoutRefusedException)
+        {
+            _logger.LogWarning("Checkout step {Step} refused for customer {CustomerId}: {Reason}", step, customerId,
+                exception.Message);
+            return exception.Message;
+        }
+
+        _logger.LogError(exception, "Checkout step {Step} failed for customer {CustomerId}", step, customerId);
+        //the storefront reads the answer from a successful response, so the request's trace is marked here
+        Activity.Current?.AddException(exception);
+        Activity.Current?.SetStatus(ActivityStatusCode.Error);
+        return _translationService.GetResource("Checkout.UnexpectedError");
+    }
+
+    /// <summary>
     ///     A guest is sent to log in when the store has no guest checkout, or when the cart holds a recurring product:
     ///     a recurring payment is cancelled from My account
     /// </summary>
@@ -925,10 +946,10 @@ public class CheckoutController : BasePublicController
     private async Task CartValidate(IList<ShoppingCartItem> cart)
     {
         if (!cart.Any())
-            throw new Exception("Your cart is empty");
+            throw new CheckoutRefusedException("Your cart is empty");
 
         if (await _groupService.IsGuest(_contextAccessor.WorkContext.CurrentCustomer) && !_orderSettings.AnonymousCheckoutAllowed(_oidcLoginConfig))
-            throw new Exception("Anonymous checkout is not allowed");
+            throw new CheckoutRefusedException("Anonymous checkout is not allowed");
     }
 
     [NonAction]
@@ -1018,7 +1039,7 @@ public class CheckoutController : BasePublicController
             if (paymentMethodInst == null ||
                 !paymentMethodInst.IsPaymentMethodActive(_paymentSettings) ||
                 !paymentMethodInst.IsAuthenticateStore(_contextAccessor.StoreContext.CurrentStore))
-                throw new Exception("Selected payment method can't be parsed");
+                throw new CheckoutRefusedException("Selected payment method can't be parsed");
 
             return await LoadStepAfterPaymentMethod(paymentMethodInst, cart);
 
