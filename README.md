@@ -125,6 +125,14 @@ sitemaps), so both survive a container update.
 
 ### Run from source
 
+The application needs a MongoDB server. If you don't have one, start it in Docker:
+
+```bash
+docker run -d --name grandnode-mongo -p 127.0.0.1:27017:27017 -v grandnode_dev_db:/data/db mongo
+```
+
+Then build and run the application:
+
 ```bash
 git clone https://github.com/grandnode/grandnode2.git
 cd grandnode2
@@ -135,6 +143,10 @@ dotnet run --project src/Web/Grand.Web
 Build the whole solution once before the first run: plugins and modules copy themselves into the web project's
 output when they are built. Run with `ASPNETCORE_ENVIRONMENT=Development` (the launch profiles already set it),
 otherwise the admin panel loads without its CSS and JavaScript.
+
+Open <https://localhost:5001>. The installer asks for the database - with the container above, the server is
+`localhost`, the database name `grandnode`, and the user name and password stay empty - and for the administrator
+account.
 
 More ways to install - several instances behind a load balancer, hosting on Linux with systemd - are in
 [docs/installation.md](docs/installation.md). Building the frontend bundles and working on the code are in
