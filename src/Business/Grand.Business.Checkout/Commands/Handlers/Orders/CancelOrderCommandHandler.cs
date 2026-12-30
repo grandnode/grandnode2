@@ -64,10 +64,11 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, boo
             throw new Exception("Cannot do cancel for order.");
 
         //two callers cancelling the same order at once (a double click, the scheduled task and the staff) would each
-        //give back the stock, the loyalty points and the gift vouchers: the second finds the order cancelled and stops
+        //give back the stock, the loyalty points and the gift vouchers: the second finds the order cancelled and stops.
+        //DeleteOrderCommand takes the same lock, and a deleted order has nothing left to give back either
         await using var _ = await _resourceLock.Acquire([$"OrderCancel:{request.Order.Id}"], cancellationToken);
         var stored = await _orderService.GetOrderById(request.Order.Id);
-        if (stored?.OrderStatusId == (int)OrderStatusSystem.Cancelled)
+        if (stored != null && (stored.Deleted || stored.OrderStatusId == (int)OrderStatusSystem.Cancelled))
             return false;
 
         var shipments = await _shipmentService.GetShipmentsByOrder(request.Order.Id);
