@@ -21,7 +21,7 @@ public class GetMerchandiseReturnsHandlerTests
     public async Task GetMerchandiseReturnsHandler_OrderId_QueriesByOrder()
     {
         //Arrange - a guest's grant lists the returns of its order, not those of a customer
-        GetMerchandiseReturnQuery query = null;
+        GetMerchandiseReturnQuery? query = null;
         var mediator = new Mock<IMediator>();
         mediator.Setup(x => x.Send(It.IsAny<GetMerchandiseReturnQuery>(), It.IsAny<CancellationToken>()))
             .Callback<IRequest<IPagedList<MerchandiseReturn>>, CancellationToken>((q, _) =>
@@ -34,11 +34,12 @@ public class GetMerchandiseReturnsHandlerTests
             mediator.Object, new Mock<IEnumTranslationService>().Object);
 
         //Act
-        await handler.Handle(new GetMerchandiseReturns {
+        await handler.Handle(new GetMerchandiseReturns { Currency = new Grand.Domain.Directory.Currency(), Language = new Grand.Domain.Localization.Language(),
             Customer = new Customer { Id = "g1" }, OrderId = "o1", Store = new Domain.Stores.Store { Id = "s1" }
         }, CancellationToken.None);
 
         //Assert
+        Assert.IsNotNull(query);
         Assert.AreEqual("o1", query.OrderId);
         Assert.AreEqual("s1", query.StoreId);
         Assert.AreEqual("", query.CustomerId);

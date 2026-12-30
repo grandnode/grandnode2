@@ -101,7 +101,7 @@ Prices, ids, and stored strings must not depend on the request's culture.
 ## Web layer
 
 ### Never put business logic in a controller
-→ A `Grand.Mediator` command or query handler.
+→ Business rules go to a business service, or to a `Grand.Mediator` command when the use case coordinates several services. View-model building goes to a storefront query handler or an admin `I<Thing>ViewModelService`; web-layer form handling to a storefront command handler. Where each host puts it: "Grand.Mediator — when to use it" in `.ai/knowledge/architecture.md`.
 
 ### Never trust an id from a request
 A posted `vendorId`, `storeId`, or `customerId` is attacker-controlled.

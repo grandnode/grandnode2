@@ -1,6 +1,7 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
@@ -13,6 +14,7 @@ public class UpdateOrderItemCommandHandler : IRequestHandler<UpdateOrderItemComm
     private readonly IInventoryManageService _inventoryManageService;
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
+    private readonly IPaymentTransactionService _paymentTransactionService;
     private readonly IProductService _productService;
     private readonly IShipmentService _shipmentService;
 
@@ -21,8 +23,10 @@ public class UpdateOrderItemCommandHandler : IRequestHandler<UpdateOrderItemComm
         IOrderService orderService,
         IShipmentService shipmentService,
         IProductService productService,
-        IInventoryManageService inventoryManageService)
+        IInventoryManageService inventoryManageService,
+        IPaymentTransactionService paymentTransactionService)
     {
+        _paymentTransactionService = paymentTransactionService;
         _mediator = mediator;
         _orderService = orderService;
         _shipmentService = shipmentService;
@@ -36,7 +40,7 @@ public class UpdateOrderItemCommandHandler : IRequestHandler<UpdateOrderItemComm
         ArgumentNullException.ThrowIfNull(request.OrderItem);
 
         var originalOrder = await _orderService.GetOrderById(request.Order.Id);
-        var originalOrderItem = originalOrder.OrderItems.FirstOrDefault(x => x.Id == request.OrderItem.Id);
+        var originalOrderItem = originalOrder?.OrderItems.FirstOrDefault(x => x.Id == request.OrderItem.Id);
         if (originalOrderItem != null)
         {
             request.Order.OrderSubtotalExclTax += request.OrderItem.PriceExclTax - originalOrderItem.PriceExclTax;
@@ -54,8 +58,10 @@ public class UpdateOrderItemCommandHandler : IRequestHandler<UpdateOrderItemComm
             {
                 var qtyDifference = originalOrderItem.Quantity - request.OrderItem.Quantity;
                 var product = await _productService.GetProductById(request.OrderItem.ProductId);
-                await _inventoryManageService.AdjustReserved(product, qtyDifference, request.OrderItem.Attributes,
-                    request.OrderItem.WarehouseId);
+                //a product deleted meanwhile has no stock to adjust
+                if (product != null)
+                    await _inventoryManageService.AdjustReserved(product, qtyDifference, request.OrderItem.Attributes,
+                        request.OrderItem.WarehouseId);
 
                 if (request.Order.ShippingStatusId == ShippingStatus.PartiallyShipped)
                 {
@@ -68,6 +74,7 @@ public class UpdateOrderItemCommandHandler : IRequestHandler<UpdateOrderItemComm
         }
 
         await _orderService.UpdateOrder(request.Order);
+        await _paymentTransactionService.SyncAmountWithOrder(request.Order);
         //check order status
         await _mediator.Send(new CheckOrderStatusCommand { Order = request.Order }, cancellationToken);
 

@@ -6,7 +6,7 @@
     var includingTax = Model.TaxDisplayType == TaxDisplayType.IncludingTax;
     var hasDiscount = Model.Items.Sum(x => x.DiscountInclTaxValue) > 0;
     var hasCommission = Model.Items.Sum(x => x.CommissionValue) > 0;
-    //the server refuses every order item edit of a canceled order (BaseOrderManagementController)
+    //the server refuses every order item edit and every new item of a canceled order (BaseOrderManagementController)
     var orderCanceled = Model.OrderStatusId == (int)OrderStatusSystem.Cancelled;
     //items whose extra actions need more than one row cell: gift vouchers, downloads (the returns are listed
     //under the shipments)
@@ -41,9 +41,12 @@
 <div class="grand-card">
     <div class="grand-card__header">
         <h2 class="grand-card__title"></h2>
-        <a href="@(Url.Action("AddProductToOrder", "Order", new { orderId = Model.Id, area = area }))" id="btnAddNewProduct" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-plus-lg"></i> @Loc["Admin.Orders.Products.AddNew"]
-        </a>
+        @if (!orderCanceled)
+        {
+            <a href="@(Url.Action("AddProductToOrder", "Order", new { orderId = Model.Id, area = area }))" id="btnAddNewProduct" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-plus-lg"></i> @Loc["Admin.Orders.Products.AddNew"]
+            </a>
+        }
     </div>
     <partial name="Partials/WidgetZone.Products.Top" model="Model"/>
     <div class="grand-card__body grand-card__body--flush">

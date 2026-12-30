@@ -4,7 +4,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="ModalNewsletterCategory-label">@Loc["NewsletterCategory.Title"]</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="@Loc["Common.Close"]"></button>
             </div>
             <div class="modal-body">
     <div class="newsletter-category">
@@ -17,7 +17,7 @@
                         <input id="Category_@(category.Id)" name="category" type="checkbox" value="@(category.Id)"
                                class="form-check-input" @(category.Selected ? "checked" : "")>
                         <span class="form-check-label"></span>
-                        <span class="custom-control-description">@category.Name</span>
+                        <span class="custom-control-description" v-pre>@category.Name</span>
                     </label>
                     <div v-pre>
                         @Html.Raw(category.Description)

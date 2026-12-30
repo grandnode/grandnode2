@@ -1,5 +1,6 @@
 using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
 using Grand.Business.Core.Interfaces.Common.Pdf;
 using Grand.Business.Core.Interfaces.ExportImport;
@@ -27,8 +28,7 @@ public class OrderControllerScopeTests
     private Mock<IMediator> _mediatorMock;
     private Mock<IShipmentService> _shipmentServiceMock;
 
-    [TestInitialize]
-    public void Setup()
+    public OrderControllerScopeTests()
     {
         //GetOrdersByIds returns whatever the request names; the scope decides what the staff member may touch
         var orderServiceMock = new Mock<IOrderService>();
@@ -58,7 +58,8 @@ public class OrderControllerScopeTests
             new Mock<IOrderNoteViewModelService>().Object,
             new Mock<IOrderAddressViewModelService>().Object,
             new Mock<IOrderProductViewModelService>().Object,
-            _exportManagerMock.Object) {
+            _exportManagerMock.Object,
+            new Mock<IPaymentTransactionService>().Object) {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
     }

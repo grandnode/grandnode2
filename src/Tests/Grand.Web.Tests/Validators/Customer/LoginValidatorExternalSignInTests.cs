@@ -1,14 +1,12 @@
 using Grand.Business.Core.Utilities.Authentication;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
-using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Models;
 using Grand.Infrastructure.Validators;
-using Grand.Mediator;
 using Grand.SharedKernel.Captcha;
 using Grand.Web.Models.Customer;
 using Grand.Web.Validators.Customer;
@@ -24,14 +22,13 @@ public class LoginValidatorExternalSignInTests
 {
     private readonly Customer _customer = new() { Active = true, PasswordFormatId = PasswordFormat.Clear, Password = "pw" };
     private Mock<ICustomerService> _customerService;
-    private Mock<IEncryptionService> _encryption;
+    private Mock<ICustomerLoginAttemptService> _loginAttempts;
     private Mock<IGroupService> _groups;
     private Mock<IExternalSignInPolicy> _policy;
     private Mock<IExternalAuthenticationProvider> _provider;
     private Mock<IRequestTranslationService> _translation;
 
-    [TestInitialize]
-    public void Init()
+    public LoginValidatorExternalSignInTests()
     {
         _policy = new Mock<IExternalSignInPolicy>();
         _policy.Setup(x => x.PasswordSignIn(It.IsAny<Customer>(), SignInSurface.Storefront))
@@ -42,11 +39,10 @@ public class LoginValidatorExternalSignInTests
         _customerService.Setup(c => c.GetCustomerByEmail(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(_customer);
         _groups = new Mock<IGroupService>();
         _groups.Setup(g => g.IsRegistered(It.IsAny<Customer>())).ReturnsAsync(true);
-        _encryption = new Mock<IEncryptionService>();
-        _encryption.Setup(e => e.VerifyPassword(It.IsAny<string>(), It.IsAny<PasswordFormat>(), It.IsAny<string>(),
-                It.IsAny<string>(), It.IsAny<HashedPasswordFormat>()))
-            .Returns((string entered, PasswordFormat _, string stored, string _, HashedPasswordFormat _) =>
-                entered == stored);
+        _loginAttempts = new Mock<ICustomerLoginAttemptService>();
+        _loginAttempts.Setup(s => s.CheckPassword(It.IsAny<Customer>(), It.IsAny<string>()))
+            .ReturnsAsync((Customer c, string entered) =>
+                entered == c.Password ? CustomerLoginResults.Successful : CustomerLoginResults.WrongPassword);
         _translation = new Mock<IRequestTranslationService>();
         _translation.Setup(t => t.GetResource(It.IsAny<string>())).Returns<string>(k => k);
         _translation.Setup(t => t.GetResource("Account.Login.WrongCredentials.ExternalSignInRequired"))
@@ -64,9 +60,9 @@ public class LoginValidatorExternalSignInTests
         return new LoginValidator(
             new List<IValidatorConsumer<LoginModel>>(),
             new List<IValidatorConsumer<ICaptchaValidModel>>(),
-            _customerService.Object, _groups.Object, _encryption.Object, _translation.Object, new CustomerSettings(),
+            _customerService.Object, _groups.Object, _loginAttempts.Object, _translation.Object, new CustomerSettings(),
             new CaptchaSettings(), http.Object, new Mock<IGoogleReCaptchaValidator>().Object,
-            ctx.Object, _policy.Object, new Mock<IMediator>().Object);
+            ctx.Object, _policy.Object);
     }
 
     [TestMethod]

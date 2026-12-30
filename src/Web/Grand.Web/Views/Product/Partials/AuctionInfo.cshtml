@@ -32,7 +32,7 @@
         @if (Model.EndTime > DateTime.UtcNow)
         {
             <div class="btn-group w-100 mt-3">
-                <input name="HighestBidValue" type="number" class="form-control" value="@(Model.HighestBidValue > 0 ? (Model.HighestBidValue + 1).ToString(CultureInfo.InvariantCulture) : (Model.StartPrice + 1).ToString(CultureInfo.InvariantCulture))"/>
+                <input name="HighestBidValue" type="number" inputmode="decimal" aria-label="@Loc["ShoppingCart.Bid"]" class="form-control" value="@(Model.HighestBidValue > 0 ? (Model.HighestBidValue + 1).ToString(CultureInfo.InvariantCulture) : (Model.StartPrice + 1).ToString(CultureInfo.InvariantCulture))"/>
                 <button id="bid-button-@Model.Id" class="btn btn-info add-to-cart-button d-inline-flex align-items-center" data-productid="@Model.Id" data-cart-action="bid" data-url="@Url.RouteUrl("AddBid", new { productId = Model.Id })" data-form="#product-details-form-@(Model.Id)">
                     <i class="b-icon bi bi-hammer mx-1" aria-hidden="true"></i><span>@Loc["ShoppingCart.Bid"]</span>
                 </button>

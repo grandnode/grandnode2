@@ -1,7 +1,9 @@
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
+using Grand.Domain.Directory;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
+using Grand.Infrastructure;
 using Grand.Web.Common.Localization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -17,8 +19,7 @@ public class StripeCheckoutPaymentProviderTests
     private Mock<IStripeCheckoutService> _stripeCheckoutService;
     private PaymentTransaction _transaction;
 
-    [TestInitialize]
-    public void Init()
+    public StripeCheckoutPaymentProviderTests()
     {
         _transaction = new PaymentTransaction { AuthorizationTransactionId = "pi_1" };
         _stripeCheckoutService = new Mock<IStripeCheckoutService>();
@@ -26,13 +27,43 @@ public class StripeCheckoutPaymentProviderTests
             .ReturnsAsync(new List<string>());
         _orderService = new Mock<IOrderService>();
         _recurringPaymentService = new Mock<IRecurringPaymentService>();
+        var contextAccessor = new Mock<IContextAccessor>();
+        contextAccessor.Setup(c => c.WorkContext.WorkingCurrency).Returns(() => _workingCurrency);
         _provider = new StripeCheckoutPaymentProvider(Mock.Of<IRequestTranslationService>(),
             _orderService.Object, _recurringPaymentService.Object, new StripeCheckoutPaymentSettings(),
-            _stripeCheckoutService.Object);
+            _stripeCheckoutService.Object, contextAccessor.Object);
     }
 
     private Mock<IOrderService> _orderService;
     private Mock<IRecurringPaymentService> _recurringPaymentService;
+    private Currency _workingCurrency = new() { CurrencyCode = "EUR" };
+
+    [TestMethod]
+    [DataRow("EUR")]
+    [DataRow("USD")]
+    [DataRow("JPY")]
+    [DataRow("ISK")]
+    public async Task HidePaymentMethod_CurrencyThePluginConverts_IsShown(string currencyCode)
+    {
+        _workingCurrency = new Currency { CurrencyCode = currencyCode };
+
+        Assert.IsFalse(await _provider.HidePaymentMethod([]));
+    }
+
+    //Stripe takes three-decimal currencies in thousandths, which the plugin does not convert
+    [TestMethod]
+    [DataRow("BHD")]
+    [DataRow("JOD")]
+    [DataRow("KWD")]
+    [DataRow("OMR")]
+    [DataRow("TND")]
+    [DataRow("kwd")]
+    public async Task HidePaymentMethod_ThreeDecimalCurrency_IsHidden(string currencyCode)
+    {
+        _workingCurrency = new Currency { CurrencyCode = currencyCode };
+
+        Assert.IsTrue(await _provider.HidePaymentMethod([]));
+    }
 
     [TestMethod]
     public async Task SupportRecurringPayment_IsTrue()
@@ -87,6 +118,17 @@ public class StripeCheckoutPaymentProviderTests
         var transaction = OldTransaction();
         _recurringPaymentService.Setup(x => x.GetRecurringPaymentByInitialOrderId("o1"))
             .ReturnsAsync(new RecurringPayment { ProviderReference = "sub_1" });
+
+        Assert.IsFalse(await _provider.CanRePostRedirectPayment(transaction));
+    }
+
+    [TestMethod]
+    public async Task CanRePostRedirectPayment_RecurringOrderWithoutItsRecord_IsFalse()
+    {
+        //without the record Stripe would take a single payment and start no subscription
+        var transaction = OldTransaction();
+        _orderService.Setup(x => x.GetOrderByGuid(transaction.OrderGuid))
+            .ReturnsAsync(new Order { Id = "o1", IsRecurring = true, RecurringCycleNumber = 1 });
 
         Assert.IsFalse(await _provider.CanRePostRedirectPayment(transaction));
     }

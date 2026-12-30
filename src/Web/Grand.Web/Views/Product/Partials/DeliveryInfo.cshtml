@@ -10,7 +10,7 @@
     {
         <div class="delivery-date" style="color:'@Model.DeliveryColorSquaresRgb'">
             <span class="label">@Loc["Products.DeliveryDate"]:</span>
-            <span class="value">@Model.DeliveryDate</span>
+            <span class="value" v-pre>@Model.DeliveryDate</span>
         </div>
     }
     @if (Model.NotReturnable)

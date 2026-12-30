@@ -21,6 +21,7 @@
   MerchandiseReturns_PickupDateRequired: false,
   MerchandiseReturns_HideRequestedAction: false,
   MerchandiseReturns_AllowToUploadFiles: false,
+  ContractWithdrawalEnabled: false,
   AllowGuestOrderAccess: false,
   UnpublishAuctionProduct: false,
   PaymentReminderDaysBefore: 3

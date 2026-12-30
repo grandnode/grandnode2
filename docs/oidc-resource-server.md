@@ -15,9 +15,11 @@ identity provider and never issues tokens, registers clients or shows a consent 
 * GrandNode publishes RFC 9728 protected resource metadata, so clients discover which provider to use. A 401 carries
   a `WWW-Authenticate` header with `resource_metadata`.
 * Off by default (`OidcResourceServer:Enabled = false`): no scheme, no metadata endpoints, no behavior change.
-* One identity provider at a time. Not covered here: opaque tokens (see [Introspection](#8-introspection)) and
-  login to the admin panels. Browser sign-in of storefront users is a separate, built-in
-  part ([section 11](#11-browser-sign-in-openid-connect)).
+* One identity provider at a time. Opaque tokens are not supported (see [Introspection](#8-introspection)).
+* Browser sign-in through the same provider, on the storefront and on the Admin, Store and Vendor panel login
+  pages, is a separate, built-in part: [section 11](#11-browser-sign-in-openid-connect), with back-office
+  sessions in [section 12](#12-sessions-sign-out-and-back-office-policy) and provider-only sign-in in
+  [section 13](#13-provider-only-sign-in-enterprise-single-sign-on).
 
 Accepted signing algorithms: RS256/384/512, PS256/384/512, ES256/384/512. Tokens signed with HS\*, or with `alg: none`,
 are refused by the OpenID Connect scheme.
@@ -77,7 +79,8 @@ A token is accepted when its `aud` contains the resource URI or one of `Audience
   when it also carries another store's cookie; without an accepted token the store cookie keeps its usual priority.
 * Behind a TLS-terminating proxy the *Store URL* must be the public `https://` URL, or the audience will not match.
   Also set `Security:UseForwardedHeaders = true` so that `X-Forwarded-Proto` makes the request scheme `https`
-  (ASP.NET Core applies it only from a trusted proxy, loopback by default): the metadata endpoint picks between
+  (ASP.NET Core applies it only from a trusted proxy: loopback, plus the addresses and networks listed in
+  `Security:ForwardedHeadersKnownProxies` and `Security:ForwardedHeadersKnownNetworks`): the metadata endpoint picks between
   resources sharing a path by the scheme and host the request reached, and an `http` scheme there does not match an
   `https` resource URI. `X-Forwarded-Host` is not applied, so the proxy has to pass the original `Host` header, the
   one listed in the store's *Hosts*.

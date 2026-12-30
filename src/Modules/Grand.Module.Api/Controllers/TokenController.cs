@@ -1,9 +1,11 @@
 ﻿using Grand.Module.Api.Commands.Models.Common;
 using Grand.Module.Api.Models.Common;
 using Grand.Business.Core.Interfaces.Customers;
+using Grand.Infrastructure.Configuration;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 #pragma warning disable CS0618 //API users stay supported until removed
 
@@ -27,12 +29,13 @@ public class TokenController : Controller
     [AllowAnonymous]
     [IgnoreAntiforgeryToken]
     [HttpPost]
+    [EnableRateLimiting(SecurityConfig.ApiLoginRateLimitPolicy)]
     public async Task<IActionResult> Create([FromBody] LoginModel model)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var claims = new Dictionary<string, string> {
+        var claims = new Dictionary<string, string?> {
             { "Email", model.Email }
         };
         var user = await _userApiService.GetUserByEmail(model.Email);

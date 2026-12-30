@@ -5,7 +5,7 @@
         {
             Text = store.Name,
             Value = Url.Action("ChangeStore", "Home", new { storeid = store.Id, returnurl = rawUrl, area = Constants.AreaAdmin }),
-            Selected = store.Id.Equals(Model.StoreId)
+            Selected = store.Id == Model.StoreId
         })
         .ToList();
 }
@@ -17,7 +17,7 @@
         <div class="grand-field grand-field--md">
             <label class="grand-field__label" for="store-scope-configuration">@Loc["Admin.Settings.StoreScope"]</label>
             <div class="grand-field__control">
-                @Html.DropDownList("store-scope-configuration", stores, new { onchange = "setLocation(this.value);", @class = "form-select" })
+                @Html.DropDownList("store-scope-configuration", stores, new { onchange = "postLocation(this.value);", @class = "form-select" })
             </div>
         </div>
     </div>

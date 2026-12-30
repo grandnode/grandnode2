@@ -17,8 +17,7 @@ public class GetPriceByCustomerProductQueryHandlerTests
 
     private GetPriceByCustomerProductQueryHandler handler;
 
-    [TestInitialize]
-    public void Init()
+    public GetPriceByCustomerProductQueryHandlerTests()
     {
         _casheManagerMock = new Mock<ICacheBase>();
         _customerProductPriceRepositoryMock = new Mock<IRepository<CustomerProductPrice>>();
@@ -30,7 +29,8 @@ public class GetPriceByCustomerProductQueryHandlerTests
     [TestMethod]
     public async Task HandleTest()
     {
-        await handler.Handle(new GetPriceByCustomerProductQuery(), CancellationToken.None);
+        await handler.Handle(new GetPriceByCustomerProductQuery { CustomerId = "customer", ProductId = "product" },
+            CancellationToken.None);
         _casheManagerMock.Verify(c => c.GetAsync(It.IsAny<string>(), It.IsAny<Func<Task<CustomerProductPrice>>>()),
             Times.Once);
     }

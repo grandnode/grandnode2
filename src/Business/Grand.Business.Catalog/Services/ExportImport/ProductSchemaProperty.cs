@@ -29,6 +29,7 @@ public class ProductSchemaProperty : ISchemaProperty<Product>
             new PropertyByName<Product>("Name", p => p.Name),
             new PropertyByName<Product>("ShortDescription", p => p.ShortDescription),
             new PropertyByName<Product>("FullDescription", p => p.FullDescription),
+            new PropertyByName<Product>("SafetyInformation", p => p.SafetyInformation),
             new PropertyByName<Product>("Flag", p => p.Flag),
             new PropertyByName<Product>("BrandId", p => p.BrandId),
             new PropertyByName<Product>("VendorId", p => p.VendorId),
@@ -65,6 +66,10 @@ public class ProductSchemaProperty : ISchemaProperty<Product>
             new PropertyByName<Product>("RecurringTotalCycles", p => p.RecurringTotalCycles),
             new PropertyByName<Product>("Interval", p => p.Interval),
             new PropertyByName<Product>("IntervalUnitId", p => (int)p.IntervalUnitId),
+            new PropertyByName<Product>("ReservationMinimumDays", p => p.ReservationMinimumDays),
+            new PropertyByName<Product>("ReservationMaximumDays", p => p.ReservationMaximumDays),
+            new PropertyByName<Product>("ReservationLeadTimeHours", p => p.ReservationLeadTimeHours),
+            new PropertyByName<Product>("ReservationHorizonDays", p => p.ReservationHorizonDays),
             new PropertyByName<Product>("IsShipEnabled", p => p.IsShipEnabled),
             new PropertyByName<Product>("IsFreeShipping", p => p.IsFreeShipping),
             new PropertyByName<Product>("ShipSeparately", p => p.ShipSeparately),
@@ -129,13 +134,13 @@ public class ProductSchemaProperty : ISchemaProperty<Product>
         return properties;
     }
 
-    private async Task<string> GetPicture(string pictureId)
+    private async Task<string?> GetPicture(string pictureId)
     {
         var picture = await _pictureService.GetPictureById(pictureId);
         return await _pictureService.GetThumbPhysicalPath(picture);
     }
 
-    private static string GetPicturePath(Dictionary<string, string> pictures, Product product, int index)
+    private static string? GetPicturePath(Dictionary<string, string?> pictures, Product product, int index)
     {
         var productPicture = product.ProductPictures.ElementAtOrDefault(index);
         return productPicture != null ? pictures.GetValueOrDefault(productPicture.PictureId ?? "") : null;

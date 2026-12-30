@@ -1,7 +1,9 @@
 ﻿using Grand.Business.Core.Commands.Checkout.Orders;
 using Grand.Business.Core.Events.Checkout.ShoppingCart;
+using Grand.Business.Core.Extensions;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Domain.Catalog;
@@ -26,13 +28,17 @@ public class ShoppingCartService : IShoppingCartService
         ICustomerService customerService,
         IMediator mediator,
         IShoppingCartValidator shoppingCartValidator,
-        ShoppingCartSettings shoppingCartSettings)
+        ITranslationService translationService,
+        ShoppingCartSettings shoppingCartSettings,
+        IProductReservationService productReservationService)
     {
         _productService = productService;
         _customerService = customerService;
         _mediator = mediator;
         _shoppingCartValidator = shoppingCartValidator;
+        _translationService = translationService;
         _shoppingCartSettings = shoppingCartSettings;
+        _productReservationService = productReservationService;
     }
 
     #endregion
@@ -43,7 +49,9 @@ public class ShoppingCartService : IShoppingCartService
     private readonly ICustomerService _customerService;
     private readonly IMediator _mediator;
     private readonly IShoppingCartValidator _shoppingCartValidator;
+    private readonly ITranslationService _translationService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
+    private readonly IProductReservationService _productReservationService;
 
     #endregion
 
@@ -56,7 +64,7 @@ public class ShoppingCartService : IShoppingCartService
     /// <param name="storeId">Store identifier; pass null to load all records</param>
     /// <param name="shoppingCartType">Shopping cart type; pass null to load all records</param>
     /// <returns>Shopping Cart</returns>
-    public virtual async Task<IList<ShoppingCartItem>> GetShoppingCart(Customer customer, string storeId = null,
+    public virtual async Task<IList<ShoppingCartItem>> GetShoppingCart(Customer customer, string? storeId = null,
         params ShoppingCartType[] shoppingCartType)
     {
         ArgumentNullException.ThrowIfNull(customer);
@@ -94,11 +102,11 @@ public class ShoppingCartService : IShoppingCartService
     /// <param name="rentalEndDate">Rental end date</param>
     /// <param name="productId"></param>
     /// <returns>Found shopping cart item</returns>
-    public virtual async Task<ShoppingCartItem> FindShoppingCartItem(IList<ShoppingCartItem> shoppingCart,
+    public virtual async Task<ShoppingCartItem?> FindShoppingCartItem(IList<ShoppingCartItem> shoppingCart,
         ShoppingCartType shoppingCartType,
         string productId,
-        string warehouseId = null,
-        IList<CustomAttribute> attributes = null,
+        string? warehouseId = null,
+        IList<CustomAttribute>? attributes = null,
         double? customerEnteredPrice = null,
         DateTime? rentalStartDate = null,
         DateTime? rentalEndDate = null)
@@ -110,14 +118,15 @@ public class ShoppingCartService : IShoppingCartService
             if (sci.ProductId != productId || sci.WarehouseId != warehouseId) continue;
             //attributes
             var product = await _productService.GetProductById(sci.ProductId);
+            if (product == null) continue;
             var attributesEqual =
-                ProductExtensions.AreProductAttributesEqual(product, sci.Attributes, attributes, false);
+                ProductExtensions.AreProductAttributesEqual(product, sci.Attributes, attributes ?? [], false);
             if (product.ProductTypeId == ProductType.BundledProduct)
                 foreach (var bundle in product.BundleProducts)
                 {
                     var p1 = await _productService.GetProductById(bundle.ProductId);
                     if (p1 == null) continue;
-                    if (!ProductExtensions.AreProductAttributesEqual(p1, sci.Attributes, attributes, false))
+                    if (!ProductExtensions.AreProductAttributesEqual(p1, sci.Attributes, attributes ?? [], false))
                         attributesEqual = false;
                 }
 
@@ -125,7 +134,7 @@ public class ShoppingCartService : IShoppingCartService
             var giftVoucherInfoSame = true;
             if (product.IsGiftVoucher)
             {
-                GiftVoucherExtensions.GetGiftVoucherAttribute(attributes,
+                GiftVoucherExtensions.GetGiftVoucherAttribute(attributes ?? [],
                     out var giftVoucherRecipientName1, out _,
                     out var giftVoucherSenderName1, out _, out _);
 
@@ -184,15 +193,15 @@ public class ShoppingCartService : IShoppingCartService
     /// <param name="duration">Duration for reservation</param>
     /// <param name="validator">ShoppingCartValidatorOptions</param>
     /// <returns>(warnings, shoppingCartItem)</returns>
-    public virtual async Task<(IList<string> warnings, ShoppingCartItem shoppingCartItem)> AddToCart(Customer customer,
-        Language language, string productId,
-        ShoppingCartType shoppingCartType, string storeId,
-        string warehouseId = null, IList<CustomAttribute> attributes = null,
+    public virtual async Task<(IList<string> warnings, ShoppingCartItem? shoppingCartItem)> AddToCart(Customer customer,
+        Language language, string? productId,
+        ShoppingCartType shoppingCartType, string? storeId,
+        string? warehouseId = null, IList<CustomAttribute>? attributes = null,
         double? customerEnteredPrice = null,
         DateTime? rentalStartDate = null, DateTime? rentalEndDate = null,
         int quantity = 1, bool automaticallyAddRequiredProductsIfEnabled = true,
-        string reservationId = "", string parameter = "", string duration = "",
-        ShoppingCartValidatorOptions validator = null)
+        string? reservationId = "", string? parameter = "", string? duration = "",
+        ShoppingCartValidatorOptions? validator = null)
     {
         ArgumentNullException.ThrowIfNull(customer);
 
@@ -214,20 +223,20 @@ public class ShoppingCartService : IShoppingCartService
             return (warnings, null);
 
         var shoppingCartItem = await FindShoppingCartItem(cart,
-            shoppingCartType, productId, warehouseId, attributes, customerEnteredPrice,
+            shoppingCartType, product.Id, warehouseId, attributes, customerEnteredPrice,
             rentalStartDate, rentalEndDate);
 
         var update = shoppingCartItem != null && product.ProductTypeId != ProductType.Reservation
                                               && string.IsNullOrEmpty(product.AllowedQuantities);
 
-        if (update) shoppingCartItem.Quantity += quantity;
+        if (update && shoppingCartItem != null) shoppingCartItem.Quantity += quantity;
         else
             shoppingCartItem = new ShoppingCartItem {
                 ShoppingCartTypeId = shoppingCartType,
                 StoreId = storeId,
                 WarehouseId = warehouseId,
-                ProductId = productId,
-                Attributes = attributes,
+                ProductId = product.Id,
+                Attributes = attributes ?? [],
                 EnteredPrice = customerEnteredPrice,
                 Quantity = quantity,
                 RentalStartDateUtc = rentalStartDate,
@@ -242,25 +251,27 @@ public class ShoppingCartService : IShoppingCartService
                 Parameter = parameter,
                 Duration = duration
             };
+        //a cart item holds its slots once all checks pass, and the hold checks that they are free; a caller that
+        //skips the reservation check holds them itself
+        var holdsSlots = product.ProductTypeId == ProductType.Reservation &&
+                         shoppingCartType == ShoppingCartType.ShoppingCart && validator.GetReservationWarnings;
         warnings.AddRange(
-            await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem, product, validator,
-                language));
+            await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem, product,
+                holdsSlots ? validator.WithoutReservationHold() : validator, language));
 
         if (warnings.Any()) return (warnings, shoppingCartItem);
-        if (update) await UpdateExistingShoppingCartItem(shoppingCartItem, customer, attributes);
+
+        //held before the item is saved: a slot another cart took is not added at all
+        if (holdsSlots && !await _productReservationService.TryHold(product, shoppingCartItem, customer.Id))
+        {
+            warnings.Add(_translationService.GetResource(shoppingCartItem.SlotsTakenResource(), language.Id));
+            return (warnings, shoppingCartItem);
+        }
+
+        if (update) await UpdateExistingShoppingCartItem(shoppingCartItem, customer, attributes ?? []);
         else
             shoppingCartItem = await InsertNewItem(customer, product, shoppingCartItem, language,
                 automaticallyAddRequiredProductsIfEnabled);
-
-        if (product.ProductTypeId == ProductType.Reservation)
-            await _mediator.Send(new AddCustomerReservationCommand {
-                Customer = customer,
-                Product = product,
-                ShoppingCartItem = shoppingCartItem,
-                RentalStartDate = rentalStartDate,
-                RentalEndDate = rentalEndDate,
-                ReservationId = reservationId
-            });
         //reset checkout info
         await _customerService.ResetCheckoutData(customer, storeId);
 
@@ -312,14 +323,16 @@ public class ShoppingCartService : IShoppingCartService
     /// <param name="rentalEndDate">Rental end date</param>
     /// <param name="quantity">New shopping cart item quantity</param>
     /// <param name="resetCheckoutData">A value indicating whether to reset checkout data</param>
-    /// <param name="reservationId"></param>
-    /// <param name="sciId"></param>
+    /// <param name="reservationId">Reservation slot ident; null keeps the item's slot, parameter and duration</param>
+    /// <param name="parameter">Parameter for reservation</param>
+    /// <param name="duration">Duration for reservation</param>
     /// <returns>Warnings</returns>
     public virtual async Task<IList<string>> UpdateShoppingCartItem(Customer customer, Language language,
-        string shoppingCartItemId, string warehouseId, IList<CustomAttribute> attributes,
+        string shoppingCartItemId, string? warehouseId, IList<CustomAttribute> attributes,
         double? customerEnteredPrice = null,
         DateTime? rentalStartDate = null, DateTime? rentalEndDate = null,
-        int quantity = 1, bool resetCheckoutData = true, string reservationId = "", string sciId = "")
+        int quantity = 1, bool resetCheckoutData = true,
+        string? reservationId = null, string? parameter = null, string? duration = null)
     {
         ArgumentNullException.ThrowIfNull(customer);
 
@@ -333,6 +346,14 @@ public class ShoppingCartService : IShoppingCartService
         if (quantity > 0)
         {
             var product = await _productService.GetProductById(shoppingCartItem.ProductId);
+            ArgumentNullException.ThrowIfNull(product);
+            if (reservationId != null)
+            {
+                shoppingCartItem.ReservationId = reservationId;
+                shoppingCartItem.Parameter = parameter;
+                shoppingCartItem.Duration = duration;
+            }
+
             shoppingCartItem.Quantity = quantity;
             shoppingCartItem.WarehouseId = warehouseId;
             shoppingCartItem.Attributes = attributes;
@@ -345,10 +366,22 @@ public class ShoppingCartService : IShoppingCartService
             shoppingCartItem.IsShipEnabled = product.IsShipEnabled;
             shoppingCartItem.IsTaxExempt = product.IsTaxExempt;
             shoppingCartItem.IsGiftVoucher = product.IsGiftVoucher;
-            //check warnings
+            //check warnings; the item's new slots are held only once every check passed, so an edit refused for
+            //any reason leaves the old holds as they are
+            var holdsSlots = product.ProductTypeId == ProductType.Reservation &&
+                             shoppingCartItem.ShoppingCartTypeId == ShoppingCartType.ShoppingCart;
+            var options = new ShoppingCartValidatorOptions();
             warnings.AddRange(await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, shoppingCartItem,
-                product, new ShoppingCartValidatorOptions(), language));
+                product, holdsSlots ? options.WithoutReservationHold() : options, language));
             if (warnings.Any()) return warnings;
+
+            //the order books what the cart shows; when the new slots were taken, the item keeps its old holds
+            if (holdsSlots && !await _productReservationService.TryHold(product, shoppingCartItem, customer.Id))
+            {
+                warnings.Add(_translationService.GetResource(shoppingCartItem.SlotsTakenResource(), language.Id));
+                return warnings;
+            }
+
             //if everything is OK, then update a shopping cart item
             await _customerService.UpdateShoppingCartItem(customer.Id, shoppingCartItem);
 
@@ -384,7 +417,9 @@ public class ShoppingCartService : IShoppingCartService
         if (resetCheckoutData) await _customerService.ResetCheckoutData(customer, shoppingCartItem.StoreId);
 
         //delete item
-        customer.ShoppingCartItems.Remove(customer.ShoppingCartItems.FirstOrDefault(x => x.Id == shoppingCartItem.Id));
+        var item = customer.ShoppingCartItems.FirstOrDefault(x => x.Id == shoppingCartItem.Id);
+        if (item != null)
+            customer.ShoppingCartItems.Remove(item);
         await _customerService.DeleteShoppingCartItem(customer.Id, shoppingCartItem);
 
         //event notification
@@ -426,11 +461,17 @@ public class ShoppingCartService : IShoppingCartService
                     language)).Any())
                 continue;
 
-            await AddToCart(toCustomer, language, sci.ProductId, sci.ShoppingCartTypeId, sci.StoreId, sci.WarehouseId,
-                sci.Attributes, sci.EnteredPrice,
+            //the slots the item holds move with it: checked again, they would be refused as held by the old item
+            var isReservation = product?.ProductTypeId == ProductType.Reservation;
+            var (warnings, moved) = await AddToCart(toCustomer, language, sci.ProductId, sci.ShoppingCartTypeId,
+                sci.StoreId, sci.WarehouseId, sci.Attributes, sci.EnteredPrice,
                 sci.RentalStartDateUtc, sci.RentalEndDateUtc, sci.Quantity, false, sci.ReservationId, sci.Parameter,
                 sci.Duration,
-                new ShoppingCartValidatorOptions { GetRequiredProductWarnings = false });
+                new ShoppingCartValidatorOptions {
+                    GetRequiredProductWarnings = false, GetReservationWarnings = !isReservation
+                });
+            if (isReservation && !warnings.Any() && moved != null)
+                await _productReservationService.MoveHolds(sci, moved, toCustomer.Id);
         }
 
         foreach (var sci in fromCart) await DeleteShoppingCartItem(fromCustomer, sci);

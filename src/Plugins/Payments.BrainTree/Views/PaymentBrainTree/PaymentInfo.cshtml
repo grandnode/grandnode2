@@ -1,49 +1,209 @@
-﻿@model Payments.BrainTree.Models.PaymentInfoModel
+﻿@using Grand.Infrastructure
+@model Payments.BrainTree.Models.PaymentInfoModel
 @{
     Layout = "";
 }
+@inject IContextAccessor _contextAccessor
+
+<style type="text/css">
+    .braintree-input {
+        height: 36px;
+        border: 1px solid #ddd;
+        padding: 8px;
+        vertical-align: middle;
+        color: #777;
+    }
+
+    .invalid-feedback {
+        display: none;
+        width: 100%;
+        margin-top: .25rem;
+        font-size: 80%;
+        color: #dc3545;
+    }
+</style>
+
+@* card data is collected by Braintree Hosted Fields only: the fields below are iframes hosted by
+   Braintree, and the form posts back nothing but the nonce of the card verified by 3D Secure *@
 <div class="container">
     <div class="row align-items-center mb-3">
         <div class="col-md-4 col-12 text-md-right">
-            <label class="col-form-label" asp-for="CardholderName">@Loc["Payment.CardholderName"]:</label>
+            <label class="col-form-label" for="braintree-card-number">@Loc["Payment.CardNumber"]:</label>
         </div>
         <div class="col-md-4 col-12 text-right">
-            <input asp-for="CardholderName" class="form-control" autofocus="autofocus"/>
-            <span asp-validation-for="CardholderName"></span>
+            <div class="braintree-input form-control" id="braintree-card-number"></div>
         </div>
     </div>
 
     <div class="row align-items-center mb-3">
         <div class="col-md-4 col-12 text-md-right">
-            <label class="col-form-label" asp-for="CardNumber">@Loc["Payment.CardNumber"]:</label>
-        </div>
-        <div class="col-md-4 col-12 text-right">
-            <input asp-for="CardNumber" class="form-control" autofocus="autofocus"/>
-            <span asp-validation-for="CardNumber"></span>
-        </div>
-    </div>
-
-    <div class="row align-items-center mb-3">
-        <div class="col-md-4 col-12 text-md-right">
-            <label class="col-form-label" asp-for="ExpireMonth">@Loc["Payment.ExpirationDate"]:</label>
+            <label class="col-form-label" for="braintree-expiration-date">@Loc["Payment.ExpirationDate"]:</label>
         </div>
         <div class="col-md-4 col-12 text-right d-md-flex input-group">
-            <select asp-for="ExpireMonth" class="form-control col-md-6 col-12" asp-items="Model.ExpireMonths"></select>
-            <select asp-for="ExpireYear" class="form-control col-md-6 col-12" asp-items="Model.ExpireYears"></select>
+            <div class="braintree-input form-control col-md-6 col-12" id="braintree-expiration-date"></div>
         </div>
     </div>
 
     <div class="row align-items-center mb-3">
         <div class="col-md-4 col-12 text-md-right">
-            <label class="col-form-label" asp-for="CardCode">@Loc["Payment.CardCode"]:</label>
+            <label class="col-form-label" for="cc-cvv">@Loc["Payment.CardCode"]:</label>
         </div>
         <div class="col-md-4 col-12 text-right">
-            <input asp-for="CardCode" class="form-control" autofocus="autofocus"/>
-            <span asp-validation-for="CardCode"></span>
+            <div class="braintree-input form-control" id="cc-cvv"></div>
+            <input id="CardNonce" name="CardNonce" type="hidden"/>
         </div>
     </div>
 </div>
-@if (!string.IsNullOrEmpty(Model.Errors))
-{
-    <div class="text-danger">@Model.Errors</div>
+
+@{
+    var billingAddress = _contextAccessor.WorkContext.CurrentCustomer.BillingAddress;
 }
+<div style="color:red; margin:0 auto" id="braintree-errors">@Model.Errors</div>
+<div id="braintree-authentication"></div>
+<div class="script-tag-info">
+    @*
+        Used when disable settings one page checkout
+        <script asp-location="Footer">
+    *@
+    <script>
+        (function () {
+            var nextStepButton = document.querySelector('.payment-info-next-step-button');
+            var errors = document.querySelector('#braintree-errors');
+            var authenticationFailed = @Json.Serialize(Loc["Payment.CardNumber.Wrong"].Value);
+            var verifyCardOptions = @Json.Serialize(new {
+                amount = ViewBag.OrderTotal as string,
+                email = billingAddress?.Email,
+                billingAddress = new {
+                    givenName = billingAddress?.FirstName,
+                    surname = billingAddress?.LastName,
+                    phoneNumber = billingAddress?.PhoneNumber,
+                    streetAddress = billingAddress?.Address1,
+                    extendedAddress = billingAddress?.Address2,
+                    locality = billingAddress?.City,
+                    postalCode = billingAddress?.ZipPostalCode
+                }
+            });
+            var components = {
+                hostedFields: null,
+                threeDSecure: null
+            };
+            var initError = null;
+            var verifying = false;
+
+            vmorder.validPayment = false;
+
+            braintree.client.create({ authorization: '@ViewBag.ClientToken' }, function (err, client) {
+                if (err) {
+                    onInitError(err);
+                    return;
+                }
+                braintree.hostedFields.create({
+                    client: client,
+                    fields: {
+                        number: {
+                            selector: '#braintree-card-number',
+                            placeholder: '•••• •••• •••• ••••'
+                        },
+                        cvv: {
+                            selector: '#cc-cvv',
+                            placeholder: 'CVV'
+                        },
+                        expirationDate: {
+                            selector: '#braintree-expiration-date',
+                            placeholder: 'MM/YY'
+                        }
+                    }
+                }, onComponent('hostedFields'));
+                braintree.threeDSecure.create({
+                    client: client,
+                    version: 2
+                }, onComponent('threeDSecure'));
+            });
+
+            function onComponent(name) {
+                return function (err, component) {
+                    if (err) {
+                        onInitError(err);
+                        return;
+                    }
+                    components[name] = component;
+                }
+            }
+
+            function onInitError(err) {
+                initError = err.message;
+                errors.textContent = initError;
+            }
+
+            function showError(message) {
+                verifying = false;
+                errors.textContent = message;
+                vmorder.vPaymentInfo.resetLoadWaiting();
+            }
+
+            //the step loads this script again each time it is shown, so the handler of the previous load is replaced
+            if (window.brainTreeNextStep)
+                nextStepButton.removeEventListener('click', window.brainTreeNextStep);
+            window.brainTreeNextStep = onNextStep;
+            nextStepButton.addEventListener('click', onNextStep);
+
+            function onNextStep() {
+                //another payment method was chosen, so the card fields are gone
+                if (!document.querySelector('#braintree-card-number')) {
+                    nextStepButton.removeEventListener('click', onNextStep);
+                    return;
+                }
+                //the nonce is ready and the checkout saves it, or the card is still being verified
+                if (vmorder.validPayment || verifying)
+                    return;
+                if (initError) {
+                    errors.textContent = initError;
+                    return;
+                }
+                //Braintree has not finished loading the fields yet
+                if (!components.hostedFields || !components.threeDSecure)
+                    return;
+
+                verifying = true;
+                errors.textContent = '';
+                vmorder.Checkout.setLoadWaiting('payment-info');
+                components.hostedFields.tokenize(function (err, payload) {
+                    if (err) {
+                        showError(err.message);
+                        return;
+                    }
+                    verifyCard(payload);
+                });
+            }
+
+            function verifyCard(payload) {
+                components.threeDSecure.verifyCard(Object.assign({
+                    bin: payload.details.bin,
+                    nonce: payload.nonce,
+                    challengeRequested: true,
+                    onLookupComplete: function (data, next) {
+                        //the customer may have to answer the challenge of the bank, so the step stops waiting
+                        vmorder.vPaymentInfo.resetLoadWaiting();
+                        next();
+                    }
+                }, verifyCardOptions), function (err, payload) {
+                    if (err) {
+                        showError(err.message);
+                        return;
+                    }
+                    //the card took part in 3D Secure and the customer failed the authentication;
+                    //a card not enrolled in 3D Secure (no liability shift possible) is paid without it
+                    if (payload.liabilityShiftPossible && !payload.liabilityShifted) {
+                        showError(authenticationFailed);
+                        return;
+                    }
+                    document.querySelector('#CardNonce').value = payload.nonce;
+                    verifying = false;
+                    vmorder.vPaymentInfo.resetLoadWaiting();
+                    vmorder.validPayment = true;
+                    vmorder.vPaymentInfo.save();
+                });
+            }
+        })();
+    </script>
+</div>

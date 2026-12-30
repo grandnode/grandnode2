@@ -167,7 +167,13 @@ public abstract class BaseBrandController(
 
         if (ModelState.IsValid)
         {
-            if (scope.DefaultStoreId is not null) model.Stores = [scope.DefaultStoreId];
+            if (scope.DefaultStoreId is not null)
+            {
+                model.Stores = [scope.DefaultStoreId];
+                //the store form does not show the customer groups: the stored ones stay
+                model.CustomerGroups = brand.CustomerGroups.ToArray();
+            }
+
             brand = await brandViewModelService.UpdateBrandModel(brand, model);
             Success(translationService.GetResource("Admin.Catalog.Brands.Updated"));
 

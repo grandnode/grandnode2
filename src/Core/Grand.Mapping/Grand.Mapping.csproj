@@ -1,3 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\..\Build\Grand.Common.props" />
+  <ItemGroup>
+    <InternalsVisibleTo Include="Grand.Mapping.Tests" />
+  </ItemGroup>
 </Project>

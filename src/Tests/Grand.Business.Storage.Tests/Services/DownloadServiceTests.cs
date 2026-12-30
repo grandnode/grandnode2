@@ -16,8 +16,7 @@ public class DownloadServiceTests
     private DownloadService _service;
     private Mock<IStoreFilesContext> _storeFilesContext;
 
-    [TestInitialize]
-    public void Init()
+    public DownloadServiceTests()
     {
         _mediatorMock = new Mock<IMediator>();
         _repositoryMock = new Mock<IRepository<Download>>();
@@ -29,10 +28,42 @@ public class DownloadServiceTests
     public async Task GetDownloadById_InvokeExpectedMethod()
     {
         _repositoryMock.Setup(c => c.GetByIdAsync(It.IsAny<string>()))
-            .Returns(Task.FromResult(new Download { DownloadUrl = "url", UseDownloadUrl = true }));
+            .ReturnsAsync(new Download { DownloadUrl = "url", UseDownloadUrl = true });
         var result = await _service.GetDownloadById("id");
         _repositoryMock.Verify(c => c.GetByIdAsync(It.IsAny<string>()), Times.Once);
+        Assert.IsNotNull(result);
         Assert.AreEqual("url", result.DownloadUrl);
+    }
+
+    [TestMethod]
+    public async Task GetDownloadById_WithoutBinary_FileNotRead()
+    {
+        _repositoryMock.Setup(c => c.GetByIdAsync("id"))
+            .ReturnsAsync(new Download { Id = "id", DownloadObjectId = "file1" });
+
+        var result = await _service.GetDownloadById("id", false);
+
+        Assert.IsNull(result!.DownloadBinary);
+        _storeFilesContext.Verify(c => c.BucketDownload(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task OpenDownloadStream_StoredFile_StreamOfTheFile()
+    {
+        var file = new MemoryStream([1, 2, 3]);
+        _storeFilesContext.Setup(c => c.BucketOpenDownloadStream("file1")).ReturnsAsync(file);
+
+        var result = await _service.OpenDownloadStream(new Download { DownloadObjectId = "file1" });
+
+        Assert.AreSame(file, result);
+    }
+
+    [TestMethod]
+    public async Task OpenDownloadStream_UrlOrRecordOnly_Null()
+    {
+        Assert.IsNull(await _service.OpenDownloadStream(new Download { UseDownloadUrl = true, DownloadObjectId = "file1" }));
+        Assert.IsNull(await _service.OpenDownloadStream(new Download { DownloadBinary = [1] }));
+        _storeFilesContext.Verify(c => c.BucketOpenDownloadStream(It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]
@@ -46,7 +77,7 @@ public class DownloadServiceTests
     [TestMethod]
     public void InsertDownload_NullArgument_ThrowException()
     {
-        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.InsertDownload(null));
+        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.InsertDownload(null!));
     }
 
     [TestMethod]
@@ -60,7 +91,7 @@ public class DownloadServiceTests
     [TestMethod]
     public void UpdateDownload_NullArgument_ThrowException()
     {
-        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.UpdateDownload(null));
+        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.UpdateDownload(null!));
     }
 
     [TestMethod]
@@ -74,7 +105,7 @@ public class DownloadServiceTests
     [TestMethod]
     public void DeleteDownload_NullArgument_ThrowException()
     {
-        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.DeleteDownload(null));
+        Assert.ThrowsExactlyAsync<ArgumentNullException>(async () => await _service.DeleteDownload(null!));
     }
 
     [TestMethod]

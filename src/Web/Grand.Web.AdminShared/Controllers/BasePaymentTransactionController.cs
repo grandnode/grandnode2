@@ -22,6 +22,7 @@ using Grand.Web.Common.Localization;
 using Grand.Web.Common.Security.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Grand.Web.AdminShared.Controllers;
 
@@ -59,19 +60,19 @@ public abstract class BasePaymentTransactionController(
     protected IOrderStatusService OrderStatusService => orderStatusService;
 
     /// <summary>Who the payment operation history and order notes name for an operation made here</summary>
-    private string StaffName => contextAccessor.WorkContext.CurrentCustomer.StatusChangedBy();
+    private string? StaffName => contextAccessor.WorkContext.CurrentCustomer.StatusChangedBy();
 
     /// <summary>DRY replacement for the repeated "load payment transaction, redirect to List if not
     /// found or not authorized" pattern found in both original controllers (Admin never denied;
     /// Store denied on StoreId mismatch at every single action). Not a behavior change — every call
     /// site below still individually returns RedirectToAction("List") exactly as the originals
     /// did.</summary>
-    protected async Task<(PaymentTransaction paymentTransaction, IActionResult denied)> LoadAuthorizedPaymentTransaction(string id)
+    protected async Task<Access<PaymentTransaction>> LoadAuthorizedPaymentTransaction(string id)
     {
         var paymentTransaction = await paymentTransactionService.GetById(id);
-        if (paymentTransaction == null) return (null, RedirectToAction("List", "PaymentTransaction"));
-        if (!await scope.HasAccess(paymentTransaction)) return (null, RedirectToAction("List", "PaymentTransaction"));
-        return (paymentTransaction, null);
+        if (paymentTransaction == null) return Access<PaymentTransaction>.Deny(RedirectToAction("List", "PaymentTransaction"));
+        if (!await scope.HasAccess(paymentTransaction)) return Access<PaymentTransaction>.Deny(RedirectToAction("List", "PaymentTransaction"));
+        return Access<PaymentTransaction>.Allow(paymentTransaction);
     }
 
     #region List
@@ -129,11 +130,11 @@ public abstract class BasePaymentTransactionController(
         }
 
         var paymentTransactions = await mediator.Send(new GetPaymentTransactionQuery {
-            CustomerEmail = model.SearchCustomerEmail,
+            CustomerEmail = model.SearchCustomerEmail ?? "",
             Ts = model.SearchTransactionStatus >= 0 ? (TransactionStatus)model.SearchTransactionStatus : null,
             CreatedFromUtc = startDateValue,
             CreatedToUtc = endDateValue,
-            StoreId = model.StoreId,
+            StoreId = model.StoreId ?? "",
             OrderGuid = orderGuid,
             PaymentMethodSystemName = model.PaymentMethodSystemName,
             PurchaseOrderNumber = model.PurchaseOrderNumber,
@@ -210,8 +211,7 @@ public abstract class BasePaymentTransactionController(
     [PermissionAuthorizeAction(PermissionActionName.Preview)]
     public async Task<IActionResult> Edit(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         var order = await orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
 
@@ -263,14 +263,16 @@ public abstract class BasePaymentTransactionController(
             CaptureTransactionId = paymentTransaction.CaptureTransactionId,
             CaptureTransactionResult = paymentTransaction.CaptureTransactionResult,
             Errors = paymentTransaction.Errors ?? new List<string>(),
+            GatewayCheckRequired = paymentTransaction.GatewayCheckRequired,
             CustomValues = paymentTransaction.CustomValues ?? new Dictionary<string, object>(),
             CanCapture = await mediator.Send(new CanCaptureQuery { PaymentTransaction = paymentTransaction }),
-            CanMarkAsPaid = await mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }),
+            //an offline payment is recorded on the order, so there has to be one
+            CanMarkAsPaid = order != null && await mediator.Send(new CanMarkPaymentTransactionAsPaidQuery { PaymentTransaction = paymentTransaction }),
             CanRefund = await mediator.Send(new CanRefundQuery { PaymentTransaction = paymentTransaction }),
             CanRefundOffline = await mediator.Send(new CanRefundOfflineQuery { PaymentTransaction = paymentTransaction }),
             CanPartiallyRefund = await mediator.Send(new CanPartiallyRefundQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 0 }),
             CanPartiallyRefundOffline = await mediator.Send(new CanPartiallyRefundOfflineQuery { PaymentTransaction = paymentTransaction, AmountToRefund = 0 }),
-            CanPartiallyPaidOffline = await mediator.Send(new CanPartiallyPaidOfflineQuery { PaymentTransaction = paymentTransaction, AmountToPaid = 0 }),
+            CanPartiallyPaidOffline = order != null && await mediator.Send(new CanPartiallyPaidOfflineQuery { PaymentTransaction = paymentTransaction, AmountToPaid = 0 }),
             CanVoid = await mediator.Send(new CanVoidQuery { PaymentTransaction = paymentTransaction }),
             CanVoidOffline = await mediator.Send(new CanVoidOfflineQuery { PaymentTransaction = paymentTransaction }),
             CanDelete = await mediator.Send(new CanDeletePaymentTransactionQuery { PaymentTransaction = paymentTransaction }),
@@ -296,7 +298,7 @@ public abstract class BasePaymentTransactionController(
         return View(model);
     }
 
-    private static string BillingName(Address address)
+    private static string? BillingName(Address? address)
     {
         if (address == null)
             return null;
@@ -311,8 +313,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> CapturePaymentTransaction(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         try
         {
@@ -330,11 +331,31 @@ public abstract class BasePaymentTransactionController(
         }
     }
 
+    /// <summary>
+    ///     Lifts the block a gateway outcome the shop could not record left on the transaction, once someone checked the
+    ///     payment at the gateway. A write of the whole transaction, so the audit trail records who did it
+    /// </summary>
+    [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
+    public async Task<IActionResult> ConfirmGatewayCheck(string id)
+    {
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
+
+        paymentTransaction.GatewayCheckRequired = false;
+        await paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
+        //without an order there is no capture, refund or void to get back
+        var order = await orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
+        Success(translationService.GetResource(order == null
+            ? "Admin.PaymentTransaction.GatewayChecked.NoOrder.Done"
+            : "Admin.PaymentTransaction.GatewayChecked.Done"));
+
+        return RedirectToAction("Edit", "PaymentTransaction", new { id });
+    }
+
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     public async Task<IActionResult> MarkAsPaidPopup(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         return View(PrepareOfflinePopupModel(paymentTransaction));
     }
@@ -343,8 +364,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> MarkAsPaidPopup(string id, PaymentTransactionModel model)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         try
         {
@@ -366,8 +386,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> RefundPaymentTransaction(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         try
         {
@@ -387,8 +406,7 @@ public abstract class BasePaymentTransactionController(
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     public async Task<IActionResult> RefundOfflinePopup(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         return View(PrepareOfflinePopupModel(paymentTransaction));
     }
@@ -397,8 +415,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> RefundOfflinePopup(string id, PaymentTransactionModel model)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         try
         {
@@ -429,8 +446,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> VoidPaymentTransaction(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         try
         {
@@ -451,8 +467,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> VoidPaymentTransactionOffline(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         try
         {
@@ -473,8 +488,7 @@ public abstract class BasePaymentTransactionController(
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     public async Task<IActionResult> PartiallyRefundPopup(string id, bool online)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         var model = new PaymentTransactionModel {
             Id = paymentTransaction.Id,
@@ -490,8 +504,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> PartiallyRefundPopup(string id, bool online, PaymentTransactionModel model)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         model.Online = online;
         try
@@ -541,8 +554,7 @@ public abstract class BasePaymentTransactionController(
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     public async Task<IActionResult> PartiallyPaidPopup(string id, bool online)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         var model = new PaymentTransactionModel {
             Id = paymentTransaction.Id,
@@ -557,14 +569,13 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> PartiallyPaidPopup(string id, bool online, PaymentTransactionModel model)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         try
         {
             var amountToPaid = model.AmountToPaid;
             if (amountToPaid <= 0)
-                throw new GrandException("Enter amount to refund");
+                throw new GrandException("Enter amount to pay");
 
             var maxAmountToPaid = paymentTransaction.AmountLeftToPay();
             if (amountToPaid > maxAmountToPaid)
@@ -591,14 +602,13 @@ public abstract class BasePaymentTransactionController(
     #region Purchase order number and payment due date
 
     /// <summary>An order paid at once has neither, and this screen does not add them to it.</summary>
-    private static bool HasPaymentTerms(Order order) =>
+    private static bool HasPaymentTerms([NotNullWhen(true)] Order? order) =>
         order != null && (order.PaymentDueDateUtc.HasValue || !string.IsNullOrEmpty(order.PurchaseOrderNumber));
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     public async Task<IActionResult> PaymentTermsPopup(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         var order = await orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
         if (!HasPaymentTerms(order))
@@ -616,8 +626,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> PaymentTermsPopup(string id, PaymentTransactionModel model)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         var order = await orderService.GetOrderByGuid(paymentTransaction.OrderGuid);
         if (!HasPaymentTerms(order))
@@ -659,8 +668,7 @@ public abstract class BasePaymentTransactionController(
     [HttpPost]
     public async Task<IActionResult> Delete(string id)
     {
-        var (paymentTransaction, denied) = await LoadAuthorizedPaymentTransaction(id);
-        if (denied != null) return denied;
+        if (!(await LoadAuthorizedPaymentTransaction(id)).TryGet(out var paymentTransaction, out var denied)) return denied;
 
         if (!await mediator.Send(new CanDeletePaymentTransactionQuery { PaymentTransaction = paymentTransaction }))
         {

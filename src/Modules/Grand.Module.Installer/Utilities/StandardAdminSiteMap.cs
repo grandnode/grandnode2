@@ -374,7 +374,6 @@ public static class StandardAdminSiteMap
                 PermissionSystemName.Affiliates, PermissionSystemName.NewsletterCategories,
                 PermissionSystemName.NewsletterSubscribers,
                 PermissionSystemName.Campaigns, PermissionSystemName.Discounts,
-                PermissionSystemName.PushNotifications,
                 PermissionSystemName.Affiliates, PermissionSystemName.Documents, PermissionSystemName.GiftVouchers,
                 PermissionSystemName.ContactAttributes
             },
@@ -449,43 +448,6 @@ public static class StandardAdminSiteMap
                             PermissionNames = new List<string> { PermissionSystemName.NewsletterSubscribers },
                             ControllerName = "NewsLetterSubscription",
                             ActionName = "List",
-                            DisplayOrder = 2,
-                            IconClass = "bi bi-record-circle"
-                        }
-                    }
-                },
-                new() {
-                    SystemName = "PushNotifications",
-                    ResourceName = "Admin.PushNotifications",
-                    PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                    ControllerName = "PushNotifications",
-                    IconClass = "bi bi-record-circle",
-                    DisplayOrder = 7,
-                    ChildNodes = new List<AdminSiteMap> {
-                        new() {
-                            SystemName = "PushNotifications",
-                            ResourceName = "Admin.PushNotifications.Send",
-                            PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                            ControllerName = "PushNotifications",
-                            ActionName = "Send",
-                            DisplayOrder = 0,
-                            IconClass = "bi bi-record-circle"
-                        },
-                        new() {
-                            SystemName = "PushNotifications",
-                            ResourceName = "Admin.PushNotifications.Messages",
-                            PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                            ControllerName = "PushNotifications",
-                            ActionName = "Messages",
-                            DisplayOrder = 1,
-                            IconClass = "bi bi-record-circle"
-                        },
-                        new() {
-                            SystemName = "PushNotifications",
-                            ResourceName = "Admin.PushNotifications.Receivers",
-                            PermissionNames = new List<string> { PermissionSystemName.PushNotifications },
-                            ControllerName = "PushNotifications",
-                            ActionName = "Receivers",
                             DisplayOrder = 2,
                             IconClass = "bi bi-record-circle"
                         }
@@ -1053,15 +1015,6 @@ public static class StandardAdminSiteMap
                     ControllerName = "Setting",
                     ActionName = "Vendor",
                     DisplayOrder = 6,
-                    IconClass = "bi bi-record-circle"
-                },
-                new() {
-                    SystemName = "Push notifications settings",
-                    ResourceName = "Admin.Settings.PushNotifications",
-                    PermissionNames = new List<string> { PermissionSystemName.System },
-                    ControllerName = "Setting",
-                    ActionName = "PushNotifications",
-                    DisplayOrder = 7,
                     IconClass = "bi bi-record-circle"
                 },
                 new() {

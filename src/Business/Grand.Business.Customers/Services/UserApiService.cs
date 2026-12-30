@@ -21,7 +21,7 @@ public class UserApiService : IUserApiService
     ///     Get user api by id
     /// </summary>
     /// <param name="id">id</param>
-    public virtual Task<UserApi> GetUserById(string id)
+    public virtual Task<UserApi?> GetUserById(string? id)
     {
         return _userRepository.GetByIdAsync(id);
     }
@@ -30,7 +30,7 @@ public class UserApiService : IUserApiService
     ///     Get user api by email
     /// </summary>
     /// <param name="email">email</param>
-    public virtual async Task<UserApi> GetUserByEmail(string email)
+    public virtual async Task<UserApi?> GetUserByEmail(string email)
     {
         return await _userRepository.FirstOrDefaultAsync(
             _userRepository.Table.Where(x => x.Email == email.ToLowerInvariant()));
@@ -42,6 +42,9 @@ public class UserApiService : IUserApiService
     /// <param name="userApi">User api</param>
     public virtual async Task InsertUserApi(UserApi userApi)
     {
+        //stored as GetUserByEmail looks it up, so the unique e-mail index and the lookup agree
+        if (!string.IsNullOrEmpty(userApi.Email))
+            userApi.Email = userApi.Email.ToLowerInvariant();
         await _userRepository.InsertAsync(userApi);
 
         //event notification
@@ -54,6 +57,8 @@ public class UserApiService : IUserApiService
     /// <param name="userApi">User api</param>
     public virtual async Task UpdateUserApi(UserApi userApi)
     {
+        if (!string.IsNullOrEmpty(userApi.Email))
+            userApi.Email = userApi.Email.ToLowerInvariant();
         await _userRepository.UpdateAsync(userApi);
 
         //event notification

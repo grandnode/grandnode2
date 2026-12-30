@@ -6,9 +6,9 @@
     var lang = contextAccessor.WorkContext.WorkingLanguage.LanguageCulture;
 }
 <div id="searchBoxContainer" vue-island="searchbox">
-    <a class="modal-close" data-bs-dismiss="modal">
+    <button type="button" class="link-button modal-close" data-bs-dismiss="modal" aria-label="@Loc["Common.Close"]">
         <i class="b-icon bi bi-x" aria-hidden="true"></i>
-    </a>
+    </button>
     <validation-observer v-slot="{ handleSubmit }">
         <form asp-route="ProductSearch" method="get" id="small-search-box-form" ref="searchForm" v-on:submit.prevent="handleSubmit(searchbox.formSubmit)" class="searchBox w-100">
             <validation-provider tag="div" rules="required|min:@(Model.SearchTermMinimumLength)" name="q" v-slot="{ errors, classes }">
@@ -26,7 +26,7 @@
                     <span class="field-validation-error">{{ errors[0] }}</span>
                     @if (Model.AvailableCategories.Any())
                     {
-                        <select asp-for="SearchCategoryId" asp-items="Model.AvailableCategories" class="search-box-select form-select input-group-addon"></select>
+                        <select asp-for="SearchCategoryId" asp-items="Model.AvailableCategories" class="search-box-select form-select input-group-addon" v-pre></select>
                     }
                     @await Component.InvokeAsync("Widget", new { widgetZone = "searchbox_before_search_button" })
 

@@ -28,8 +28,8 @@ public class DiscountRulesHasOneProductController : BaseDiscountRulePluginContro
     private readonly IContextAccessor _contextAccessor;
     private readonly IEnumTranslationService _enumTranslationService;
 
-    private Vendor CurrentVendor => _contextAccessor.WorkContext.CurrentVendor;
-    private string CurrentStoreId => _contextAccessor.WorkContext.CurrentCustomer.StaffStoreId;
+    private Vendor? CurrentVendor => _contextAccessor.WorkContext.CurrentVendor;
+    private string? CurrentStoreId => _contextAccessor.WorkContext.CurrentCustomer.StaffStoreId;
 
     public DiscountRulesHasOneProductController(IDiscountService discountService,
         IRequestPermissionService permissionService,
@@ -50,19 +50,11 @@ public class DiscountRulesHasOneProductController : BaseDiscountRulePluginContro
         _enumTranslationService = enumTranslationService;
     }
 
-    private async Task<IActionResult> AuthorizeAsync(Permission permission)
+    private async Task<IActionResult?> AuthorizeAsync(Permission permission)
     {
         if (!await _permissionService.Authorize(permission))
             return Content("Access denied");
         return null;
-    }
-
-    private async Task<Discount> GetDiscountAsync(string discountId)
-    {
-        var discount = await _discountService.GetDiscountById(discountId);
-        if (discount == null)
-            throw new ArgumentException("Discount could not be loaded");
-        return discount;
     }
 
     public async Task<IActionResult> Configure(string discountId, string discountRequirementId)
@@ -70,7 +62,9 @@ public class DiscountRulesHasOneProductController : BaseDiscountRulePluginContro
         var authResult = await AuthorizeAsync(StandardPermission.ManageDiscounts);
         if (authResult != null) return authResult;
 
-        var discount = await GetDiscountAsync(discountId);
+        var discount = await _discountService.GetDiscountById(discountId);
+        if (discount == null)
+            return Content("Failed to load discount.");
         if (!CanView(discount, _contextAccessor.WorkContext.CurrentCustomer))
             return Content("Access denied");
 
@@ -104,11 +98,13 @@ public class DiscountRulesHasOneProductController : BaseDiscountRulePluginContro
         var authResult = await AuthorizeAsync(StandardPermission.ManageDiscounts);
         if (authResult != null) return authResult;
 
-        var discount = await GetDiscountAsync(discountId);
+        var discount = await _discountService.GetDiscountById(discountId);
+        if (discount == null)
+            return Content("Failed to load discount.");
         if (!CanManage(discount, _contextAccessor.WorkContext.CurrentCustomer))
             return Content("Access denied");
 
-        DiscountRule discountRequirement = null;
+        DiscountRule? discountRequirement = null;
         if (!string.IsNullOrEmpty(discountRequirementId))
             discountRequirement = discount.DiscountRules.FirstOrDefault(dr => dr.Id == discountRequirementId);
 

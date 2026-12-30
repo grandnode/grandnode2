@@ -15,8 +15,15 @@ public class CanRefundOfflineQueryHandler : IRequestHandler<CanRefundOfflineQuer
             return Task.FromResult(false);
 
         //refund cannot be made if previously a partial refund has been already done. only other partial refund can be made in this case
-        return paymentTransaction.RefundedAmount > 0
-            ? Task.FromResult(false)
-            : Task.FromResult(paymentTransaction.TransactionStatus == TransactionStatus.Paid);
+        if (paymentTransaction.RefundedAmount > 0)
+            return Task.FromResult(false);
+
+        //the refund gives back what was paid, so nothing paid leaves nothing to refund
+        if (paymentTransaction.PaidAmount <= 0)
+            return Task.FromResult(false);
+
+        //the same payments as the online refund
+        return Task.FromResult(paymentTransaction.TransactionStatus is TransactionStatus.Paid
+            or TransactionStatus.PartialPaid or TransactionStatus.PartiallyRefunded);
     }
 }

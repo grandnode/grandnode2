@@ -38,7 +38,7 @@
 
     <div class="page-block" id="ph-page-@Model.Id">
         <div class="page-block-title" id="ph-title-@Model.Id">
-            <h1 class="generalTitle h2 text-sm-center">@Model.Title</h1>
+            <h1 class="generalTitle h2 text-sm-center" v-pre>@Model.Title</h1>
         </div>
         <div class="col-12 page-body px-0" v-pre>
             @Html.Raw(Model.Body)
@@ -50,7 +50,7 @@ else
     <div class="generalMarginSupporter">
         @if (!string.IsNullOrEmpty(Model.Title))
         {
-            <h1 class="generalTitle h2 text-sm-center">@Model.Title</h1>
+            <h1 class="generalTitle h2 text-sm-center" v-pre>@Model.Title</h1>
         }
         <div class="page-block-body pt-3" v-pre>
             @Html.Raw(Model.Body)

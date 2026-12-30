@@ -2,6 +2,24 @@ function setLocation(url) {
     window.location.href = url;
 }
 
+//setLocation for an action that changes state: submits a POST form with the antiforgery token,
+//because such actions do not answer a GET. The query string of the url still reaches the action.
+function postLocation(url) {
+    var form = document.createElement("form");
+    form.method = "post";
+    form.action = url;
+    var token = addAntiForgeryToken({}).__RequestVerificationToken;
+    if (token) {
+        var input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "__RequestVerificationToken";
+        input.value = token;
+        form.appendChild(input);
+    }
+    document.body.appendChild(form);
+    form.submit();
+}
+
 function showThrobber(message) {
     $('.throbber-header').html(message);
     window.setTimeout(function () {

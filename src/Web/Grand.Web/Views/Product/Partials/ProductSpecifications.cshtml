@@ -13,7 +13,7 @@
         {
             <tr class="spec">
                 <td class="border-bottom border-top-0">
-                    <div class="spec-name">
+                    <div class="spec-name" v-pre>
                         @{
                             var groupList = item.ToList();
                         }
@@ -26,7 +26,7 @@
                         {
                             @if (string.IsNullOrEmpty(spec.ColorSquaresRgb))
                             {
-                                <div class="mb-2 me-2">
+                                <div class="mb-2 me-2" v-pre>
                                     @Html.Raw(spec.ValueRaw)
                                 </div>
                             }

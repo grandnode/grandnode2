@@ -11,6 +11,7 @@ using Grand.Domain.Customers;
 using Grand.Domain.Localization;
 using Grand.Domain.Stores;
 using Grand.Mediator;
+using Grand.SharedKernel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -28,8 +29,7 @@ public class ExternalAuthenticationServiceTests
     private Mock<IGroupService> _groupServiceMock;
     private Mock<IMediator> _mediatorMock;
 
-    [TestInitialize]
-    public void Init()
+    public ExternalAuthenticationServiceTests()
     {
         _customerServiceMock = new Mock<ICustomerService>();
         _groupServiceMock = new Mock<IGroupService>();
@@ -111,9 +111,9 @@ public class ExternalAuthenticationServiceTests
     public void LoadActiveAuthenticationProviders_NullCustomerOrStore_Throws()
     {
         Assert.ThrowsExactly<ArgumentNullException>(() =>
-            _externalAuthenticationService.LoadActiveAuthenticationProviders(null, new Store()));
+            _externalAuthenticationService.LoadActiveAuthenticationProviders(null!, new Store()));
         Assert.ThrowsExactly<ArgumentNullException>(() =>
-            _externalAuthenticationService.LoadActiveAuthenticationProviders(new Customer(), null));
+            _externalAuthenticationService.LoadActiveAuthenticationProviders(new Customer(), null!));
     }
 
     [TestMethod]
@@ -121,10 +121,10 @@ public class ExternalAuthenticationServiceTests
     {
         Assert.ThrowsExactly<ArgumentNullException>(() =>
             _externalAuthenticationService.AuthenticationProviderIsAvailable("ExternalAuthenticationProviderTest",
-                null, new Store()));
+                null!, new Store()));
         Assert.ThrowsExactly<ArgumentNullException>(() =>
             _externalAuthenticationService.AuthenticationProviderIsAvailable("ExternalAuthenticationProviderTest",
-                new Customer(), null));
+                new Customer(), null!));
     }
 
     [TestMethod]
@@ -276,6 +276,159 @@ public class ExternalAuthenticationServiceTests
     }
 
     [TestMethod]
+    public async Task Authenticate_SecondAccountOfSameProviderWhileLoggedIn_IsRefused()
+    {
+        var customer = new Customer { Id = "registered" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        await _externalAuthenticationService.AssociateCustomer(customer,
+            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "A" });
+        var parameters = new ExternalAuthParam { ProviderSystemName = "externalauthenticationprovidertest", Identifier = "B" };
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.ProviderAlreadyConnected, result.Status);
+        Assert.IsEmpty(result.Errors);
+        Assert.AreEqual("A", _externalAuthenticationRecordRepository.Table.Single().ExternalIdentifier);
+    }
+
+    [TestMethod]
+    public async Task Authenticate_SameAccountLinkedMeanwhileWhileLoggedIn_IsAssociated()
+    {
+        //the other request inserted the link after this one looked the identifier up
+        var customer = new Customer { Id = "registered", Email = "own@example.com" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        var parameters = new ExternalAuthParam {
+            ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "A", Email = "other@example.com"
+        };
+        await _externalAuthenticationService.AssociateCustomer(customer, parameters);
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.Associated, result.Status);
+        Assert.AreEqual("A", _externalAuthenticationRecordRepository.Table.Single().ExternalIdentifier);
+    }
+
+    [TestMethod]
+    [DataRow("A", ExternalAuthStatus.Associated)]
+    [DataRow("B", ExternalAuthStatus.ProviderAlreadyConnected)]
+    public async Task Authenticate_ConcurrentLinkWinsTheInsertWhileLoggedIn_ReportsWhetherItIsTheSameAccount(
+        string winner, ExternalAuthStatus expected)
+    {
+        var customer = new Customer { Id = "registered" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        var service = new LosingTheInsertService(winner, _customerManagerServiceMock.Object,
+            _customerServiceMock.Object, _groupServiceMock.Object, _mediatorMock.Object,
+            _externalAuthenticationRecordRepository, _externalAuthenticationProviders);
+        var parameters = new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "A" };
+
+        var result = await service.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(expected, result.Status);
+        Assert.AreEqual(winner, _externalAuthenticationRecordRepository.Table.Single().ExternalIdentifier);
+    }
+
+    /// <summary>
+    ///     Another request links the winner identifier just before this one inserts its link
+    /// </summary>
+    private sealed class LosingTheInsertService(
+        string winner,
+        ICustomerManagerService customerManagerService,
+        ICustomerService customerService,
+        IGroupService groupService,
+        IMediator mediator,
+        IRepository<ExternalAuthentication> repository,
+        IEnumerable<IExternalAuthenticationProvider> providers)
+        : ExternalAuthenticationService(customerManagerService, customerService, groupService, mediator, repository,
+            providers, new CustomerSettings(),
+            new ExternalAuthenticationSettings {
+                ActiveAuthenticationMethodSystemNames = ["ExternalAuthenticationProviderTest"]
+            })
+    {
+        public override async Task AssociateCustomer(Customer customer, ExternalAuthParam parameters)
+        {
+            await base.AssociateCustomer(customer,
+                new ExternalAuthParam { ProviderSystemName = parameters.ProviderSystemName, Identifier = winner });
+            await base.AssociateCustomer(customer, parameters);
+        }
+    }
+
+    [TestMethod]
+    public async Task Authenticate_AccountOfAnotherProviderWhileLoggedIn_IsAssociated()
+    {
+        var customer = new Customer { Id = "registered" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        await _externalAuthenticationService.AssociateCustomer(customer,
+            new ExternalAuthParam { ProviderSystemName = "OtherProvider", Identifier = "A" });
+        var parameters = new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "B" };
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.Associated, result.Status);
+        Assert.AreEqual(2, _externalAuthenticationRecordRepository.Table.Count(r => r.CustomerId == "registered"));
+    }
+
+    [TestMethod]
+    public async Task Authenticate_SameProviderLinkedByAnotherCustomerWhileLoggedIn_IsAssociated()
+    {
+        var customer = new Customer { Id = "registered" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        await _externalAuthenticationService.AssociateCustomer(new Customer { Id = "other" },
+            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "A" });
+        var parameters = new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "B" };
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.Associated, result.Status);
+        Assert.AreEqual("B", _externalAuthenticationRecordRepository.Table.Single(r => r.CustomerId == "registered").ExternalIdentifier);
+    }
+
+    [TestMethod]
+    public async Task Authenticate_NewIdentifierOfOwnAccountWhileLoggedIn_RefreshesTheLink()
+    {
+        var customer = new Customer { Id = "registered", Email = "me@test.com" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        await _externalAuthenticationService.AssociateCustomer(customer,
+            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "old", Email = "me@test.com" });
+        var parameters = new ExternalAuthParam {
+            ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "new", Email = "ME@test.com"
+        };
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.Associated, result.Status);
+        Assert.AreEqual("new", _externalAuthenticationRecordRepository.Table.Single().ExternalIdentifier);
+    }
+
+    [TestMethod]
+    public async Task AssociateCustomer_SecondLinkOfSameProvider_IsRejectedByTheLinkIdentifier()
+    {
+        var customer = new Customer { Id = "registered" };
+        await _externalAuthenticationService.AssociateCustomer(customer,
+            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "A" });
+
+        //what a concurrent request that passed the check at the same time would do
+        await Assert.ThrowsAsync<DuplicateKeyGrandException>(() => _externalAuthenticationService.AssociateCustomer(customer,
+            new ExternalAuthParam { ProviderSystemName = "externalauthenticationprovidertest", Identifier = "B" }), "duplicate key");
+        Assert.AreEqual(ExternalAuthenticationService.LinkId("ExternalAuthenticationProviderTest", "registered"),
+            _externalAuthenticationRecordRepository.Table.Single().Id);
+    }
+
+    [TestMethod]
+    public async Task Authenticate_RecordWithoutProviderNameWhileLoggedIn_IsIgnored()
+    {
+        var customer = new Customer { Id = "registered" };
+        _groupServiceMock.Setup(g => g.IsRegistered(customer)).ReturnsAsync(true);
+        await _externalAuthenticationRecordRepository.InsertAsync(new ExternalAuthentication {
+            CustomerId = "registered", ExternalIdentifier = "legacy", ProviderSystemName = null
+        });
+        var parameters = new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "B" };
+
+        var result = await _externalAuthenticationService.Authenticate(parameters, customer, new Store(), new Language());
+
+        Assert.AreEqual(ExternalAuthStatus.Associated, result.Status);
+    }
+
+    [TestMethod]
     public async Task Authenticate_IdentityOfAnotherCustomerWhileLoggedIn_IsAlreadyAssigned()
     {
         var owner = new Customer { Id = "owner" };
@@ -307,7 +460,7 @@ public class ExternalAuthenticationServiceTests
     {
         //Act
         await _externalAuthenticationService.AssociateCustomer(new Customer(),
-            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest" });
+            new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "1" });
         //Assert
         Assert.IsTrue(_externalAuthenticationRecordRepository.Table.Any());
     }
@@ -318,7 +471,7 @@ public class ExternalAuthenticationServiceTests
         //Arrange
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "1" });
         //Act
@@ -334,7 +487,7 @@ public class ExternalAuthenticationServiceTests
     {
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "AbC-123" });
 
@@ -349,7 +502,7 @@ public class ExternalAuthenticationServiceTests
     {
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "AbC-123" });
 
@@ -364,7 +517,7 @@ public class ExternalAuthenticationServiceTests
     {
         var expectedCustomer = new Customer { Username = "John", Active = true };
         _customerServiceMock.Setup(c => c.GetCustomerById(It.IsAny<string>()))
-            .Returns(() => Task.FromResult(expectedCustomer));
+            .ReturnsAsync(() => expectedCustomer);
         await _externalAuthenticationService.AssociateCustomer(expectedCustomer,
             new ExternalAuthParam { ProviderSystemName = "ExternalAuthenticationProviderTest", Identifier = "AbC-123" });
 
@@ -397,7 +550,7 @@ public class ExternalAuthenticationServiceTests
         await _externalAuthenticationService.AssociateCustomer(customer, externalAuthParam);
         //Act
         await _externalAuthenticationService.DeleteExternalAuthentication(
-            _externalAuthenticationRecordRepository.Table.FirstOrDefault(x =>
+            _externalAuthenticationRecordRepository.Table.First(x =>
                 x.ExternalIdentifier == externalAuthParam.Identifier));
         //Assert
         Assert.IsFalse(_externalAuthenticationRecordRepository.Table.Any());

@@ -1,10 +1,12 @@
-﻿using Grand.Business.Core.Events.Customers;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Seo;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Common;
 using Grand.Domain.Directory;
 using Grand.Domain.Discounts;
 using Grand.Domain.Vendors;
@@ -34,7 +36,7 @@ public class VendorViewModelService(
     ISeNameService seNameService)
     : IVendorViewModelService
 {
-    public virtual async Task PrepareDiscountModel(VendorModel model, Vendor vendor, bool excludeProperties)
+    public virtual async Task PrepareDiscountModel(VendorModel model, Vendor? vendor, bool excludeProperties)
     {
         ArgumentNullException.ThrowIfNull(model);
 
@@ -76,7 +78,7 @@ public class VendorViewModelService(
         }
     }
 
-    public virtual async Task PrepareVendorAddressModel(VendorModel model, Vendor vendor)
+    public virtual async Task PrepareVendorAddressModel(VendorModel model, Vendor? vendor)
     {
         model.Address ??= new AddressModel();
 
@@ -170,6 +172,8 @@ public class VendorViewModelService(
     public virtual async Task<Vendor> InsertVendorModel(VendorModel model)
     {
         var vendor = model.ToEntity();
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        vendor.PictureId = "";
         vendor.Address = model.Address.ToEntity();
         //discounts
         var allDiscounts = await discountService.GetDiscountsQuery(DiscountType.AssignedToVendors);
@@ -183,9 +187,6 @@ public class VendorViewModelService(
         await vendorService.InsertVendor(vendor);
         await seNameService.SaveSeName(vendor);
 
-        //update picture seo file name
-        await pictureService.UpdatePictureSeoNames(vendor.PictureId, vendor.Name);
-
         return vendor;
     }
 
@@ -193,6 +194,7 @@ public class VendorViewModelService(
     {
         var prevPictureId = vendor.PictureId;
         vendor = model.ToEntity(vendor);
+        vendor.PictureId = await pictureService.AcceptPictureId(vendor.PictureId, prevPictureId, Reference.Vendor, vendor.Id);
         vendor.Locales = await seNameService.TranslationSeNameProperties(model.Locales, vendor, x => x.Name);
         vendor.SeName = await seNameService.ValidateSeName(vendor, model.SeName, vendor.Name, true);
         vendor.Address = model.Address.ToEntity(vendor.Address);
@@ -218,15 +220,10 @@ public class VendorViewModelService(
         await seNameService.SaveSeName(vendor);
         
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != vendor.PictureId)
-        {
-            var prevPicture = await pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await pictureService.DeletePicture(prevPicture);
-        }
+        await pictureService.DeleteReplacedPicture(prevPictureId, vendor.PictureId, Reference.Vendor, vendor.Id);
 
         //update picture seo file name
-        await pictureService.UpdatePictureSeoNames(vendor.PictureId, vendor.Name);
+        await pictureService.UpdatePictureSeoName(vendor.PictureId, Reference.Vendor, vendor.Id, vendor.Name);
         return vendor;
     }
 
@@ -311,6 +308,10 @@ public class VendorViewModelService(
 
     public virtual async Task<VendorReview> UpdateVendorReviewModel(VendorReview vendorReview, VendorReviewModel model)
     {
+        //the validator requires both
+        ArgumentException.ThrowIfNullOrEmpty(model.Title);
+        ArgumentException.ThrowIfNullOrEmpty(model.ReviewText);
+
         vendorReview.Title = model.Title;
         vendorReview.ReviewText = model.ReviewText;
         vendorReview.IsApproved = model.IsApproved;
@@ -319,7 +320,7 @@ public class VendorViewModelService(
 
         var vendor = await vendorService.GetVendorById(vendorReview.VendorId);
         //update vendor totals
-        await vendorService.UpdateVendorReviewTotals(vendor);
+        if (vendor != null) await vendorService.UpdateVendorReviewTotals(vendor);
         return vendorReview;
     }
 
@@ -328,7 +329,7 @@ public class VendorViewModelService(
         await vendorService.DeleteVendorReview(vendorReview);
         var vendor = await vendorService.GetVendorById(vendorReview.VendorId);
         //update vendor totals
-        await vendorService.UpdateVendorReviewTotals(vendor);
+        if (vendor != null) await vendorService.UpdateVendorReviewTotals(vendor);
     }
 
     public virtual async Task ApproveVendorReviews(IEnumerable<string> selectedIds, IAdminDataScope<VendorReview> scope)
@@ -343,7 +344,7 @@ public class VendorViewModelService(
             var previousIsApproved = vendorReview.IsApproved;
             vendorReview.IsApproved = true;
             await vendorService.UpdateVendorReview(vendorReview);
-            await vendorService.UpdateVendorReviewTotals(vendor);
+            if (vendor != null) await vendorService.UpdateVendorReviewTotals(vendor);
 
             //raise event (only if it wasn't approved before)
             if (!previousIsApproved)
@@ -362,7 +363,7 @@ public class VendorViewModelService(
             var vendor = await vendorService.GetVendorById(vendorReview.VendorId);
             vendorReview.IsApproved = false;
             await vendorService.UpdateVendorReview(vendorReview);
-            await vendorService.UpdateVendorReviewTotals(vendor);
+            if (vendor != null) await vendorService.UpdateVendorReviewTotals(vendor);
         }
     }
 }

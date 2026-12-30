@@ -67,18 +67,18 @@
                             @if (!string.IsNullOrEmpty(Model.Flag))
                             {
                                 <div class="product-label">
-                                    <div class="badge text-bg-info">@Model.Flag</div>
+                                    <div class="badge text-bg-info" v-pre>@Model.Flag</div>
                                 </div>
                             }
                             <partial name="Partials/Unavailable" model="Model"/>
                             @if (!string.IsNullOrEmpty(Model.BrandModel?.Name))
                             {
                                 <div class="nordic-pd__brand">
-                                    <a href="@Url.RouteUrl("Brand", new { Model.BrandModel.SeName })">@Model.BrandModel.Name</a>
+                                    <a href="@Url.RouteUrl("Brand", new { Model.BrandModel.SeName })" v-pre>@Model.BrandModel.Name</a>
                                 </div>
                             }
                             <div class="product-name">
-                                <h1 class="generalTitle nordic-pd__title mb-3" itemprop="name">
+                                <h1 class="generalTitle nordic-pd__title mb-3" itemprop="name" v-pre>
                                     @Model.Name
                                 </h1>
                             </div>
@@ -141,6 +141,12 @@
                                 <partial name="Partials/ProductSpecifications" model="Model.ProductSpecifications"/>
                             </gn-tab>
                         }
+                        @if (Model.ProductSafety != null)
+                        {
+                            <gn-tab title="@Loc["Products.ProductSafety"]">
+                                <partial name="Partials/ProductSafety" model="Model.ProductSafety"/>
+                            </gn-tab>
+                        }
                         @if (Model.ProductReviewOverview.AllowCustomerReviews)
                         {
                             <gn-tab id="review-tab" title="@Loc["Products.Reviews"]">
@@ -178,6 +184,11 @@
                                             <partial name="Partials/Availability" model="variant"/>
                                             <!--Code products - SKU, MAN, GTIN, Vendor info -->
                                             <partial name="Partials/Codes" model="variant"/>
+                                            <!--product safety-->
+                                            @if (variant.ProductSafety != null)
+                                            {
+                                                <partial name="Partials/ProductSafety" model="variant.ProductSafety"/>
+                                            }
                                             <!--delivery-->
                                             @if ((variant.FreeShippingNotificationEnabled && Model.IsFreeShipping) || !string.IsNullOrWhiteSpace(variant.DeliveryDate)
                                                                                                                    || variant.NotReturnable || variant.AdditionalShippingCharge > 0)

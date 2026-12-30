@@ -34,15 +34,17 @@ public class MigrationUpdateAdminSiteMap : IMigration
                     PermissionSystemName.Affiliates, PermissionSystemName.NewsletterCategories,
                     PermissionSystemName.NewsletterSubscribers,
                     PermissionSystemName.Campaigns, PermissionSystemName.Discounts,
-                    PermissionSystemName.PushNotifications,
+                    "ManagePushNotifications",
                     PermissionSystemName.Affiliates, PermissionSystemName.Documents, PermissionSystemName.GiftVouchers,
                     PermissionSystemName.ContactAttributes
                 };
 
-                sitemapSystem.ChildNodes.Remove(
-                    sitemapSystem.ChildNodes.FirstOrDefault(x => x.SystemName == "Customer reminders"));
-                sitemapSystem.ChildNodes.Remove(
-                    sitemapSystem.ChildNodes.FirstOrDefault(x => x.SystemName == "Customer actions"));
+                foreach (var name in new[] { "Customer reminders", "Customer actions" })
+                {
+                    var removed = sitemapSystem.ChildNodes.FirstOrDefault(x => x.SystemName == name);
+                    if (removed != null)
+                        sitemapSystem.ChildNodes.Remove(removed);
+                }
 
                 await repository.UpdateAsync(sitemapSystem);
             }

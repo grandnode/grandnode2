@@ -20,16 +20,15 @@ public class OrderPlacedEventHandler : INotificationHandler<OrderPlacedEvent>
         _customerService = customerService;
     }
 
-    public Task Handle(OrderPlacedEvent notification, CancellationToken cancellationToken)
+    public async Task Handle(OrderPlacedEvent notification, CancellationToken cancellationToken)
     {
         //insert product also purchased
-        _ = InsertProductAlsoPurchased(notification.Order);
+        await InsertProductAlsoPurchased(notification.Order);
         //update customer
-        _ = UpdateCustomer(notification.Order);
-        return Task.CompletedTask;
+        await UpdateCustomer(notification.Order);
     }
 
-    private Task InsertProductAlsoPurchased(Order order)
+    private async Task InsertProductAlsoPurchased(Order order)
     {
         foreach (var item in order.OrderItems)
         foreach (var it in order.OrderItems.Where(x => x.ProductId != item.ProductId))
@@ -42,26 +41,22 @@ public class OrderPlacedEventHandler : INotificationHandler<OrderPlacedEvent>
                 StoreId = order.StoreId,
                 ProductId2 = it.ProductId
             };
-            _productAlsoPurchasedRepository.InsertAsync(productPurchase);
+            await _productAlsoPurchasedRepository.InsertAsync(productPurchase);
         }
-
-        return Task.CompletedTask;
     }
 
-    private Task UpdateCustomer(Order order)
+    private async Task UpdateCustomer(Order order)
     {
         //Updated field "free shipping" after added a new order
-        _customerService.UpdateCustomerField(order.CustomerId, x => x.FreeShipping, false);
+        await _customerService.UpdateCustomerField(order.CustomerId, x => x.FreeShipping, false);
 
         //Update field Last purchase date after added a new order
-        _customerService.UpdateCustomerField(order.CustomerId, x => x.LastPurchaseDateUtc, order.CreatedOnUtc);
+        await _customerService.UpdateCustomerField(order.CustomerId, x => x.LastPurchaseDateUtc, order.CreatedOnUtc);
 
         //Update field Last update cart date after added a new order
-        _customerService.UpdateCustomerField(order.CustomerId, x => x.LastUpdateCartDateUtc, null);
+        await _customerService.UpdateCustomerField(order.CustomerId, x => x.LastUpdateCartDateUtc, null);
 
         //Update field has contribution after added a new order
-        _customerService.UpdateCustomerField(order.CustomerId, x => x.HasContributions, true);
-
-        return Task.CompletedTask;
+        await _customerService.UpdateCustomerField(order.CustomerId, x => x.HasContributions, true);
     }
 }

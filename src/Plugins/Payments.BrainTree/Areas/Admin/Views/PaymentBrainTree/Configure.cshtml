@@ -4,7 +4,7 @@
 }
 @model Payments.BrainTree.Models.ConfigurationModel
 <input id="active-menu-item" type="hidden" value="/Admin/Payment/Methods"/>
-@* the store scope, then the mode switches, the credentials and the fee; Save as the one primary
+@* the store scope, then the sandbox switch, the credentials and the fee; Save as the one primary
    action in the page header instead of the _ConfigurePlugin chrome *@
 <form asp-controller="PaymentBrainTree" asp-action="Configure" method="post">
     <admin-page title="@Loc["Payments.BrainTree.FriendlyName"]" icon="bi-credit-card">
@@ -18,7 +18,6 @@
 
         <admin-card>
             <div class="grand-fields grand-fields--2col">
-                <admin-field asp-for="Use3DS"/>
                 <admin-field asp-for="UseSandBox"/>
             </div>
         </admin-card>

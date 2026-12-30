@@ -21,6 +21,7 @@ using Grand.Web.Models.Media;
 using Grand.Web.Models.ShoppingCart;
 using Grand.Mediator;
 using Grand.Web.Common.Localization;
+using System.Net;
 
 namespace Grand.Web.Features.Handlers.ShoppingCart;
 
@@ -41,6 +42,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
     private readonly IProductService _productService;
     private readonly IShoppingCartService _shoppingCartService;
     private readonly ShoppingCartSettings _shoppingCartSettings;
+    private readonly IProductReservationService _productReservationService;
     private readonly ITaxService _taxService;
     private readonly TaxSettings _taxSettings;
     private readonly IRequestTranslationService _translationService;
@@ -60,6 +62,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
         IMediator mediator,
         LinkGenerator linkGenerator,
         ShoppingCartSettings shoppingCartSettings,
+        IProductReservationService productReservationService,
         OrderSettings orderSettings,
         OidcLoginConfig oidcLoginConfig,
         TaxSettings taxSettings,
@@ -79,6 +82,7 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
         _mediator = mediator;
         _linkGenerator = linkGenerator;
         _shoppingCartSettings = shoppingCartSettings;
+        _productReservationService = productReservationService;
         _orderSettings = orderSettings;
         _oidcLoginConfig = oidcLoginConfig;
         _taxSettings = taxSettings;
@@ -157,27 +161,35 @@ public class GetMiniShoppingCartHandler : IRequestHandler<GetMiniShoppingCart, M
             if (product.ProductTypeId == ProductType.Reservation)
             {
                 var reservation = "";
+                var storeTimeZone = await _productReservationService.GetTimeZone(product);
                 if (sci.RentalEndDateUtc == default(DateTime) || sci.RentalEndDateUtc == null)
                     reservation =
                         string.Format(_translationService.GetResource("ShoppingCart.Reservation.StartDate"),
-                            sci.RentalStartDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                            sci.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
                 else
                     reservation = string.Format(
                         _translationService.GetResource("ShoppingCart.Reservation.Date"),
-                        sci.RentalStartDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat),
-                        sci.RentalEndDateUtc?.ToString(_shoppingCartSettings.ReservationDateFormat));
+                        sci.RentalStartDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat),
+                        sci.RentalEndDateUtc?.FormatReservationDate(storeTimeZone, _shoppingCartSettings.ReservationDateFormat));
 
                 if (!string.IsNullOrEmpty(sci.Parameter))
                     reservation += "<br>" +
                                    string.Format(
                                        _translationService.GetResource("ShoppingCart.Reservation.Option"),
-                                       sci.Parameter);
+                                       WebUtility.HtmlEncode(sci.Parameter));
 
                 if (!string.IsNullOrEmpty(sci.Duration))
                     reservation += "<br>" +
                                    string.Format(
                                        _translationService.GetResource("ShoppingCart.Reservation.Duration"),
-                                       sci.Duration);
+                                       WebUtility.HtmlEncode(sci.Duration));
+
+                //the cart page renews an ended hold; until then the item shows none
+                if (await _productReservationService.GetHeldUntil(sci) is { } heldUntil)
+                    reservation += "<br>" +
+                                   string.Format(
+                                       _translationService.GetResource("ShoppingCart.Reservation.HeldUntil"),
+                                       heldUntil.FormatHeldUntil(storeTimeZone, DateTime.UtcNow));
 
                 if (string.IsNullOrEmpty(cartItemModel.AttributeInfo))
                     cartItemModel.AttributeInfo = reservation;

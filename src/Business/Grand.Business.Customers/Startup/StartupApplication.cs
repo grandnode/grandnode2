@@ -32,6 +32,7 @@ public class StartupApplication : IStartupApplication
         serviceCollection.AddScoped<ICustomerNoteService, CustomerNoteService>();
         serviceCollection.AddScoped<ICustomerHistoryPasswordService, CustomerHistoryPasswordService>();
         serviceCollection.AddScoped<ICustomerManagerService, CustomerManagerService>();
+        serviceCollection.AddScoped<ICustomerLoginAttemptService, CustomerLoginAttemptService>();
         serviceCollection.AddScoped<ICustomerReportService, CustomerReportService>();
         serviceCollection.AddScoped<ISalesEmployeeService, SalesEmployeeService>();
         serviceCollection.AddScoped<IUserApiService, UserApiService>();

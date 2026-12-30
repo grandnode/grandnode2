@@ -1,4 +1,8 @@
 ﻿using FluentValidation;
+using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Interfaces.Storage;
+using Grand.Domain.Common;
 using Grand.Infrastructure.Validators;
 using Grand.Web.AdminShared.Models.Vendors;
 using Grand.Web.AdminShared.Validators.Common;
@@ -10,7 +14,9 @@ public class VendorValidator : BaseGrandValidator<VendorModel>
 {
     public VendorValidator(
         IEnumerable<IValidatorConsumer<VendorModel>> validators,
-        IRequestTranslationService translationService)
+        IRequestTranslationService translationService,
+        IPictureService pictureService,
+        IVendorService vendorService)
         : base(validators)
     {
         RuleFor(x => x.Name).NotEmpty()
@@ -21,5 +27,12 @@ public class VendorValidator : BaseGrandValidator<VendorModel>
         RuleFor(x => x.Commission)
             .Must(CommonValid.IsCommissionValid)
             .WithMessage(translationService.GetResource("Admin.Vendors.Fields.Commission.IsCommissionValid"));
+        RuleFor(x => x.PictureId).MustAsync(async (x, pictureId, _) =>
+        {
+            if (string.IsNullOrEmpty(pictureId)) return true;
+
+            var vendor = await vendorService.GetVendorById(x.Id);
+            return await pictureService.MayUsePicture(pictureId, vendor?.PictureId, Reference.Vendor, x.Id);
+        }).WithMessage(translationService.GetResource("Admin.Picture.NotOwned"));
     }
 }

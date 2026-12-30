@@ -105,12 +105,9 @@ Avoid pulling full documents just to read one property.
 
 ## HTTP Clients
 
-Never `new HttpClient()` directly — use `IHttpClientFactory`. The push notifications service and exchange rate plugin are the canonical examples:
+Never `new HttpClient()` directly — use `IHttpClientFactory`. The exchange rate plugin is the canonical example:
 
 ```csharp
-// Startup registration
-serviceCollection.AddHttpClient<IPushNotificationsService, PushNotificationsService>();
-
 // Named client registration (plugin)
 serviceCollection.AddHttpClient(Constant.DefaultHttpClientName);
 

@@ -42,13 +42,20 @@ public class PriceServiceTests
     private Mock<IContextAccessor> tempWorkContext;
     private Mock<IDiscountHandlerService> tempDiscountApplicationService;
     private IDiscountService _discountService;
-    [TestInitialize]
-    public void TestInitialize()
+    public PriceServiceTests()
     {
         var settingsPath = Path.Combine("", CommonPath.AppData, CommonPath.SettingsFile);
         DataSettingsManager.Initialize(settingsPath);
 
         _store = new Store { Id = "1" };
+        _currency = new Currency {
+            Id = "1",
+            CurrencyCode = "USD",
+            Rate = 1,
+            Published = true,
+            MidpointRoundId = MidpointRounding.ToEven,
+            RoundingTypeId = RoundingType.Rounding001
+        };
         tempWorkContext = new Mock<IContextAccessor>();
         {
             tempWorkContext.Setup(instance => instance.WorkContext.WorkingCurrency).Returns(_currency);
@@ -70,14 +77,6 @@ public class PriceServiceTests
             PrimaryStoreCurrencyId = "1"
         };
 
-        _currency = new Currency {
-            Id = "1",
-            CurrencyCode = "USD",
-            Rate = 1,
-            Published = true,
-            MidpointRoundId = MidpointRounding.ToEven,
-            RoundingTypeId = RoundingType.Rounding001
-        };
 
         tempDiscountServiceMock = new Mock<IDiscountService>();
         {
@@ -85,7 +84,7 @@ public class PriceServiceTests
         }
         var tempCurrency = new Mock<ICurrencyService>();
         {
-            tempCurrency.Setup(instance => instance.GetPrimaryStoreCurrency()).Returns(Task.FromResult(_currency));
+            tempCurrency.Setup(instance => instance.GetPrimaryStoreCurrency()).ReturnsAsync(_currency);
         }
         var cacheManager = new Mock<ICacheBase>().Object;
         IRepository<Currency> _currencyRepository;
@@ -296,6 +295,140 @@ public class PriceServiceTests
     }
 
     [TestMethod]
+    [DataRow(false, 4, 49.99)]
+    [DataRow(false, 7, 9)]
+    [DataRow(false, 12, 8)]
+    [DataRow(true, 4, 49.99)]
+    [DataRow(true, 7, 9)]
+    [DataRow(true, 12, 8)]
+    public async Task GetUnitPrice_CombinationTierPrices_PicksTheTierForTheQuantityWhateverTheEntryOrder(
+        bool enteredDescending, int quantity, double expected)
+    {
+        //Arrange - the admin appends tiers in the order they are entered, so the list is not sorted by quantity
+        var product = new Product { Id = "comb", Price = 49.99, Published = true };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 49.99 });
+        var mapping = new ProductAttributeMapping { Id = "m1", AttributeControlTypeId = AttributeControlType.DropdownList };
+        mapping.ProductAttributeValues.Add(new ProductAttributeValue { Id = "v1" });
+        product.ProductAttributeMappings.Add(mapping);
+        var attributes = new List<CustomAttribute> { new() { Key = "m1", Value = "v1" } };
+        var combination = new ProductAttributeCombination { Attributes = attributes };
+        var tiers = new[] {
+            new ProductCombinationTierPrices { Quantity = 5, Price = 9 },
+            new ProductCombinationTierPrices { Quantity = 10, Price = 8 }
+        };
+        foreach (var tier in enteredDescending ? tiers.Reverse() : tiers)
+            combination.TierPrices.Add(tier);
+        product.ProductAttributeCombinations.Add(combination);
+        var currencyService = new Mock<ICurrencyService>();
+        currencyService.Setup(x => x.ConvertFromPrimaryStoreCurrency(It.IsAny<double>(), _currency))
+            .ReturnsAsync((double amount, Currency _) => amount);
+        var pricingService = new PricingService(_productService, _eventPublisher, currencyService.Object,
+            tempDiscountApplicationService.Object, _shoppingCartSettings, _catalogSettings);
+
+        //Act
+        var (unitPrice, _, _) = await pricingService.GetUnitPrice(product, new Customer(), _store, _currency,
+            ShoppingCartType.ShoppingCart, quantity, attributes, null, null, null, false);
+
+        //Assert
+        Assert.AreEqual(expected, unitPrice);
+    }
+
+    [TestMethod]
+    [DataRow(false, true, 6)]
+    [DataRow(true, true, 6)]
+    [DataRow(false, false, 8)]
+    [DataRow(true, false, 8)]
+    public async Task GetUnitPrice_CombinationTierPricesForTheSameQuantity_PicksTheCheapestAvailable(
+        bool groupTierFirst, bool inGroup, double expected)
+    {
+        //Arrange - a tier for all customers and a cheaper one for a customer group, both from 10 units
+        var product = new Product { Id = "comb", Price = 49.99, Published = true };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 49.99 });
+        var mapping = new ProductAttributeMapping { Id = "m1", AttributeControlTypeId = AttributeControlType.DropdownList };
+        mapping.ProductAttributeValues.Add(new ProductAttributeValue { Id = "v1" });
+        product.ProductAttributeMappings.Add(mapping);
+        var attributes = new List<CustomAttribute> { new() { Key = "m1", Value = "v1" } };
+        var combination = new ProductAttributeCombination { Attributes = attributes };
+        var tiers = new[] {
+            new ProductCombinationTierPrices { Quantity = 10, Price = 6, CustomerGroupId = "wholesale" },
+            new ProductCombinationTierPrices { Quantity = 10, Price = 8 }
+        };
+        foreach (var tier in groupTierFirst ? tiers : tiers.Reverse())
+            combination.TierPrices.Add(tier);
+        product.ProductAttributeCombinations.Add(combination);
+        var customer = new Customer();
+        if (inGroup)
+            customer.Groups.Add("wholesale");
+        var currencyService = new Mock<ICurrencyService>();
+        currencyService.Setup(x => x.ConvertFromPrimaryStoreCurrency(It.IsAny<double>(), _currency))
+            .ReturnsAsync((double amount, Currency _) => amount);
+        var pricingService = new PricingService(_productService, _eventPublisher, currencyService.Object,
+            tempDiscountApplicationService.Object, _shoppingCartSettings, _catalogSettings);
+
+        //Act
+        var (unitPrice, _, _) = await pricingService.GetUnitPrice(product, customer, _store, _currency,
+            ShoppingCartType.ShoppingCart, 12, attributes, null, null, null, false);
+
+        //Assert
+        Assert.AreEqual(expected, unitPrice);
+    }
+
+    [TestMethod]
+    [DataRow(false, 20)]
+    [DataRow(true, 30)]
+    public async Task GetUnitPrice_ReservationAcrossClockChange_ChargesWholeDays(bool incBothDate, double expected)
+    {
+        var customer = new Customer { Id = "98767" };
+        tempWorkContext.Setup(x => x.WorkContext.CurrentCustomer).Returns(customer);
+        tempWorkContext.Setup(x => x.WorkContext.WorkingCurrency).Returns(_currency);
+        var product = new Product {
+            Id = "res1", Price = 10, Published = true, ProductTypeId = ProductType.Reservation,
+            IntervalUnitId = IntervalUnit.Day, IncBothDate = incBothDate
+        };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 10 });
+        tempDiscountServiceMock
+            .Setup(x => x.GetActiveDiscountsByContext(It.IsAny<DiscountType>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount>());
+        //the store's midnights of 2030-03-30 and 2030-04-01 in Warsaw: 47 hours, the clocks go forward between them
+        var item = new ShoppingCartItem {
+            ProductId = product.Id, Quantity = 1,
+            RentalStartDateUtc = new DateTime(2030, 3, 29, 23, 0, 0, DateTimeKind.Utc),
+            RentalEndDateUtc = new DateTime(2030, 3, 31, 22, 0, 0, DateTimeKind.Utc)
+        };
+
+        var price = (await _pricingService.GetUnitPrice(item, product, customer, _store, _currency)).unitprice;
+
+        Assert.AreEqual(expected, price);
+    }
+
+    [TestMethod]
+    public async Task GetUnitPrice_ReservationOfHalfADayMore_RoundsTheHalfUp()
+    {
+        var customer = new Customer { Id = "98767" };
+        tempWorkContext.Setup(x => x.WorkContext.CurrentCustomer).Returns(customer);
+        tempWorkContext.Setup(x => x.WorkContext.WorkingCurrency).Returns(_currency);
+        var product = new Product {
+            Id = "res1", Price = 10, Published = true, ProductTypeId = ProductType.Reservation,
+            IntervalUnitId = IntervalUnit.Day
+        };
+        product.ProductPrices.Add(new ProductPrice { CurrencyCode = "USD", Price = 10 });
+        tempDiscountServiceMock
+            .Setup(x => x.GetActiveDiscountsByContext(It.IsAny<DiscountType>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount>());
+        //a range that does not run from midnight to midnight, e.g. stored before the store's time zone was used:
+        //2.5 days are charged as 3, not rounded to the even 2
+        var item = new ShoppingCartItem {
+            ProductId = product.Id, Quantity = 1,
+            RentalStartDateUtc = new DateTime(2030, 1, 10, 0, 0, 0, DateTimeKind.Utc),
+            RentalEndDateUtc = new DateTime(2030, 1, 12, 12, 0, 0, DateTimeKind.Utc)
+        };
+
+        var price = (await _pricingService.GetUnitPrice(item, product, customer, _store, _currency)).unitprice;
+
+        Assert.AreEqual(30, price);
+    }
+
+    [TestMethod]
     public async Task GetSubTotal_PricesTheItemForTheGivenCustomerStoreAndCurrency()
     {
         //Arrange - nothing is set on the ambient context: the price must come from the arguments alone
@@ -332,6 +465,55 @@ public class PriceServiceTests
 
         //Assert
         Assert.AreEqual(20, adjustment);
+    }
+
+    [TestMethod]
+    public async Task GetProductAttributeValuePriceAdjustment_NegativeAdjustment_ConvertsToTheGivenCurrency()
+    {
+        //Arrange - a reduction is converted with the same rate as a surcharge
+        var eur = new Currency { Id = "2", CurrencyCode = "EUR", Rate = 2, Published = true,
+            MidpointRoundId = MidpointRounding.ToEven, RoundingTypeId = RoundingType.Rounding001 };
+        var value = new ProductAttributeValue { PriceAdjustment = -5, AttributeValueTypeId = AttributeValueType.Simple };
+        var currencyService = new Mock<ICurrencyService>();
+        currencyService.Setup(x => x.ConvertFromPrimaryStoreCurrency(-5, eur)).ReturnsAsync(-10);
+        var pricingService = new PricingService(_productService, _eventPublisher, currencyService.Object,
+            tempDiscountApplicationService.Object, _shoppingCartSettings, _catalogSettings);
+
+        //Act
+        var adjustment =
+            await pricingService.GetProductAttributeValuePriceAdjustment(value, new Customer(), _store, eur);
+
+        //Assert
+        Assert.AreEqual(-10, adjustment);
+    }
+
+    [TestMethod]
+    public async Task GetProductAttributeValuePriceAdjustment_AssociatedProduct_ConvertsTheAdditionalCharge()
+    {
+        //Arrange - the associated product is priced in EUR, the additional charge is entered in the primary currency
+        var eur = new Currency { Id = "2", CurrencyCode = "EUR", Rate = 2, Published = true,
+            MidpointRoundId = MidpointRounding.ToEven, RoundingTypeId = RoundingType.Rounding001 };
+        var associatedProduct = new Product { Id = "assoc", Price = 15, Published = true };
+        associatedProduct.ProductPrices.Add(new ProductPrice { CurrencyCode = "EUR", Price = 30 });
+        tempProductService.Setup(x => x.GetProductById("assoc", It.IsAny<bool>())).ReturnsAsync(associatedProduct);
+        tempDiscountApplicationService.Setup(x => x.GetDiscountAmount(It.IsAny<Product>(), It.IsAny<Customer>(),
+                It.IsAny<Store>(), It.IsAny<Currency>(), It.IsAny<double>()))
+            .ReturnsAsync((new List<ApplyDiscount>(), 0));
+        var value = new ProductAttributeValue {
+            AttributeValueTypeId = AttributeValueType.AssociatedToProduct, AssociatedProductId = "assoc",
+            PriceAdjustment = 5, Quantity = 2
+        };
+        var currencyService = new Mock<ICurrencyService>();
+        currencyService.Setup(x => x.ConvertFromPrimaryStoreCurrency(5, eur)).ReturnsAsync(10);
+        var pricingService = new PricingService(_productService, _eventPublisher, currencyService.Object,
+            tempDiscountApplicationService.Object, _shoppingCartSettings, _catalogSettings);
+
+        //Act
+        var adjustment =
+            await pricingService.GetProductAttributeValuePriceAdjustment(value, new Customer(), _store, eur);
+
+        //Assert - (30 + 10) for each of the 2 units
+        Assert.AreEqual(80, adjustment);
     }
 
     [TestMethod]

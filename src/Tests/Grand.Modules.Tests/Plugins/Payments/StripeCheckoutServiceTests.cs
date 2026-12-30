@@ -12,7 +12,7 @@ using Grand.Domain.Payments;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Mediator;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Payments.StripeCheckout;
@@ -27,20 +27,23 @@ public class StripeCheckoutServiceTests
     private const string WebhookSecret = "whsec_test";
 
     private FakeStripeHandler _handler;
+    private Mock<ILogger<StripeCheckoutService>> _logger;
     private Mock<IMediator> _mediator;
+    private Mock<IOrderService> _orderService;
     private Mock<IPaymentTransactionService> _paymentTransactionService;
     private Mock<IRecurringPaymentService> _recurringPaymentService;
     private TestStripeCheckoutService _service;
     private Mock<ISettingService> _settingService;
 
-    [TestInitialize]
-    public void Init()
+    public StripeCheckoutServiceTests()
     {
         _handler = new FakeStripeHandler();
         _settingService = new Mock<ISettingService>();
         _settingService.Setup(s => s.LoadSetting<StripeCheckoutPaymentSettings>("s2"))
             .ReturnsAsync(new StripeCheckoutPaymentSettings { ApiKey = "sk_s2" });
+        _logger = new Mock<ILogger<StripeCheckoutService>>();
         _mediator = new Mock<IMediator>();
+        _orderService = new Mock<IOrderService>();
         _paymentTransactionService = new Mock<IPaymentTransactionService>();
         _recurringPaymentService = new Mock<IRecurringPaymentService>();
         var storeContext = new Mock<IStoreContext>();
@@ -52,11 +55,11 @@ public class StripeCheckoutServiceTests
             new StripeCheckoutPaymentSettings {
                 ApiKey = "sk_current", WebhookEndpointSecret = WebhookSecret, Line = "Order {0}"
             },
-            NullLogger<StripeCheckoutService>.Instance, _mediator.Object,
+            _logger.Object, _mediator.Object, _orderService.Object,
             _paymentTransactionService.Object, _recurringPaymentService.Object, _settingService.Object);
     }
 
-    private static PaymentTransaction Transaction(string paymentIntentId = "pi_1")
+    private static PaymentTransaction Transaction(string? paymentIntentId = "pi_1")
     {
         return new PaymentTransaction { StoreId = "s2", AuthorizationTransactionId = paymentIntentId };
     }
@@ -88,6 +91,43 @@ public class StripeCheckoutServiceTests
         Assert.AreEqual("Bearer sk_s2", create.Request.Headers.Authorization!.ToString());
         StringAssert.Contains(create.Body, "payment_intent=pi_1");
         StringAssert.Contains(create.Body, "amount=1999");
+    }
+
+    //the value of one field of a form-encoded Stripe request
+    private static string Field(string body, string name)
+    {
+        return body.Split('&').Select(f => f.Split('=', 2)).Select(f => (Name: Uri.UnescapeDataString(f[0]),
+            Value: Uri.UnescapeDataString(f[1].Replace('+', ' ')))).Single(f => f.Name == name).Value;
+    }
+
+    [TestMethod]
+    public async Task Refund_ZeroDecimalCurrency_PostsTheAmountUnscaled()
+    {
+        _handler.Respond(HttpMethod.Get, HttpStatusCode.OK, NoRefunds);
+        _handler.Respond(HttpMethod.Post, HttpStatusCode.OK, Succeeded);
+        var transaction = Transaction();
+        transaction.CurrencyCode = "JPY";
+
+        var errors = await _service.Refund(transaction, 1500);
+
+        Assert.AreEqual(0, errors.Count);
+        Assert.AreEqual("1500", Field(_handler.Requests[1].Body, "amount"));
+    }
+
+    [TestMethod]
+    public async Task Refund_ZeroDecimalCurrency_StripeRefundedMoreThanRecorded_Refuses()
+    {
+        //1000 JPY refunded in Stripe is 1000 yen, not a hundredth of what is recorded here
+        _handler.Respond(HttpMethod.Get, HttpStatusCode.OK, Refunds((1000, "succeeded")));
+        var transaction = Transaction();
+        transaction.CurrencyCode = "JPY";
+        transaction.RefundedAmount = 999;
+
+        var errors = await _service.Refund(transaction, 500);
+
+        Assert.AreEqual(1, errors.Count);
+        StringAssert.Contains(errors[0], "Stripe has refunded 1000 of this payment, more than the 999 recorded here");
+        Assert.AreEqual(1, _handler.Requests.Count);
     }
 
     [TestMethod]
@@ -274,6 +314,59 @@ public class StripeCheckoutServiceTests
     }
 
     [TestMethod]
+    [DataRow("USD", 19.99, "1999")]
+    [DataRow("EUR", 5000, "500000")]
+    [DataRow("JPY", 5000, "5000")]
+    [DataRow("KRW", 12000, "12000")]
+    //moved to zero decimals, but Stripe still takes them with two
+    [DataRow("ISK", 500, "50000")]
+    [DataRow("UGX", 500, "50000")]
+    public async Task CreateRedirectUrl_AsksForTheOrderTotalInTheSmallestUnitOfTheCurrency(string currencyCode,
+        double orderTotal, string unitAmount)
+    {
+        _handler.Respond(HttpMethod.Post, HttpStatusCode.OK, Session);
+        var order = Order();
+        order.CustomerCurrencyCode = currencyCode;
+        order.OrderTotal = orderTotal;
+
+        await _service.CreateRedirectUrl(order);
+
+        Assert.AreEqual(decimal.Parse(unitAmount),
+            decimal.Parse(Field(_handler.Requests[0].Body, "line_items[0][price_data][unit_amount_decimal]"),
+                System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [TestMethod]
+    public async Task CreateRedirectUrl_TransactionHasLessToPay_AsksForWhatIsLeftToPay()
+    {
+        _handler.Respond(HttpMethod.Post, HttpStatusCode.OK, Session);
+        var order = Order();
+        order.OrderTotal = 100;
+        //the charge and the check of the payment use the one amount
+        _paymentTransactionService.Setup(x => x.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(
+            new PaymentTransaction { TransactionAmount = 60, CurrencyCode = "USD" });
+
+        await _service.CreateRedirectUrl(order);
+
+        Assert.AreEqual(6000m,
+            decimal.Parse(Field(_handler.Requests[0].Body, "line_items[0][price_data][unit_amount_decimal]"),
+                System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    //Stripe takes them in thousandths, which the plugin does not convert: the order would be paid at a tenth
+    [TestMethod]
+    [DataRow("KWD")]
+    [DataRow("bhd")]
+    public async Task CreateRedirectUrl_ThreeDecimalCurrency_ThrowsWithoutCallingStripe(string currencyCode)
+    {
+        var order = Order();
+        order.CustomerCurrencyCode = currencyCode;
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _service.CreateRedirectUrl(order));
+        Assert.AreEqual(0, _handler.Requests.Count);
+    }
+
+    [TestMethod]
     public async Task CreateRedirectUrl_RecurringOrder_StartsASubscriptionOfTheOrderTotalEveryCycle()
     {
         _recurringPaymentService.Setup(x => x.GetRecurringPaymentByInitialOrderId("o1")).ReturnsAsync(
@@ -328,7 +421,7 @@ public class StripeCheckoutServiceTests
         Assert.IsFalse(body.Contains("recurring"));
     }
 
-    private static RecurringPayment Subscribed(string subscriptionId = "sub_1")
+    private static RecurringPayment Subscribed(string? subscriptionId = "sub_1")
     {
         return new RecurringPayment { Id = "rp1", StoreId = "s2", ProviderReference = subscriptionId };
     }
@@ -415,12 +508,13 @@ public class StripeCheckoutServiceTests
     private const string SubscriptionMetadata =
         """{"recurring_payment_id":"rp1","order_guid":"11111111-1111-1111-1111-111111111111"}""";
 
-    private static string InvoiceJson(string billingReason, string subscriptionMetadata = SubscriptionMetadata)
+    private static string InvoiceJson(string billingReason, string subscriptionMetadata = SubscriptionMetadata,
+        long amountPaid = 1999, string currency = "usd")
     {
         //paid on 2026-01-01, the period it paid for ends on 2026-02-01
         return $$$"""
-                  {"id":"in_2","object":"invoice","billing_reason":"{{{billingReason}}}","amount_paid":1999,
-                   "currency":"usd","number":"INV-2","attempt_count":2,"status_transitions":{"paid_at":1767225600},
+                  {"id":"in_2","object":"invoice","billing_reason":"{{{billingReason}}}","amount_paid":{{{amountPaid}}},
+                   "currency":"{{{currency}}}","number":"INV-2","attempt_count":2,"status_transitions":{"paid_at":1767225600},
                    "lines":{"object":"list","data":[{"id":"il_1","object":"line_item","period":{"start":1767225600,"end":1769904000}}]},
                    "parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_1",
                    "metadata":{{{subscriptionMetadata}}} } } }
@@ -441,12 +535,24 @@ public class StripeCheckoutServiceTests
         _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [TestMethod]
+    public async Task WebHook_InvoicePaidForARenewal_ZeroDecimalCurrency_RecordsTheAmountUnscaled()
+    {
+        Assert.IsTrue(await Deliver("invoice.paid",
+            InvoiceJson("subscription_cycle", amountPaid: 5000, currency: "jpy")));
+
+        _mediator.Verify(x => x.Send(It.Is<RecordRecurringPaymentCycleCommand>(c => c.Amount == 5000),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private PaymentTransaction SetupInitialPayment(bool canMarkPaid = true, double amount = 19.99,
-        string paymentMethod = StripeCheckoutDefaults.ProviderSystemName)
+        string paymentMethod = StripeCheckoutDefaults.ProviderSystemName,
+        TransactionStatus status = TransactionStatus.Pending, string currencyCode = "USD")
     {
         var transaction = new PaymentTransaction {
-            Id = "t1", StoreId = "s2", CurrencyCode = "USD", TransactionAmount = amount,
-            PaymentMethodSystemName = paymentMethod
+            Id = "t1", StoreId = "s2", CurrencyCode = currencyCode, TransactionAmount = amount,
+            PaymentMethodSystemName = paymentMethod, OrderGuid = Order().OrderGuid, OrderCode = "1001",
+            TransactionStatus = status
         };
         _paymentTransactionService.Setup(x => x.GetOrderByGuid(Order().OrderGuid)).ReturnsAsync(transaction);
         _mediator.Setup(x => x.Send(It.IsAny<CanMarkPaymentTransactionAsPaidQuery>(), It.IsAny<CancellationToken>()))
@@ -506,6 +612,34 @@ public class StripeCheckoutServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    private static string PaymentIntentInYen(long amount)
+    {
+        return $$$"""{"id":"pi_5","object":"payment_intent","amount":{{{amount}}},"currency":"jpy","metadata":{"order_guid":"11111111-1111-1111-1111-111111111111"}}""";
+    }
+
+    [TestMethod]
+    public async Task WebHook_PaymentIntentInAZeroDecimalCurrency_MarksTheOrderPaidWithTheAmountUnscaled()
+    {
+        var transaction = SetupInitialPayment(amount: 5000, currencyCode: "JPY");
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentInYen(5000)));
+
+        _mediator.Verify(x => x.Send(It.Is<MarkAsPaidCommand>(c =>
+            c.PaymentTransaction == transaction && c.Amount == 5000 && c.Reference == "pi_5"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task WebHook_PaymentIntentInAZeroDecimalCurrency_LessThanTheOrder_OrderLeftUnpaid()
+    {
+        //one yen less is a rounding of the session amount; two is not
+        SetupInitialPayment(amount: 5000, currencyCode: "JPY");
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentInYen(4998)));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     //Stripe rounds the order total * 100 to a whole cent, so it may take one cent less
     [TestMethod]
     public async Task WebHook_PaymentIntentOneCentLessByRounding_MarksItPaid()
@@ -537,10 +671,92 @@ public class StripeCheckoutServiceTests
         _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    //the customer paid: an order left pending must make the webhook fail, so Stripe sends the event again
+    [TestMethod]
+    public async Task WebHook_PaymentIntentMarkAsPaidFails_Throws_SoStripeSendsItAgain()
+    {
+        SetupInitialPayment();
+        _mediator.Setup(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+    }
+
+    private void VerifyErrorLogged(Times times, params string[] fragments)
+    {
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((v, _) => fragments.All(f => v!.ToString()!.Contains(f))),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
+    }
+
+    //a resent event finds the order paid already by the payment it reports
+    [TestMethod]
+    public async Task WebHook_PaymentIntentForAnOrderPaidAlready_SucceedsWithoutPayingTwice()
+    {
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid).AuthorizationTransactionId = "pi_5";
+        _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
+            .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Paid });
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyErrorLogged(Times.Never());
+    }
+
+    //the customer paid twice (two checkout sessions), or staff marked the order paid by hand and Stripe took the money too
+    [TestMethod]
+    [DataRow("pi_1", "pi_1")]
+    [DataRow(null, "no Stripe payment")]
+    public async Task WebHook_AnotherPaymentIntentForAnOrderPaidAlready_LogsItForStaff(string? recordedPaymentId,
+        string logged)
+    {
+        var transaction = SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
+        transaction.AuthorizationTransactionId = recordedPaymentId;
+        _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
+            .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Paid });
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.AreEqual(recordedPaymentId, transaction.AuthorizationTransactionId);
+        VerifyErrorLogged(Times.Once(), "evt_1", "#1001", "pi_5", logged, "refunded");
+    }
+
+    //marking it paid failed after the payment was saved as paid: a resend cannot repair the order, staff must
+    [TestMethod]
+    public async Task WebHook_PaymentIntentForAPaidPaymentOfAnUnpaidOrder_LogsTheOrderForStaff()
+    {
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid).AuthorizationTransactionId = "pi_5";
+        _orderService.Setup(x => x.GetOrderByGuid(Order().OrderGuid))
+            .ReturnsAsync(new Order { PaymentStatusId = PaymentStatus.Pending });
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyErrorLogged(Times.Once(), "evt_1", "#1001", "pi_5", "manual attention");
+    }
+
+    //Stripe took the money for a payment the shop no longer takes: nothing is recorded, staff must refund it
+    [TestMethod]
+    [DataRow(TransactionStatus.Canceled)]
+    [DataRow(TransactionStatus.Voided)]
+    [DataRow(TransactionStatus.Refunded)]
+    public async Task WebHook_PaymentIntentForAPaymentThatCannotBePaid_LogsIt(TransactionStatus status)
+    {
+        SetupInitialPayment(canMarkPaid: false, status: status);
+
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _orderService.VerifyNoOtherCalls();
+        VerifyErrorLogged(Times.Once(), "evt_1", "#1001", "pi_5", status.ToString());
+    }
+
     [TestMethod]
     public async Task WebHook_InvoicePaidForTheSubscriptionStartAgain_RecordsTheCycleWithoutPayingTwice()
     {
-        SetupInitialPayment(canMarkPaid: false);
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Paid);
 
         Assert.IsTrue(await Deliver("invoice.paid", InvoiceJson("subscription_create")));
 
@@ -548,6 +764,19 @@ public class StripeCheckoutServiceTests
         Assert.AreEqual(0, _handler.Requests.Count);
         _mediator.Verify(x => x.Send(It.IsAny<RecordRecurringPaymentCycleCommand>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        VerifyErrorLogged(Times.Never());
+    }
+
+    //a subscription session paid after the order was cancelled: nothing is recorded, staff must refund it
+    [TestMethod]
+    public async Task WebHook_InvoicePaidForTheSubscriptionStartOfACancelledPayment_LogsIt()
+    {
+        SetupInitialPayment(canMarkPaid: false, status: TransactionStatus.Canceled);
+
+        Assert.IsTrue(await Deliver("invoice.paid", InvoiceJson("subscription_create")));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyErrorLogged(Times.Once(), "in_2", "#1001", nameof(TransactionStatus.Canceled));
     }
 
     [TestMethod]
@@ -634,21 +863,41 @@ public class StripeCheckoutServiceTests
     [TestMethod]
     public async Task WebHook_BadSignature_IsRefused()
     {
-        Assert.IsFalse(await _service.WebHookProcessPayment("t=1,v1=00", """{"id":"evt_1","object":"event"}"""));
+        //an error, so the webhook answers 400 and Stripe sends the event again
+        await Assert.ThrowsAsync<StripeException>(() =>
+            _service.WebHookProcessPayment("t=1,v1=00", """{"id":"evt_1","object":"event"}"""));
 
         _mediator.VerifyNoOtherCalls();
+        //a warning without the stack: anyone can post to the webhook, and a wrong secret must still show
+        _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), null,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task WebHook_EventFails_LogsTheErrorWithTheEventId_AndThrows()
+    {
+        var exception = new InvalidOperationException("database down");
+        _paymentTransactionService.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ThrowsAsync(exception);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        _logger.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => $"{state}".Contains("evt_1")), exception,
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
     private class TestStripeCheckoutService(
         FakeStripeHandler handler,
         IContextAccessor contextAccessor,
         StripeCheckoutPaymentSettings settings,
-        Microsoft.Extensions.Logging.ILogger<StripeCheckoutService> logger,
+        ILogger<StripeCheckoutService> logger,
         IMediator mediator,
+        IOrderService orderService,
         IPaymentTransactionService paymentTransactionService,
         IRecurringPaymentService recurringPaymentService,
         ISettingService settingService)
-        : StripeCheckoutService(contextAccessor, settings, logger, mediator, paymentTransactionService,
+        : StripeCheckoutService(contextAccessor, settings, logger, mediator, orderService, paymentTransactionService,
             recurringPaymentService, settingService)
     {
         protected override IStripeClient CreateStripeClient(string apiKey)
@@ -662,7 +911,7 @@ public class StripeCheckoutServiceTests
         private readonly Dictionary<HttpMethod, (HttpStatusCode status, string json, (string name, string value)[] headers)>
             _responses = new();
 
-        private Exception _failure;
+        private Exception? _failure;
 
         public List<(HttpRequestMessage Request, string Body)> Requests { get; } = [];
 

@@ -10,8 +10,7 @@ public class MongoDBContextTests
     private MongoDBRepositoryTest<SampleCollection> _repository;
     private MongoDBContext _context;
 
-    [TestInitialize]
-    public void Init()
+    public MongoDBContextTests()
     {
         _repository = new MongoDBRepositoryTest<SampleCollection>();
         _context = new MongoDBContext(
@@ -85,5 +84,13 @@ public class MongoDBContextTests
     {
         return _repository.Collection.Indexes.List().ToList()
             .Any(x => x["name"] == indexName && x.Contains("unique") && x["unique"].ToBoolean());
+    }
+
+    [TestMethod]
+    public async Task GetTableNames_ListsTheCollections()
+    {
+        await _repository.InsertAsync(new SampleCollection { Count = 1 });
+
+        Assert.Contains(nameof(SampleCollection), await _context.GetTableNames());
     }
 }

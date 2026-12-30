@@ -131,6 +131,10 @@
                     type: "POST",
                     url: "@(Url.Action("SetAsShippedSelected", "Shipment", new { area = area }))",
                     data: postData,
+                    success: function(data) {
+                        //the shipments the action could not update, with the reason
+                        if (data.Errors) display_kendoui_grid_error({ errors: data.Errors });
+                    },
                     complete: function(data) {
                         var grid = GrandAdmin.grids.get('#shipments-grid');
                         grid.dataSource.read();
@@ -156,6 +160,10 @@
                     type: "POST",
                     url: "@(Url.Action("SetAsDeliveredSelected", "Shipment", new { area = area }))",
                     data: postData,
+                    success: function(data) {
+                        //the shipments the action could not update, with the reason
+                        if (data.Errors) display_kendoui_grid_error({ errors: data.Errors });
+                    },
                     complete: function(data) {
                         var grid = GrandAdmin.grids.get('#shipments-grid');
                         grid.dataSource.read();

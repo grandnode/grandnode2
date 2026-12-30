@@ -7,6 +7,7 @@ public class CustomerNavigationModel : BaseModel
     public bool HideInfo { get; set; }
     public bool HideAddresses { get; set; }
     public bool HideOrders { get; set; }
+    public bool HideReservations { get; set; }
     public bool HideOutOfStockSubscriptions { get; set; }
     public bool HideMerchandiseReturns { get; set; }
     public bool HideDownloadableProducts { get; set; }
@@ -29,6 +30,7 @@ public enum AccountNavigationEnum
     Info = 0,
     Addresses = 10,
     Orders = 20,
+    Reservations = 22,
     RecurringPayments = 25,
     OutOfStockSubscriptions = 30,
     MerchandiseReturns = 40,

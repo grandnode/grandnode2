@@ -25,6 +25,12 @@ public class MongoDBContext : IDatabaseContext
         return await found.AnyAsync();
     }
 
+    public async Task<IList<string>> GetTableNames()
+    {
+        var names = await _database.ListCollectionNamesAsync();
+        return await names.ToListAsync();
+    }
+
     public async Task CreateTable(string name, string collation)
     {
         ArgumentNullException.ThrowIfNullOrEmpty(name);

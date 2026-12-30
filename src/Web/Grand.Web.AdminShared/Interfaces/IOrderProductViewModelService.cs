@@ -1,4 +1,5 @@
-﻿using Grand.Domain.Catalog;
+﻿using Grand.Business.Core.Utilities.Catalog;
+using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
 using Grand.Web.AdminShared.Models.Orders;
 
@@ -12,4 +13,7 @@ public interface IOrderProductViewModelService
         Product product);
 
     Task<IList<string>> AddProductToOrderDetails(Order order, Product product, AddProductToOrderModel model);
+
+    Task<IList<ReservationAvailableDate>> GetReservationAvailability(Order order, Product product, DateTime from,
+        DateTime to);
 }

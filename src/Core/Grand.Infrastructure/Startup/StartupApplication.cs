@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using MongoConnectionString = MongoDB.Driver.Core.Configuration.ConnectionString;
 
 namespace Grand.Infrastructure.Startup;
 
@@ -54,7 +55,7 @@ public class StartupApplication : IStartupApplication
                 var connectionString = dataProviderSettings.ConnectionString;
                 var mongoUrl = new MongoUrl(connectionString);
                 var databaseName = mongoUrl.DatabaseName;
-                var clientSettings = MongoClientSettings.FromConnectionString(connectionString);
+                var clientSettings = CreateMongoClientSettings(connectionString!);
                 var tracingConfig = new MongoDbTracingConfig();
                 configuration.GetSection(MongoDbTracingConfig.SectionName).Bind(tracingConfig);
                 tracingConfig.ApplyTo(clientSettings);
@@ -106,5 +107,20 @@ public class StartupApplication : IStartupApplication
         }
 
         serviceCollection.AddScoped<IAuditTracker, AuditTracker>();
+    }
+
+    /// <summary>
+    ///     Server selection timeout used when the connection string does not set serverSelectionTimeoutMS
+    /// </summary>
+    internal static readonly TimeSpan DefaultServerSelectionTimeout = TimeSpan.FromSeconds(5);
+
+    internal static MongoClientSettings CreateMongoClientSettings(string connectionString)
+    {
+        var clientSettings = MongoClientSettings.FromConnectionString(connectionString);
+        //the driver waits 30 s for a server by default, so with MongoDB down every request hangs that long
+        //before it fails - fail faster unless the connection string sets its own value
+        if (!new MongoConnectionString(connectionString).ServerSelectionTimeout.HasValue)
+            clientSettings.ServerSelectionTimeout = DefaultServerSelectionTimeout;
+        return clientSettings;
     }
 }

@@ -22,6 +22,10 @@ public class CanPartiallyRefundQueryHandler : IRequestHandler<CanPartiallyRefund
 
         var amountToRefund = request.AmountToRefund;
 
+        //the gateway may have done it already: it waits until someone checked the payment at the gateway
+        if (paymentTransaction.GatewayCheckRequired)
+            return false;
+
         if (paymentTransaction.TransactionAmount == 0)
             return false;
 

@@ -22,8 +22,7 @@ public class PasswordRecoverySendCommandHandlerTests
     private Mock<ICustomerMessageProviderService> _messages;
     private Mock<IExternalSignInPolicy> _policy;
 
-    [TestInitialize]
-    public void Init()
+    public PasswordRecoverySendCommandHandlerTests()
     {
         _customerService = new Mock<ICustomerService>();
         _messages = new Mock<ICustomerMessageProviderService>();
@@ -36,8 +35,8 @@ public class PasswordRecoverySendCommandHandlerTests
             _groupService.Object);
     }
 
-    private Task<bool> Send(Customer customer) =>
-        _handler.Handle(new PasswordRecoverySendCommand {
+    private Task<bool> Send(Customer? customer) =>
+        _handler.Handle(new PasswordRecoverySendCommand { Host = new Grand.Domain.Stores.DomainHost(), Model = new Grand.Web.Models.Customer.PasswordRecoveryModel(),
             Customer = customer, Store = new Grand.Domain.Stores.Store(), Language = new Language { Id = "l1" }
         }, CancellationToken.None);
 
@@ -114,6 +113,6 @@ public class PasswordRecoverySendCommandHandlerTests
         await Send(_customer);
 
         _messages.Verify(x => x.SendCustomerPasswordRecoveryMessage(_customer, It.IsAny<Grand.Domain.Stores.Store>(),
-            "l1"), Times.Once);
+            "l1", It.IsAny<Grand.Domain.Stores.DomainHost>()), Times.Once);
     }
 }

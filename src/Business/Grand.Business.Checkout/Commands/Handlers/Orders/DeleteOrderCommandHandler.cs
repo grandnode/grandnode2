@@ -4,6 +4,7 @@ using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Data;
 using Grand.Domain.Orders;
 using Grand.Mediator;
 
@@ -19,6 +20,7 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
     private readonly OrderSettings _orderSettings;
     private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
+    private readonly IResourceLock _resourceLock;
     private readonly IShipmentService _shipmentService;
 
     public DeleteOrderCommandHandler(
@@ -30,8 +32,10 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
         IProductReservationService productReservationService,
         IAuctionService auctionService,
         IDiscountService discountService,
-        OrderSettings orderSettings)
+        OrderSettings orderSettings,
+        IResourceLock resourceLock)
     {
+        _resourceLock = resourceLock;
         _mediator = mediator;
         _orderService = orderService;
         _shipmentService = shipmentService;
@@ -47,22 +51,29 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
     {
         ArgumentNullException.ThrowIfNull(request.Order);
 
-        var shipments = await _shipmentService.GetShipmentsByOrder(request.Order.Id);
+        //the lock CancelOrderCommand takes, as a delete gives back what a cancel does. The caller's copy may be stale
+        //(a second tab, an old list), so only the stored order says what there is still to give back
+        await using var _ = await _resourceLock.Acquire([$"OrderCancel:{request.Order.Id}"], cancellationToken);
+        var order = await _orderService.GetOrderById(request.Order.Id);
+        if (order == null || order.Deleted)
+            return false;
+
+        var shipments = await _shipmentService.GetShipmentsByOrder(order.Id);
         if (shipments.Any())
             throw new Exception("Cannot do delete for order with shipments");
 
         //check whether the order wasn't cancelled before
-        if (request.Order.OrderStatusId != (int)OrderStatusSystem.Cancelled)
+        if (order.OrderStatusId != (int)OrderStatusSystem.Cancelled)
         {
             //return (add) back redeemed loyalty points
-            await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = request.Order },
+            await _mediator.Send(new ReturnBackRedeemedLoyaltyPointsCommand { Order = order },
                 cancellationToken);
 
             //reduce (cancel) back loyalty points (previously awarded for this order)
-            await _mediator.Send(new ReduceLoyaltyPointsCommand { Order = request.Order }, cancellationToken);
+            await _mediator.Send(new ReduceLoyaltyPointsCommand { Order = order }, cancellationToken);
 
             //Adjust inventory
-            foreach (var orderItem in request.Order.OrderItems)
+            foreach (var orderItem in order.OrderItems)
             {
                 var product = await _productService.GetProductById(orderItem.ProductId);
                 if (product != null)
@@ -71,34 +82,38 @@ public class DeleteOrderCommandHandler : IRequestHandler<DeleteOrderCommand, boo
             }
 
             //cancel reservations
-            await _productReservationService.CancelReservationsByOrderId(request.Order.Id);
+            await _productReservationService.CancelReservationsByOrderId(order.Id);
 
             //cancel bid
-            await _auctionService.CancelBidByOrder(request.Order.Id);
+            await _auctionService.CancelBidByOrder(order.Id);
         }
+
+        //return back the amount taken from gift vouchers; also for an order set to Cancelled by a status change,
+        //which skipped the cancel, while one cancelled the regular way has nothing left to return
+        await _mediator.Send(new ReturnBackRedeemedGiftVouchersCommand { Order = order }, cancellationToken);
 
         //deactivate gift vouchers
         if (_orderSettings.DeactivateGiftVouchersAfterDeletingOrder)
             await _mediator.Send(
-                new ActivatedValueForPurchasedGiftVouchersCommand { Order = request.Order, Activate = false },
+                new ActivatedValueForPurchasedGiftVouchersCommand { Order = order, Activate = false },
                 cancellationToken);
 
-        request.Order.Deleted = true;
+        order.Deleted = true;
         //now delete an order
-        await _orderService.UpdateOrder(request.Order);
+        await _orderService.UpdateOrder(order);
 
         //cancel discounts 
-        await _discountService.CancelDiscount(request.Order.Id);
+        await _discountService.CancelDiscount(order.Id);
 
         //add a note
         await _orderService.InsertOrderNote(new OrderNote {
             Note = "Order has been deleted",
             DisplayToCustomer = false,
-            OrderId = request.Order.Id
+            OrderId = order.Id
         });
 
         //event notification
-        await _mediator.Publish(new OrderDeletedEvent(request.Order), cancellationToken);
+        await _mediator.Publish(new OrderDeletedEvent(order), cancellationToken);
 
         return true;
     }

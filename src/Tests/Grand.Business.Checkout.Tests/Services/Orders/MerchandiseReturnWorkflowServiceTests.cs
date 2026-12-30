@@ -7,6 +7,7 @@ using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
 using Grand.Data;
+using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Localization;
 using Grand.Domain.Orders;
@@ -27,14 +28,14 @@ public class MerchandiseReturnWorkflowServiceTests
     private Mock<IMerchandiseReturnService> _merchandiseReturnService;
     private Order _order;
     private Mock<IOrderService> _orderService;
+    private Mock<IProductReservationService> _productReservationService;
     private Mock<IProductService> _productService;
     private Mock<IResourceLock> _resourceLock;
     private Mock<IReturnShippingService> _returnShippingService;
     private MerchandiseReturnWorkflowService _service;
-    private MerchandiseReturn _stored;
+    private MerchandiseReturn? _stored;
 
-    [TestInitialize]
-    public void Init()
+    public MerchandiseReturnWorkflowServiceTests()
     {
         _order = new Order { Id = "o1", CustomerLanguageId = "customer-language" };
         _order.OrderItems.Add(new OrderItem { Id = "a", ProductId = "p1", Quantity = 5 });
@@ -60,11 +61,13 @@ public class MerchandiseReturnWorkflowServiceTests
         _labelService = new Mock<IMerchandiseReturnLabelService>();
         _productService = new Mock<IProductService>();
         SetupProduct(ManageInventoryMethod.ManageStock);
+        _productReservationService = new Mock<IProductReservationService>();
+        SetupOrderReturns(() => [_stored!]);
 
         _service = new MerchandiseReturnWorkflowService(_merchandiseReturnService.Object, _orderService.Object,
             _mediator.Object, _resourceLock.Object, _inventoryDocumentService.Object, _messageProvider.Object,
             _returnShippingService.Object, _labelService.Object, _productService.Object,
-            NullLogger<MerchandiseReturnWorkflowService>.Instance);
+            _productReservationService.Object, NullLogger<MerchandiseReturnWorkflowService>.Instance);
     }
 
     private static MerchandiseReturn Return(MerchandiseReturnStatus status)
@@ -138,7 +141,7 @@ public class MerchandiseReturnWorkflowServiceTests
     public async Task CanMarkReceived_OrderNotFound_True()
     {
         //no order item names a product a receipt could book
-        Assert.IsTrue(await _service.CanMarkReceived(Return(MerchandiseReturnStatus.Accepted), null));
+        Assert.IsTrue(await _service.CanMarkReceived(Return(MerchandiseReturnStatus.Accepted), new()));
     }
 
     private void SetupBundle(ManageInventoryMethod bundledManageInventory)
@@ -197,6 +200,124 @@ public class MerchandiseReturnWorkflowServiceTests
     private void SetupReceived(bool received)
     {
         _inventoryDocumentService.Setup(x => x.IsReturnReceived("r1")).ReturnsAsync(received);
+    }
+
+    private void SetupReservationProduct()
+    {
+        _productService.Setup(x => x.GetProductByIdIncludeArch("p1")).ReturnsAsync(new Product {
+            Id = "p1", ProductTypeId = ProductType.Reservation, ManageInventoryMethodId = ManageInventoryMethod.DontManageStock
+        });
+    }
+
+    private void SetupOrderReturns(Func<IEnumerable<MerchandiseReturn>> merchandiseReturns)
+    {
+        _merchandiseReturnService.Setup(x => x.SearchMerchandiseReturns(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MerchandiseReturnStatus?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), "o1",
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>()))
+            .ReturnsAsync(() => new PagedList<MerchandiseReturn>(merchandiseReturns(), 0, int.MaxValue));
+    }
+
+    private static MerchandiseReturn OtherReturn(MerchandiseReturnStatus status, int quantity)
+    {
+        var merchandiseReturn = new MerchandiseReturn
+            { Id = "r2", OrderId = "o1", MerchandiseReturnStatus = status };
+        merchandiseReturn.MerchandiseReturnItems.Add(new MerchandiseReturnItem { OrderItemId = "a", Quantity = quantity });
+        return merchandiseReturn;
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_ReceivedItemBackInFull_FreesItsSlots()
+    {
+        _order.OrderItems.First().Quantity = 2;
+        _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupReservationProduct();
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Received));
+
+        _productReservationService.Verify(x => x.CancelReservationsByOrderItemId("a"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_ReceivedItemBackInPart_KeepsItsSlots()
+    {
+        //2 of 5 back: the customer keeps the rest of the item
+        _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupReservationProduct();
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Received));
+
+        _productReservationService.Verify(x => x.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_CompletedWithAnEarlierReceivedReturn_FreesTheSlotsOfTheItemBackInFull()
+    {
+        //3 received before and 2 refunded now: all 5 are back
+        _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupReservationProduct();
+        var received = OtherReturn(MerchandiseReturnStatus.Received, 3);
+        SetupOrderReturns(() => [received, _stored!]);
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Completed));
+
+        _productReservationService.Verify(x => x.CancelReservationsByOrderItemId("a"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_ReturnNotYetReceived_DoesNotCount()
+    {
+        //a pending return can still be rejected: its quantity is not back
+        _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupReservationProduct();
+        var pending = OtherReturn(MerchandiseReturnStatus.Pending, 3);
+        SetupOrderReturns(() => [pending, _stored!]);
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Completed));
+
+        _productReservationService.Verify(x => x.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_ReceivedNotAReservation_ReadsNoReturns()
+    {
+        _order.OrderItems.First().Quantity = 2;
+        _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupProduct(ManageInventoryMethod.DontManageStock);
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Received));
+
+        _merchandiseReturnService.Verify(x => x.SearchMerchandiseReturns(It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MerchandiseReturnStatus?>(),
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
+        _productReservationService.Verify(x => x.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_Accepted_KeepsTheSlots()
+    {
+        _order.OrderItems.First().Quantity = 2;
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Accepted));
+
+        _productReservationService.Verify(x => x.CancelReservationsByOrderItemId(It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task ChangeStatus_FreeingTheSlotsFails_StatusStaysSaved_AndMessageSent()
+    {
+        _order.OrderItems.First().Quantity = 2;
+        _stored = Return(MerchandiseReturnStatus.Accepted);
+        SetupReservationProduct();
+        _productReservationService.Setup(x => x.CancelReservationsByOrderItemId("a"))
+            .ThrowsAsync(new InvalidOperationException("db down"));
+
+        Assert.IsNull(await _service.ChangeStatus("r1", MerchandiseReturnStatus.Received));
+
+        Assert.AreEqual(MerchandiseReturnStatus.Received, _stored.MerchandiseReturnStatus);
+        _messageProvider.Verify(x => x.SendMerchandiseReturnStatusChangedCustomerMessage(It.IsAny<MerchandiseReturn>(),
+            It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
     }
 
     private void SetupResolution(ReturnShippingResolution resolution)
@@ -258,6 +379,7 @@ public class MerchandiseReturnWorkflowServiceTests
         var error = await _service.ChangeStatus("r1", MerchandiseReturnStatus.Accepted);
 
         Assert.IsNull(error);
+        Assert.IsNotNull(_stored);
         Assert.AreEqual(1, _stored.StatusHistory.Count);
         Assert.AreEqual(MerchandiseReturnStatus.Accepted, _stored.StatusHistory[0].Status);
         Assert.IsTrue(DateTime.UtcNow - _stored.StatusHistory[0].CreatedOnUtc < TimeSpan.FromMinutes(1));
@@ -300,6 +422,7 @@ public class MerchandiseReturnWorkflowServiceTests
             r => r.MerchandiseReturnStatus == MerchandiseReturnStatus.Pending);
 
         Assert.IsNull(error);
+        Assert.IsNotNull(_stored);
         Assert.AreEqual(MerchandiseReturnStatus.Cancelled, _stored.MerchandiseReturnStatus);
     }
 
@@ -594,17 +717,19 @@ public class MerchandiseReturnWorkflowServiceTests
         var error = await _service.ChangeStatus("r1", MerchandiseReturnStatus.Accepted);
 
         Assert.IsNull(error);
+        Assert.IsNotNull(_stored);
         Assert.AreEqual(MerchandiseReturnStatus.Accepted, _stored.MerchandiseReturnStatus);
     }
 
     [TestMethod]
     public async Task ChangeStatus_OrderMissing_SavesStatus_AndSendsNoMessage()
     {
-        _orderService.Setup(x => x.GetOrderById("o1")).ReturnsAsync((Order)null);
+        _orderService.Setup(x => x.GetOrderById("o1")).ReturnsAsync((Order?)null);
 
         var error = await _service.ChangeStatus("r1", MerchandiseReturnStatus.Accepted);
 
         Assert.IsNull(error);
+        Assert.IsNotNull(_stored);
         Assert.AreEqual(MerchandiseReturnStatus.Accepted, _stored.MerchandiseReturnStatus);
         _messageProvider.Verify(x => x.SendMerchandiseReturnStatusChangedCustomerMessage(
             It.IsAny<MerchandiseReturn>(), It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
@@ -685,6 +810,22 @@ public class MerchandiseReturnWorkflowServiceTests
         Assert.AreEqual("se1", merchandiseReturn.SeId);
         Assert.AreEqual("comments", merchandiseReturn.CustomerComments);
         Assert.AreEqual(MerchandiseReturnStatus.Pending, merchandiseReturn.MerchandiseReturnStatus);
+        //an ordinary return is no withdrawal from the contract
+        Assert.IsFalse(merchandiseReturn.ContractWithdrawal);
+    }
+
+    [TestMethod]
+    public async Task Submit_ContractWithdrawal_EveryReturnMarked()
+    {
+        TwoVendorOrder();
+        var request = SubmitRequest(new MerchandiseReturnSubmitItem("store-item", 1, null, null),
+            new MerchandiseReturnSubmitItem("vendor-item", 1, null, null));
+        request.ContractWithdrawal = true;
+
+        var result = await _service.Submit(request);
+
+        Assert.AreEqual(2, result.MerchandiseReturns.Count);
+        Assert.IsTrue(result.MerchandiseReturns.All(x => x.ContractWithdrawal));
     }
 
     [TestMethod]
@@ -849,6 +990,7 @@ public class MerchandiseReturnWorkflowServiceTests
         _resourceLock.Verify(x => x.Acquire(
             It.Is<IEnumerable<string>>(k => k.Single() == "MerchandiseReturn:o1"), It.IsAny<CancellationToken>()),
             Times.Once);
+        Assert.IsNotNull(_stored);
         _merchandiseReturnService.Verify(x => x.DeleteMerchandiseReturn(_stored), Times.Once);
     }
 
@@ -878,7 +1020,9 @@ public class MerchandiseReturnWorkflowServiceTests
         var vendorReturn = result.MerchandiseReturns.Single(x => x.VendorId == "v1");
         Assert.AreEqual("store-item", storeReturn.MerchandiseReturnItems.Single().OrderItemId);
         Assert.AreEqual(2, vendorReturn.MerchandiseReturnItems.Single().Quantity);
+        Assert.IsNotNull(storeReturn.ReturnShipping);
         Assert.AreEqual(5, storeReturn.ReturnShipping.Cost);
+        Assert.IsNotNull(vendorReturn.ReturnShipping);
         Assert.AreEqual(7, vendorReturn.ReturnShipping.Cost);
         _merchandiseReturnService.Verify(x => x.InsertMerchandiseReturn(It.IsAny<MerchandiseReturn>()), Times.Never);
         _resourceLock.Verify(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()),
@@ -910,6 +1054,8 @@ public class MerchandiseReturnWorkflowServiceTests
         foreach (var built in preview.MerchandiseReturns)
         {
             var saved = inserted.Single(x => x.VendorId == built.VendorId);
+            Assert.IsNotNull(saved.ReturnShipping);
+            Assert.IsNotNull(built.ReturnShipping);
             Assert.AreEqual(built.ReturnShipping.Cost, saved.ReturnShipping.Cost);
             CollectionAssert.AreEqual(
                 built.MerchandiseReturnItems.Select(x => (x.OrderItemId, x.Quantity)).ToList(),
@@ -940,7 +1086,9 @@ public class MerchandiseReturnWorkflowServiceTests
         //each return keeps a copy of its own: a change of one return's shipping is no change of another's
         var storeReturn = inserted.Single(x => x.VendorId == "");
         var vendorReturn = inserted.Single(x => x.VendorId == "v1");
+        Assert.IsNotNull(storeReturn.ReturnShipping);
         Assert.AreEqual("store-option", storeReturn.ReturnShipping.OptionCode);
+        Assert.IsNotNull(vendorReturn.ReturnShipping);
         Assert.AreEqual("vendor-option", vendorReturn.ReturnShipping.OptionCode);
         Assert.AreEqual("Carrier", vendorReturn.ReturnShipping.ProviderSystemName);
         Assert.AreEqual(ReturnLabelStatus.Pending, vendorReturn.ReturnShipping.LabelStatus);
@@ -980,7 +1128,7 @@ public class MerchandiseReturnWorkflowServiceTests
         _merchandiseReturnService.Setup(x => x.InsertMerchandiseReturn(It.IsAny<MerchandiseReturn>()))
             .Callback(() => steps.Add("insert")).Returns(Task.CompletedTask);
         _labelService.Setup(x => x.CreateLabel(It.IsAny<string>())).Callback(() => steps.Add("label"))
-            .ReturnsAsync((string)null);
+            .ReturnsAsync((string?)null);
 
         await _service.Submit(SubmitRequest(new MerchandiseReturnSubmitItem("a", 1, null, null)));
 
@@ -998,7 +1146,7 @@ public class MerchandiseReturnWorkflowServiceTests
 
         Assert.IsNull(result.Error);
         Assert.AreEqual(0, result.ShippingErrors.Count);
-        Assert.AreEqual("parcel", result.MerchandiseReturns.Single().ReturnShipping.OptionCode);
+        Assert.AreEqual("parcel", result.MerchandiseReturns.Single().ReturnShipping?.OptionCode);
         _merchandiseReturnService.Verify(x => x.InsertMerchandiseReturn(It.IsAny<MerchandiseReturn>()), Times.Once);
         _merchandiseReturnService.Verify(x => x.DeleteMerchandiseReturn(It.IsAny<MerchandiseReturn>()), Times.Never);
     }
@@ -1042,6 +1190,7 @@ public class MerchandiseReturnWorkflowServiceTests
     public async Task ChangeStatus_Reject_CancelsCreatedLabel(MerchandiseReturnStatus status)
     {
         //cancelled with the carrier once the order's lock is let go, before the customer is told
+        Assert.IsNotNull(_stored);
         _stored.ReturnShipping = new MerchandiseReturnShipping { LabelStatus = ReturnLabelStatus.Created };
         var steps = RecordLockRelease();
         _labelService.Setup(x => x.CancelLabel("r1")).Callback(() => steps.Add("cancel")).Returns(Task.CompletedTask);
@@ -1058,6 +1207,7 @@ public class MerchandiseReturnWorkflowServiceTests
     [TestMethod]
     public async Task ChangeStatus_Reject_MessageSentWithTheReturnAsCancelled()
     {
+        Assert.IsNotNull(_stored);
         _stored.ReturnShipping = new MerchandiseReturnShipping { LabelStatus = ReturnLabelStatus.Created };
         var afterCancel = Return(MerchandiseReturnStatus.Rejected);
         afterCancel.ReturnShipping = new MerchandiseReturnShipping { LabelStatus = ReturnLabelStatus.Cancelled };
@@ -1069,13 +1219,14 @@ public class MerchandiseReturnWorkflowServiceTests
 
         Assert.IsNull(error);
         _messageProvider.Verify(x => x.SendMerchandiseReturnStatusChangedCustomerMessage(
-            It.Is<MerchandiseReturn>(r => r.ReturnShipping.LabelStatus == ReturnLabelStatus.Cancelled), _order,
+            It.Is<MerchandiseReturn>(r => r.ReturnShipping != null && r.ReturnShipping.LabelStatus == ReturnLabelStatus.Cancelled), _order,
             "customer-language", It.IsAny<string>()), Times.Once);
     }
 
     [TestMethod]
     public async Task ChangeStatus_Reject_ReadAgainFails_MessageSentWithTheReturnInMemory()
     {
+        Assert.IsNotNull(_stored);
         _stored.ReturnShipping = new MerchandiseReturnShipping { LabelStatus = ReturnLabelStatus.Created };
         var inMemory = _stored;
         _labelService.Setup(x => x.CancelLabel("r1")).Callback(() =>
@@ -1093,6 +1244,7 @@ public class MerchandiseReturnWorkflowServiceTests
     [TestMethod]
     public async Task ChangeStatus_Reject_CancelFails_StatusStaysChanged_AndMessageSent()
     {
+        Assert.IsNotNull(_stored);
         _stored.ReturnShipping = new MerchandiseReturnShipping { LabelStatus = ReturnLabelStatus.Created };
         _labelService.Setup(x => x.CancelLabel("r1")).ThrowsAsync(new TimeoutException());
 
@@ -1110,6 +1262,7 @@ public class MerchandiseReturnWorkflowServiceTests
     [DataRow(ReturnLabelStatus.Failed)]
     public async Task ChangeStatus_Reject_NoCreatedLabel_DoesNotCancel(ReturnLabelStatus labelStatus)
     {
+        Assert.IsNotNull(_stored);
         _stored.ReturnShipping = new MerchandiseReturnShipping { LabelStatus = labelStatus };
 
         await _service.ChangeStatus("r1", MerchandiseReturnStatus.Rejected);
@@ -1120,6 +1273,7 @@ public class MerchandiseReturnWorkflowServiceTests
     [TestMethod]
     public async Task ChangeStatus_Accept_DoesNotCancel()
     {
+        Assert.IsNotNull(_stored);
         _stored.ReturnShipping = new MerchandiseReturnShipping { LabelStatus = ReturnLabelStatus.Created };
 
         var error = await _service.ChangeStatus("r1", MerchandiseReturnStatus.Accepted);
@@ -1152,8 +1306,8 @@ public class MerchandiseReturnWorkflowServiceTests
             ReturnCode = "OLD-CODE"
         };
         var steps = new List<string>();
-        Action<MerchandiseReturnShipping> reset = null;
-        Func<MerchandiseReturn, bool> allowed = null;
+        Action<MerchandiseReturnShipping>? reset = null;
+        Func<MerchandiseReturn, bool>? allowed = null;
         _labelService.Setup(x => x.UpdateShipping("r1", It.IsAny<Action<MerchandiseReturnShipping>>(),
                 It.IsAny<Func<MerchandiseReturn, bool>>()))
             .Callback((string _, Action<MerchandiseReturnShipping> apply, Func<MerchandiseReturn, bool> check) =>
@@ -1162,14 +1316,16 @@ public class MerchandiseReturnWorkflowServiceTests
                 reset = apply;
                 allowed = check;
             })
-            .ReturnsAsync((string)null);
-        _labelService.Setup(x => x.CreateLabel("r1")).Callback(() => steps.Add("create")).ReturnsAsync((string)null);
+            .ReturnsAsync((string?)null);
+        _labelService.Setup(x => x.CreateLabel("r1")).Callback(() => steps.Add("create")).ReturnsAsync((string?)null);
 
         var error = await _service.ChangeStatus("r1", MerchandiseReturnStatus.Pending);
 
         Assert.IsNull(error);
         CollectionAssert.AreEqual(new[] { "reset", "create" }, steps);
+        Assert.IsNotNull(allowed);
         Assert.IsTrue(allowed(_stored));
+        Assert.IsNotNull(reset);
         reset(_stored.ReturnShipping);
         Assert.AreEqual(ReturnLabelStatus.Pending, _stored.ReturnShipping.LabelStatus);
         Assert.IsNull(_stored.ReturnShipping.LabelDownloadId);

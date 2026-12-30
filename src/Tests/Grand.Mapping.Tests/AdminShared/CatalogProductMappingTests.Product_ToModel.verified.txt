@@ -7,6 +7,7 @@
   Name: Laptop Pro,
   ShortDescription: High-performance laptop,
   FullDescription: A full description of the laptop,
+  SafetyInformation: Do not cover the vents.,
   AdminComment: Internal note,
   BrandId: brand-001,
   VendorId: vendor-001,
@@ -27,18 +28,7 @@
   HasSampleDownload: false,
   HasUserAgreement: false,
   IsRecurring: false,
-  CalendarModel: {
-    Interval: 1,
-    IncBothDate: false,
-    Quantity: 1,
-    Monday: false,
-    Tuesday: false,
-    Wednesday: false,
-    Thursday: false,
-    Friday: false,
-    Saturday: false,
-    Sunday: false
-  },
+  IncBothDate: false,
   IsShipEnabled: false,
   IsFreeShipping: false,
   ShipSeparately: false,
@@ -74,5 +64,6 @@
   CopyProductModel: {
     CopyImages: false,
     Published: false
-  }
+  },
+  ReservationList: {}
 }

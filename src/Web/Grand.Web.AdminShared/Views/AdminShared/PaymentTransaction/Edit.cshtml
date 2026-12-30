@@ -17,6 +17,11 @@
                 back-text="@Loc["Admin.Orders.PaymentTransaction.BackToList"]">
         <page-actions>
             <audit-history entity-type="PaymentTransaction" entity-id="@Model.Id"/>
+            @if (Model.GatewayCheckRequired)
+            {
+                <input type="submit" name="confirmgatewaycheck" asp-action="ConfirmGatewayCheck" value="@Loc["Admin.PaymentTransaction.GatewayChecked"]"
+                       id="confirmgatewaycheck" class="btn btn-outline-secondary" data-grand-confirm="@Loc["Admin.Common.AreYouSure"]"/>
+            }
             @if (Model.CanCapture)
             {
                 <input type="submit" name="capturepaymenttransaction" asp-action="CapturePaymentTransaction" value="@Loc["Admin.PaymentTransaction.Fields.Capture"]"

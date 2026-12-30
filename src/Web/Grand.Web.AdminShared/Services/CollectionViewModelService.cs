@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Collections;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Collections;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Seo;
@@ -7,6 +8,7 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Discounts;
 using Grand.Infrastructure;
 using Grand.Web.AdminShared.Extensions;
@@ -71,6 +73,13 @@ public class CollectionViewModelService : ICollectionViewModelService
 
     #endregion
 
+    /// <summary>
+    ///     The discounts the form lists and the save may change: those of the staff member's store, all of them for
+    ///     an administrator
+    /// </summary>
+    private Task<IList<Discount>> GetFormDiscounts() => _discountService.GetDiscountsQuery(DiscountType.AssignedToCollections,
+        _contextAccessor.WorkContext.CurrentCustomer.StaffStoreId);
+
     public virtual void PrepareSortOptionsModel(CollectionModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -92,12 +101,11 @@ public class CollectionViewModelService : ICollectionViewModelService
     }
 
 
-    public virtual async Task PrepareDiscountModel(CollectionModel model, Collection collection, bool excludeProperties)
+    public virtual async Task PrepareDiscountModel(CollectionModel model, Collection? collection, bool excludeProperties)
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        model.AvailableDiscounts = (await _discountService
-                .GetDiscountsQuery(DiscountType.AssignedToCollections, _contextAccessor.WorkContext.CurrentCustomer.Id))
+        model.AvailableDiscounts = (await GetFormDiscounts())
             .Select(d => d.ToModel())
             .ToList();
 
@@ -107,8 +115,10 @@ public class CollectionViewModelService : ICollectionViewModelService
     public virtual async Task<Collection> InsertCollectionModel(CollectionModel model)
     {
         var collection = model.ToEntity();
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        collection.PictureId = "";
         //discounts
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCollections);
+        var allDiscounts = await GetFormDiscounts();
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
                 collection.AppliedDiscounts.Add(discount.Id);
@@ -120,9 +130,6 @@ public class CollectionViewModelService : ICollectionViewModelService
         await _collectionService.InsertCollection(collection);
         await _seNameService.SaveSeName(collection);
 
-        //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(collection.PictureId, collection.Name);
-
         return collection;
     }
 
@@ -130,12 +137,14 @@ public class CollectionViewModelService : ICollectionViewModelService
     {
         var prevPictureId = collection.PictureId;
         collection = model.ToEntity(collection);
-        
+        collection.PictureId = await _pictureService.AcceptPictureId(collection.PictureId, prevPictureId,
+            Reference.Collection, collection.Id);
+
         collection.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, collection, x => x.Name);
         collection.SeName = await _seNameService.ValidateSeName(collection, model.SeName, collection.Name, true);
         
         //discounts
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToCollections);
+        var allDiscounts = await GetFormDiscounts();
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
             {
@@ -155,15 +164,12 @@ public class CollectionViewModelService : ICollectionViewModelService
         await _seNameService.SaveSeName(collection);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != collection.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, collection.PictureId, Reference.Collection,
+            collection.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(collection.PictureId, collection.Name);
+        await _pictureService.UpdatePictureSeoName(collection.PictureId, Reference.Collection, collection.Id,
+            collection.Name);
 
         return collection;
     }
@@ -227,7 +233,7 @@ public class CollectionViewModelService : ICollectionViewModelService
                 Id = x.Id,
                 CollectionId = x.CollectionId,
                 ProductId = x.ProductId,
-                ProductName = (await _productService.GetProductById(x.ProductId)).Name,
+                ProductName = (await _productService.GetProductById(x.ProductId))?.Name,
                 IsFeaturedProduct = x.IsFeaturedProduct,
                 DisplayOrder = x.DisplayOrder
             });
@@ -236,6 +242,8 @@ public class CollectionViewModelService : ICollectionViewModelService
 
     public virtual async Task ProductUpdate(CollectionModel.CollectionProductModel model)
     {
+        ArgumentException.ThrowIfNullOrEmpty(model.ProductId);
+
         var product = await _productService.GetProductById(model.ProductId);
         if (product == null)
             throw new ArgumentException("No product found with the specified id");
@@ -250,7 +258,7 @@ public class CollectionViewModelService : ICollectionViewModelService
         await _productCollectionService.UpdateProductCollection(productCollection, model.ProductId);
     }
 
-    public virtual async Task ProductDelete(string id, string productId)
+    public virtual async Task ProductDelete(string? id, string? productId)
     {
         var product = await _productService.GetProductById(productId);
         if (product == null)
@@ -266,6 +274,8 @@ public class CollectionViewModelService : ICollectionViewModelService
 
     public virtual async Task InsertCollectionProductModel(CollectionModel.AddCollectionProductModel model)
     {
+        //the controller loaded the collection by this id
+        ArgumentException.ThrowIfNullOrEmpty(model.CollectionId);
         foreach (var id in model.SelectedProductIds)
         {
             var product = await _productService.GetProductById(id);

@@ -8,8 +8,7 @@ public class AtomicFileTests
 {
     private string _dir;
 
-    [TestInitialize]
-    public void Init()
+    public AtomicFileTests()
     {
         _dir = Path.Combine(Path.GetTempPath(), "atomicfile-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
@@ -50,7 +49,7 @@ public class AtomicFileTests
     public async Task WriteAllTextAsync_WritesUtf8WithoutBom()
     {
         //Arrange
-        var path = Path.Combine(_dir, "firebase-messaging-sw.js");
+        var path = Path.Combine(_dir, "sitemap.xml");
         //Act
         await AtomicFile.WriteAllTextAsync(path, "żółw");
         //Assert

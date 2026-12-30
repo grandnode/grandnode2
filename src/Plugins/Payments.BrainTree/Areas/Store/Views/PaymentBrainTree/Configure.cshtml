@@ -5,7 +5,7 @@
 }
 <input id="active-menu-item" type="hidden" value="/Store/Payment/Index"/>
 
-@* the mode switches, the credentials and the fee; Save as the one primary action *@
+@* the sandbox switch, the credentials and the fee; Save as the one primary action *@
 <form asp-controller="PaymentBrainTree" asp-action="Configure" asp-area="Store" method="post">
     <admin-page title="@Loc["Payments.BrainTree.FriendlyName"]" icon="bi-credit-card">
         <page-actions>
@@ -16,7 +16,6 @@
 
         <admin-card>
             <div class="grand-fields grand-fields--2col">
-                <admin-field asp-for="Use3DS"/>
                 <admin-field asp-for="UseSandBox"/>
             </div>
         </admin-card>

@@ -53,6 +53,7 @@ public class EmailAccountController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> MarkAsDefaultEmail(string id)
     {
         var defaultEmailAccount = await EmailAccountService.GetEmailAccountById(id);

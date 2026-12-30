@@ -2,6 +2,7 @@ using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Utilities.Authentication;
+using Grand.Business.Core.Utilities.Customers;
 using Grand.Data;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
@@ -29,8 +30,9 @@ public class TwoFactorSignInService(
     {
         ArgumentNullException.ThrowIfNull(customer);
 
-        //parallel requests of one sign-in would each read the same count
-        await using var _ = await resourceLock.Acquire([$"TwoFactorSignIn:{customer.Id}"]);
+        //parallel requests of one sign-in would each read the same count; the key of the password check, as both
+        //write the lockout
+        await using var _ = await resourceLock.Acquire([CustomerLoginLock.Key(customer.Id)]);
 
         var current = await customerService.GetCustomerById(customer.Id);
         if (current == null || current.CannotLoginUntilDateUtc > DateTime.UtcNow)
@@ -58,7 +60,7 @@ public class TwoFactorSignInService(
             await customerService.UpdateCustomerLastLoginDate(current);
         }
 
-        //published with the customer read under the lock: its handler writes the lockout fields back
+        //wrong codes count toward their own lockout above, not toward the failed passwords
         await mediator.Publish(new CustomerLoginFailedEvent(current,
             string.IsNullOrEmpty(token) ? "two-factor code missing" : "wrong two-factor code"));
 

@@ -21,6 +21,7 @@ using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
 using Grand.Web.AdminShared.Extensions;
+using Grand.Web.Common.Extensions;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Extensions.Mapping.Settings;
 using Grand.Web.AdminShared.Models.Settings;
@@ -53,7 +54,15 @@ public class SettingController(
         await cacheBase.Clear();
     }
 
-    private string GetStoreScope() => contextAccessor.WorkContext.CurrentCustomer.StaffStoreId;
+    //a value that did not bind is left at its default in the model: saving it would overwrite the stored setting
+    private async Task<IActionResult> RejectedSettings(string action)
+    {
+        Error(ModelState);
+        await SaveSelectedTabIndex();
+        return RedirectToAction(action);
+    }
+
+    private string GetStoreScope() => contextAccessor.WorkContext.PanelStoreId();
 
     /// <summary>
     /// Returns true if the store owner is allowed to access (edit/delete) the given store-linked item.
@@ -63,7 +72,7 @@ public class SettingController(
     /// editable/deletable by a single store owner - editing/deleting would silently affect every
     /// other store the item is also assigned to.
     /// </summary>
-    private static bool IsStoreOwnerAccessAllowed(string storeId, bool limitedToStores, ICollection<string> stores)
+    private static bool IsStoreOwnerAccessAllowed(string? storeId, bool limitedToStores, ICollection<string> stores)
         => string.IsNullOrEmpty(storeId) || (limitedToStores && stores.Count == 1 && stores.Contains(storeId));
 
     #endregion
@@ -121,6 +130,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> GeneralCommon(GeneralCommonSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("GeneralCommon");
+
         var storeScope = GetStoreScope();
 
         var storeInformationSettings = await settingService.LoadSetting<StoreInformationSettings>(storeScope);
@@ -149,11 +160,12 @@ public class SettingController(
 
         var captchaSettings = await settingService.LoadSetting<CaptchaSettings>(storeScope);
         captchaSettings = model.SecuritySettings.ToEntity(captchaSettings);
-        await settingService.SaveSetting(captchaSettings, storeScope);
         if (captchaSettings.Enabled &&
             (string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPublicKey) ||
              string.IsNullOrWhiteSpace(captchaSettings.ReCaptchaPrivateKey)))
             Error("Captcha is enabled but the appropriate keys are not entered");
+        else
+            await settingService.SaveSetting(captchaSettings, storeScope);
 
         var pdfSettings = await settingService.LoadSetting<PdfSettings>(storeScope);
         pdfSettings = model.PdfSettings.ToEntity(pdfSettings);
@@ -186,6 +198,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Catalog(CatalogSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Catalog");
+
         var storeScope = GetStoreScope();
         var catalogSettings = await settingService.LoadSetting<CatalogSettings>(storeScope);
         catalogSettings = model.ToEntity(catalogSettings);
@@ -588,6 +602,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Media(MediaSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Media");
+
         var storeScope = GetStoreScope();
         var mediaSettings = await settingService.LoadSetting<MediaSettings>(storeScope);
 
@@ -627,6 +643,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Customer(CustomerSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Customer");
+
         var storeScope = GetStoreScope();
         var customerSettings = await settingService.LoadSetting<CustomerSettings>(storeScope);
         var addressSettings = await settingService.LoadSetting<AddressSettings>(storeScope);
@@ -673,6 +691,8 @@ public class SettingController(
     [HttpPost]
     public async Task<IActionResult> Content(ContentSettingsModel model)
     {
+        if (!ModelState.IsValid) return await RejectedSettings("Content");
+
         var storeScope = GetStoreScope();
 
         var blogSettings = await settingService.LoadSetting<BlogSettings>(storeScope);

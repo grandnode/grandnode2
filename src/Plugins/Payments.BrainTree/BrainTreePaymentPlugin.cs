@@ -30,8 +30,6 @@ public class BrainTreePaymentPlugin(
 
         //locales
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Payments.BrainTree.FriendlyName", "BrainTree payment");
-        await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Plugins.Payments.BrainTree.Fields.Use3DS", "Use the 3D secure");
-        await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Plugins.Payments.BrainTree.Fields.Use3DS.Hint", "Check to enable the 3D secure integration");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Plugins.Payments.BrainTree.Fields.UseSandbox", "Use Sandbox");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Plugins.Payments.BrainTree.Fields.UseSandbox.Hint", "Check to enable Sandbox (testing environment).");
         await pluginTranslateResource.AddOrUpdatePluginTranslateResource("Plugins.Payments.BrainTree.Fields.MerchantId", "Merchant ID");

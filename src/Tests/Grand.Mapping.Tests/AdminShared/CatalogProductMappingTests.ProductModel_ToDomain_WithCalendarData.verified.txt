@@ -14,6 +14,8 @@
   HasUserAgreement: false,
   IsRecurring: false,
   IncBothDate: true,
+  Interval: 2,
+  IntervalUnitId: Hour,
   IsShipEnabled: false,
   IsFreeShipping: false,
   ShipSeparately: false,

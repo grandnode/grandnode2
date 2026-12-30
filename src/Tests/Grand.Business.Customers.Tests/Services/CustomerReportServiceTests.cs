@@ -17,8 +17,7 @@ public class CustomerReportServiceTests
     private IRepository<Order> _orderRepository;
     private CustomerReportService _service;
 
-    [TestInitialize]
-    public void Init()
+    public CustomerReportServiceTests()
     {
         _customerRepository = new MongoDBRepositoryTest<Customer>();
         _orderRepository = new MongoDBRepositoryTest<Order>();
@@ -109,5 +108,17 @@ public class CustomerReportServiceTests
         Assert.AreEqual(30, result[1].OrderTotal);
         Assert.AreEqual(2, result[1].OrderCount);
         Assert.AreEqual(3, result.TotalCount);
+    }
+
+    [TestMethod]
+    public async Task GetBestCustomersReport_CurrencyRateNotPositive_LeavesTheOrderOutOfTheTotal()
+    {
+        await _orderRepository.InsertAsync(new Order { CustomerId = "c1", OrderTotal = 10, CurrencyRate = 1 });
+        await _orderRepository.InsertAsync(new Order { CustomerId = "c1", OrderTotal = 20, CurrencyRate = 0 });
+
+        var result = await _service.GetBestCustomersReport(orderBy: 1, pageIndex: 0, pageSize: 10);
+
+        Assert.AreEqual(10, result.Single().OrderTotal);
+        Assert.AreEqual(2, result.Single().OrderCount);
     }
 }

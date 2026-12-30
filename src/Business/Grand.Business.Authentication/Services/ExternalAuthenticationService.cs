@@ -13,6 +13,8 @@ using Grand.Domain.Stores;
 using Grand.Infrastructure.Extensions;
 using Grand.SharedKernel.Extensions;
 using Grand.Mediator;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Grand.Business.Authentication.Services;
 
@@ -70,7 +72,7 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
     /// <param name="language">Working language of the request</param>
     /// <returns>Result of an authentication</returns>
     protected virtual async Task<ExternalAuthResult> AuthenticateExistingUser(Customer associatedUser,
-        Customer currentLoggedInUser, Customer customer, string storeId, Language language)
+        Customer? currentLoggedInUser, Customer customer, string storeId, Language language)
     {
         //log in guest user
         if (currentLoggedInUser == null)
@@ -92,13 +94,46 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
     /// <param name="storeId">Store identifier</param>
     /// <param name="language">Working language of the request</param>
     /// <returns>Result of an authentication</returns>
-    protected virtual async Task<ExternalAuthResult> AuthenticateNewUser(Customer currentLoggedInUser,
+    protected virtual async Task<ExternalAuthResult> AuthenticateNewUser(Customer? currentLoggedInUser,
         ExternalAuthParam parameters, Customer customer, string storeId, Language language)
     {
         //associate external account with logged-in user
         if (currentLoggedInUser != null)
         {
-            await AssociateCustomer(currentLoggedInUser, parameters);
+            //one account per provider: a second one of the same provider is refused
+            var query = LinksOfProvider(parameters.ProviderSystemName)
+                .Where(q => q.CustomerId == currentLoggedInUser.Id);
+            var existingLink = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(query);
+            if (existingLink != null)
+            {
+                //a concurrent request linked this very account after it was looked up
+                if (existingLink.ExternalIdentifier == parameters.Identifier)
+                    return ExternalAuthResult.Associated(currentLoggedInUser);
+
+                //the provider issued a new identifier for the customer's own account (a replaced app, rotated
+                //subject identifiers): refresh the stale link instead of locking the customer out
+                if (!IsOwnEmail(currentLoggedInUser, parameters.Email))
+                    return ExternalAuthResult.ProviderAlreadyConnected();
+
+                await RefreshLink(existingLink, parameters);
+                return ExternalAuthResult.Associated(currentLoggedInUser);
+            }
+
+            try
+            {
+                await AssociateCustomer(currentLoggedInUser, parameters);
+            }
+            catch (Exception)
+            {
+                //a concurrent request linked an account of this provider first: the link identifier is unique
+                //per customer and provider, so the second insert fails. Any other failure is rethrown
+                var concurrentLink = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(query);
+                if (concurrentLink == null)
+                    throw;
+                if (concurrentLink.ExternalIdentifier != parameters.Identifier)
+                    return ExternalAuthResult.ProviderAlreadyConnected();
+            }
+
             return ExternalAuthResult.Associated(currentLoggedInUser);
         }
 
@@ -119,11 +154,61 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
     }
 
     /// <summary>
+    ///     The links of a provider, matched case-insensitively. A record without a provider name (old or imported
+    ///     data) matches no provider instead of throwing when LiteDB evaluates the query in memory
+    /// </summary>
+    private IQueryable<ExternalAuthentication> LinksOfProvider(string providerSystemName)
+    {
+        var name = providerSystemName.ToLowerInvariant();
+        return _externalAuthenticationRecordRepository.Table.Where(q =>
+            q.ProviderSystemName != null && q.ProviderSystemName.ToLowerInvariant() == name);
+    }
+
+    /// <summary>
+    ///     Identifier of a new link: the first 12 bytes of SHA-256 over "ExternalAuth:" + provider (lower case) + ":" +
+    ///     customer id, as 24 lower-case hex characters (shaped like an ObjectId). The primary key then lets one
+    ///     customer hold one link per provider, also when two requests link at the same time, on MongoDB and LiteDB
+    ///     without an extra index. Lookups go by identifier or customer, so links stored with a random identifier
+    ///     keep working.
+    /// </summary>
+    public static string LinkId(string providerSystemName, string customerId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(providerSystemName);
+        ArgumentException.ThrowIfNullOrEmpty(customerId);
+        var hash = SHA256.HashData(
+            Encoding.UTF8.GetBytes("ExternalAuth:" + providerSystemName.ToLowerInvariant() + ":" + customerId));
+        return Convert.ToHexStringLower(hash, 0, 12);
+    }
+
+    /// <summary>
+    ///     Whether the provider's e-mail is the customer's own e-mail
+    /// </summary>
+    private static bool IsOwnEmail(Customer customer, string? email)
+    {
+        return !string.IsNullOrEmpty(email) && string.Equals(customer.Email, email, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    ///     Points an existing link of the provider at the identifier the provider now issues
+    /// </summary>
+    private async Task RefreshLink(ExternalAuthentication link, ExternalAuthParam parameters)
+    {
+        link.ExternalIdentifier = parameters.Identifier;
+        link.ExternalDisplayIdentifier = parameters.Name;
+        link.Email = parameters.Email;
+        link.OAuthAccessToken = parameters.AccessToken;
+        await _externalAuthenticationRecordRepository.UpdateAsync(link);
+    }
+
+    /// <summary>
     ///     Whether another customer has the provider's e-mail as their e-mail or, with usernames enabled, as their
     ///     username; registration stores the provider's e-mail in both fields
     /// </summary>
-    private async Task<bool> IsEmailOrUsernameTaken(string email, string storeId)
+    private async Task<bool> IsEmailOrUsernameTaken(string? email, string storeId)
     {
+        //a provider that gives no e-mail takes nothing over; registration then asks for it
+        if (string.IsNullOrWhiteSpace(email))
+            return false;
         return await _customerService.GetCustomerByEmail(email, storeId) != null ||
                (_customerSettings.UsernamesEnabled &&
                 await _customerService.GetCustomerByUsername(email, storeId) != null);
@@ -144,9 +229,12 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
             _customerSettings.UserRegistrationType is UserRegistrationType.Standard
                 or UserRegistrationType.EmailValidation;
 
+        //Authenticate registers only with the provider's e-mail
+        var email = parameters.Email ?? throw new ArgumentException("The provider gave no e-mail", nameof(parameters));
+
         //create registration request
         var registrationRequest = new RegistrationRequest(customer,
-            parameters.Email, parameters.Email,
+            email, email,
             CommonHelper.GenerateRandomDigitCode(20),
             PasswordFormat.Hashed,
             storeId,
@@ -214,7 +302,7 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
     /// </summary>
     /// <param name="systemName">System name</param>
     /// <returns>Found external authentication provider</returns>
-    public virtual IExternalAuthenticationProvider LoadAuthenticationProviderBySystemName(string systemName)
+    public virtual IExternalAuthenticationProvider? LoadAuthenticationProviderBySystemName(string? systemName)
     {
         return _externalAuthenticationProviders.FirstOrDefault(x =>
             x.SystemName.Equals(systemName, StringComparison.OrdinalIgnoreCase));
@@ -236,7 +324,7 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
     /// <param name="customer">Customer whose groups the provider may be limited to</param>
     /// <param name="store">Store the provider may be limited to</param>
     /// <returns>True if is available; otherwise false</returns>
-    public virtual bool AuthenticationProviderIsAvailable(string systemName, Customer customer, Store store)
+    public virtual bool AuthenticationProviderIsAvailable(string? systemName, Customer customer, Store store)
     {
         ArgumentNullException.ThrowIfNull(customer);
         ArgumentNullException.ThrowIfNull(store);
@@ -296,6 +384,7 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
         ArgumentNullException.ThrowIfNull(customer);
 
         var externalAuthenticationRecord = new ExternalAuthentication {
+            Id = LinkId(parameters.ProviderSystemName, customer.Id),
             CustomerId = customer.Id,
             Email = parameters.Email,
             ExternalIdentifier = parameters.Identifier,
@@ -312,14 +401,13 @@ public class ExternalAuthenticationService : IExternalAuthenticationService
     /// </summary>
     /// <param name="parameters">External authentication parameters</param>
     /// <returns>Customer</returns>
-    public virtual async Task<Customer> GetCustomer(ExternalAuthParam parameters)
+    public virtual async Task<Customer?> GetCustomer(ExternalAuthParam parameters)
     {
         ArgumentNullException.ThrowIfNull(parameters);
 
-        var associationRecord = (from q in _externalAuthenticationRecordRepository.Table
-            where q.ExternalIdentifier == parameters.Identifier
-                  && q.ProviderSystemName.ToLowerInvariant() == parameters.ProviderSystemName.ToLowerInvariant()
-            select q).FirstOrDefault();
+        var query = LinksOfProvider(parameters.ProviderSystemName)
+            .Where(q => q.ExternalIdentifier == parameters.Identifier);
+        var associationRecord = await _externalAuthenticationRecordRepository.FirstOrDefaultAsync(query);
 
         if (associationRecord == null)
             return null;

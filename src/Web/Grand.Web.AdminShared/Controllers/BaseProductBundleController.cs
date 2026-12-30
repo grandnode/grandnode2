@@ -38,7 +38,7 @@ public abstract class BaseProductBundleController(
         // same kind of gap found in those two regions: Vendor's original BundleProductUpdate/Delete/
         // AddPopup(GET/POST) (below) had no ownership check at all - only List checked (via
         // CheckAccessToProduct) - letting any vendor mutate another vendor's bundle-product mappings by id.
-        if (!await scope.CanView(product))
+        if (product == null || !await scope.CanView(product))
             return ErrorForKendoGridJson(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         var bundleProducts = product.BundleProducts.OrderBy(x => x.DisplayOrder);
@@ -48,7 +48,8 @@ public abstract class BaseProductBundleController(
                 Id = x.Id,
                 ProductBundleId = productId,
                 ProductId = x.ProductId,
-                ProductName = (await productService.GetProductById(x.ProductId))?.Name,
+                ProductName = (await productService.GetProductById(x.ProductId))?.Name
+                              ?? await DeletedProductName(x.ProductId),
                 DisplayOrder = x.DisplayOrder,
                 Quantity = x.Quantity
             });
@@ -60,12 +61,23 @@ public abstract class BaseProductBundleController(
         return Json(gridModel);
     }
 
+    /// <summary>
+    ///     A deleted product stays in the bundle and stops its sale, so the grid names it for the owner to remove
+    /// </summary>
+    private async Task<string> DeletedProductName(string productId)
+    {
+        var name = (await productService.GetProductByIdIncludeArch(productId))?.Name;
+        return string.Format(
+            translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.BundleProducts.Deleted"),
+            string.IsNullOrEmpty(name) ? productId : name);
+    }
+
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
     [HttpPost]
     public async Task<IActionResult> BundleProductUpdate(ProductModel.BundleProductModel model)
     {
         var product = await productService.GetProductById(model.ProductBundleId);
-        if (!await scope.HasAccess(product))
+        if (product == null || !await scope.HasAccess(product))
             return ErrorForKendoGridJson(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         if (ModelState.IsValid)
@@ -82,7 +94,7 @@ public abstract class BaseProductBundleController(
     public async Task<IActionResult> BundleProductDelete(ProductModel.BundleProductModel model)
     {
         var product = await productService.GetProductById(model.ProductBundleId);
-        if (!await scope.HasAccess(product))
+        if (product == null || !await scope.HasAccess(product))
             return ErrorForKendoGridJson(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         if (ModelState.IsValid)
@@ -114,7 +126,7 @@ public abstract class BaseProductBundleController(
         if (scope.DefaultStoreId is not null) model.SearchStoreId = scope.DefaultStoreId;
 
         var (products, totalCount) =
-            await productAddPopupViewModelService.PrepareProductModel(model, command.Page, command.PageSize);
+            await productAddPopupViewModelService.PrepareBundleComponentModel(model, command.Page, command.PageSize);
         var gridModel = new DataSourceResult {
             Data = products.ToList(),
             Total = totalCount
@@ -132,7 +144,7 @@ public abstract class BaseProductBundleController(
         // BundleProductAddPopup(POST) had no check at all, letting any vendor add bundle-product mappings
         // onto another vendor's product by posting its id - closed here the same way as the
         // List/Update/Delete gap above.
-        if (!await scope.HasAccess(product))
+        if (product == null || !await scope.HasAccess(product))
             return Content(translationService.GetResource($"{scope.ResourceKeyPrefix}.Catalog.Products.Permissions"));
 
         if (ModelState.IsValid)

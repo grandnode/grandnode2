@@ -83,12 +83,13 @@
                 <div>
                     @foreach (var picture in Model.PictureModels)
                     {
-                        <img class="image thumb-image"
-                             src="@picture.ThumbImageUrl"
-                             alt="@picture.AlternateText"
-                             title="@picture.Title"
-                             data-src="@picture.ImageUrl"
-                             data-gallery-thumb/>
+                        @*a button, named by the thumbnail's alt text: the click handler used to sit on the <img>*@
+                        <button type="button" class="btn p-0 border-0" data-src="@picture.ImageUrl" data-gallery-thumb>
+                            <img class="image thumb-image"
+                                 src="@picture.ThumbImageUrl"
+                                 alt="@picture.AlternateText"
+                                 title="@picture.Title"/>
+                        </button>
                     }
                 </div>
                 <script type="application/json" data-grand-vm="galleryThumbnails">@Json.Serialize(new {

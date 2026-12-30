@@ -13,7 +13,7 @@ public class GoogleAnalyticsConsentCookie : IConsentCookie
 
     public string SystemName => GoogleAnalyticDefaults.ConsentCookieSystemName;
 
-    public bool AllowToDisable => _googleAnalyticsEcommerceSettings.AllowToDisableConsentCookie;
+    public bool AllowToDisable => true;
 
     public bool? DefaultState => _googleAnalyticsEcommerceSettings.ConsentDefaultState;
 
@@ -21,11 +21,11 @@ public class GoogleAnalyticsConsentCookie : IConsentCookie
 
     public Task<string> FullDescription()
     {
-        return Task.FromResult(_googleAnalyticsEcommerceSettings.ConsentDescription);
+        return Task.FromResult(_googleAnalyticsEcommerceSettings.ConsentDescription ?? "");
     }
 
     public Task<string> Name()
     {
-        return Task.FromResult(_googleAnalyticsEcommerceSettings.ConsentName);
+        return Task.FromResult(_googleAnalyticsEcommerceSettings.ConsentName ?? "");
     }
 }

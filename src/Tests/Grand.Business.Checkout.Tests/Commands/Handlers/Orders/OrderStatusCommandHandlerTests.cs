@@ -28,8 +28,7 @@ public class OrderStatusCommandHandlerTests
     private Mock<ISettingService> _settingServiceMock;
     private Mock<IVendorService> _vendorServiceMock;
 
-    [TestInitialize]
-    public void Init()
+    public OrderStatusCommandHandlerTests()
     {
         _mediatorMock = new Mock<IMediator>();
         _orderServiceMock = new Mock<IOrderService>();
@@ -112,6 +111,25 @@ public class OrderStatusCommandHandlerTests
             "en", null), Times.Once);
         _mediatorMock.Verify(c => c.Send(It.IsAny<AwardLoyaltyPointsCommand>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Handle_OrderCancelled_MessageFails_PointsAndGiftVouchersAreTakenBackAnyway()
+    {
+        _loyaltyPointsSettings.ReduceLoyaltyPointsAfterCancelOrder = true;
+        _orderSettings.DeactivateGiftVouchersAfterCancelOrder = true;
+        var order = new Order { OrderStatusId = (int)OrderStatusSystem.Pending, CustomerLanguageId = "en" };
+        _orderMessageProviderServiceMock.Setup(c => c.SendOrderCancelledCustomerMessage(order, It.IsAny<Customer>(),
+            It.IsAny<string>())).ThrowsAsync(new TimeoutException());
+
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => _handler.Handle(
+            new SetOrderStatusCommand { Order = order, Os = OrderStatusSystem.Cancelled, NotifyCustomer = true },
+            CancellationToken.None));
+
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReduceLoyaltyPointsCommand>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.Is<ActivatedValueForPurchasedGiftVouchersCommand>(x => !x.Activate),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]

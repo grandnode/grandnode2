@@ -29,6 +29,10 @@
         </div>
     </localized-editor>
 </admin-card>
+@{
+    ViewData["Reference"] = "News";
+    ViewData["ObjectId"] = Model.Id;
+}
 <admin-card>
     <div class="grand-fields grand-fields--2col">
         <admin-field asp-for="Published"/>

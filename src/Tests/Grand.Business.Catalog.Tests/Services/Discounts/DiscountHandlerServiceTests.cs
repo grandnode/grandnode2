@@ -104,4 +104,25 @@ public class DiscountHandlerServiceTests
         Assert.HasCount(1, result);
         Assert.AreEqual("discount1", result[0].DiscountId);
     }
+
+    [TestMethod]
+    public async Task GetAllowedDiscounts_DoesNotValidate_DiscountOfAnotherType()
+    {
+        // Arrange
+        var product = new Product();
+        product.AppliedDiscounts.Add("discount1");
+        var discount = new Discount { Id = "discount1", DiscountTypeId = DiscountType.AssignedToCategories };
+        _discountServiceMock.Setup(x => x.GetDiscountById("discount1")).ReturnsAsync(discount);
+        _discountServiceMock.Setup(x => x.GetActiveDiscountsByContext(DiscountType.AssignedToAllProducts,
+            It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(new List<Discount>());
+
+        // Act
+        var result = await _discountApplicationService.GetAllowedDiscounts(product, new Customer(), new Store(),
+            new Currency());
+
+        // Assert
+        Assert.IsEmpty(result);
+        _discountValidationServiceMock.Verify(x => x.ValidateDiscount(It.IsAny<Discount>(), It.IsAny<Customer>(),
+            It.IsAny<Store>(), It.IsAny<Currency>()), Times.Never);
+    }
 }

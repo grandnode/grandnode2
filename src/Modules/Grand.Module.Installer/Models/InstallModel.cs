@@ -18,6 +18,8 @@ public class InstallModel : BaseModel
     [DataType(DataType.Password)]
     public required string ConfirmPassword { get; set; }
 
+    public bool SetupCodeRequired { get; set; }
+    public string? SetupCode { get; set; }
     public string? DatabaseConnectionString { get; set; }
     public DbProvider DataProvider { get; set; }
     public bool SkipConnection { get; set; }
@@ -32,6 +34,7 @@ public class InstallModel : BaseModel
     public bool DisableSampleDataOption { get; set; }
     public bool InstallSampleData { get; set; }
     public bool Installed { get; set; }
+    public bool Restarting { get; set; }
     public string? Collation { get; set; }
     public List<SelectListItem> AvailableLanguages { get; set; } = new();
     public List<SelectListItem> AvailableCollation { get; set; } = new();

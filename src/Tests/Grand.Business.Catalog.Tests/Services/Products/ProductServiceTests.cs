@@ -1,6 +1,8 @@
 ﻿using Grand.Business.Catalog.Services.Products;
 using Grand.Business.Catalog.Tests.Services.Inventory;
 using Grand.Business.Common.Services.Security;
+using Grand.Business.Core.Events.Catalog;
+using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Queries.Catalog;
 using Grand.Business.Core.Utilities.Catalog;
@@ -13,6 +15,7 @@ using Grand.Domain.Orders;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
+using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Tests.Caching;
 using Grand.Mediator;
@@ -27,27 +30,28 @@ public class ProductServiceTests
     private IAclService _aclServiceMock;
     private MemoryCacheBase _cacheBase;
     private Mock<IMediator> _mediatorMock;
+    private Mock<IProductPriceHistoryService> _productPriceHistoryServiceMock;
     private IRepository<Product> _productRepository;
     private ProductService _productService;
 
-    [TestInitialize]
-    public void InitializeTests()
+    public ProductServiceTests()
     {
         _productRepository = new MongoDBRepositoryTest<Product>();
         _mediatorMock = new Mock<IMediator>();
 
         _mediatorMock.Setup(x => x.Send(It.IsAny<GetProductArchByIdQuery>(), default))
-            .Returns(Task.FromResult(new Product()));
+            .ReturnsAsync(new Product());
 
         _aclServiceMock = new AclService(new AccessControlConfig());
         _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _journalRepository = new MongoDBRepositoryTest<InventoryJournal>();
         _serials = new MongoDBRepositoryTest<ProductSerialNumber>();
+        _productPriceHistoryServiceMock = new Mock<IProductPriceHistoryService>();
         _productService = new ProductService(_cacheBase, _productRepository,
             _mediatorMock.Object, _aclServiceMock, new MongoResourceLockTest(),
             StockTestFixture.Ledger(_productRepository, _journalRepository, serials: _serials),
-            StockTestFixture.UnitService(serials: _serials));
+            StockTestFixture.UnitService(serials: _serials), _productPriceHistoryServiceMock.Object);
     }
 
     private IRepository<ProductSerialNumber> _serials;
@@ -266,7 +270,7 @@ public class ProductServiceTests
     [TestMethod]
     public async Task GetProductsByIds_WithoutAccess_Throws()
     {
-        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => _productService.GetProductsByIds(["p1"], null));
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => _productService.GetProductsByIds(["p1"], null!));
     }
 
     [TestMethod]
@@ -298,7 +302,8 @@ public class ProductServiceTests
             .ReturnsAsync((IQueryable<Product> query, CancellationToken _) => query.ToList());
         var productService = new ProductService(_cacheBase, repositoryMock.Object, _mediatorMock.Object,
             _aclServiceMock, new MongoResourceLockTest(),
-            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService());
+            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService(),
+            _productPriceHistoryServiceMock.Object);
         var access = CatalogAccess.For(new Customer(), "");
 
         //Act
@@ -332,7 +337,8 @@ public class ProductServiceTests
             });
         var productService = new ProductService(_cacheBase, repositoryMock.Object, _mediatorMock.Object,
             _aclServiceMock, new MongoResourceLockTest(),
-            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService());
+            StockTestFixture.Ledger(repositoryMock.Object, _journalRepository), StockTestFixture.UnitService(),
+            _productPriceHistoryServiceMock.Object);
         var access = CatalogAccess.For(new Customer(), "");
         await productService.GetProductsByIds(["p1", "p3"], access);
         queried.Clear();
@@ -354,7 +360,7 @@ public class ProductServiceTests
         await _productService.GetProductById("p2");
 
         //Act
-        var products = await _productService.GetProductsByIds(["p2", "", "x", "p1", "p2", null],
+        var products = await _productService.GetProductsByIds(["p2", "", "x", "p1", "p2", null!],
             CatalogAccess.For(new Customer(), ""));
 
         //Assert
@@ -558,7 +564,7 @@ public class ProductServiceTests
         //Arrange 
         await insertSampleProducts();
         //Act
-        var result = _productService.GetCategoryProductNumber(new Customer(), ["1"]);
+        var result = await _productService.GetCategoryProductNumber(new Customer(), ["1"]);
 
         //Assert
         Assert.AreEqual(1, result);
@@ -592,6 +598,117 @@ public class ProductServiceTests
 
         //Assert
         Assert.IsNotEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_ReturnsThePublishedChildrenInDisplayOrder()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c2", ParentGroupedProductId = "g1", Published = true, DisplayOrder = 2 });
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true, DisplayOrder = 1 });
+        await _productRepository.InsertAsync(new Product
+            { Id = "c3", ParentGroupedProductId = "g1", Published = false, DisplayOrder = 0 });
+        await _productRepository.InsertAsync(new Product
+            { Id = "other", ParentGroupedProductId = "g2", Published = true });
+
+        var visible = await _productService.GetAssociatedProducts("g1", CatalogAccess.For(new Customer(), ""));
+        var all = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        CollectionAssert.AreEqual(new[] { "c1", "c2" }, visible.Select(x => x.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "c3", "c1", "c2" }, all.Select(x => x.Id).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_FiltersByVendor()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true, VendorId = "v1" });
+        await _productRepository.InsertAsync(new Product
+            { Id = "c2", ParentGroupedProductId = "g1", Published = true, VendorId = "v2" });
+
+        var result = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden(), "v1");
+
+        Assert.AreEqual("c1", result.Single().Id);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_CachesTheChildIdentifiers()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true });
+        await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        //written past the service, so nothing clears the cached identifiers
+        await _productRepository.InsertAsync(new Product
+            { Id = "c2", ParentGroupedProductId = "g1", Published = true });
+        var cached = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        await _cacheBase.RemoveByPrefix(CacheKey.PRODUCTS_ASSOCIATED_PATTERN_KEY);
+        var reloaded = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        Assert.AreEqual("c1", cached.Single().Id);
+        Assert.HasCount(2, reloaded);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_SkipsUnavailableAndOtherStoreChildren()
+    {
+        await _productRepository.InsertAsync(new Product
+            { Id = "c1", ParentGroupedProductId = "g1", Published = true });
+        await _productRepository.InsertAsync(new Product {
+            Id = "c2", ParentGroupedProductId = "g1", Published = true,
+            AvailableEndDateTimeUtc = DateTime.UtcNow.AddDays(-1)
+        });
+        await _productRepository.InsertAsync(new Product {
+            Id = "c3", ParentGroupedProductId = "g1", Published = true, LimitedToStores = true,
+            Stores = new List<string> { "store2" }
+        });
+
+        var result = await _productService.GetAssociatedProducts("g1", CatalogAccess.For(new Customer(), "store1"));
+
+        Assert.AreEqual("c1", result.Single().Id);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_SkipsChildThatLeftAfterTheIdentifiersWereCached()
+    {
+        var child = new Product { Id = "c1", ParentGroupedProductId = "g1", Published = true };
+        await _productRepository.InsertAsync(child);
+        await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        //the child's own entry is refreshed while the cached identifiers still list it
+        child.ParentGroupedProductId = "";
+        await _productRepository.UpdateAsync(child);
+        await _cacheBase.RemoveByPrefix(string.Format(CacheKey.PRODUCTS_BY_ID_KEY, "c1"));
+
+        var result = await _productService.GetAssociatedProducts("g1", CatalogAccess.IncludingHidden());
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task GetAssociatedProducts_WithoutParent_ReturnsNothing()
+    {
+        await _productRepository.InsertAsync(new Product { Published = true });
+
+        var result = await _productService.GetAssociatedProducts("", CatalogAccess.IncludingHidden());
+
+        Assert.IsEmpty(result);
+    }
+
+    [TestMethod]
+    public async Task UpdateAssociatedProduct_ClearsTheListsShowingTheProduct()
+    {
+        var product = new Product { Id = "c1", ParentGroupedProductId = "g1" };
+        await _productRepository.InsertAsync(product);
+
+        product.ParentGroupedProductId = "";
+        await _productService.UpdateAssociatedProduct(product);
+
+        _mediatorMock.Verify(x => x.Publish(
+            It.Is<ProductChangedEvent>(e => e.ProductId == "c1" && e.ListsChanged),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [TestMethod]
@@ -708,7 +825,7 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.RelatedProducts);
-        Assert.AreEqual(10, result.RelatedProducts.FirstOrDefault().DisplayOrder);
+        Assert.AreEqual(10, result.RelatedProducts.First().DisplayOrder);
     }
 
     [TestMethod]
@@ -747,7 +864,7 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.SimilarProducts);
-        Assert.AreEqual(10, result.SimilarProducts.FirstOrDefault().DisplayOrder);
+        Assert.AreEqual(10, result.SimilarProducts.First().DisplayOrder);
     }
 
     [TestMethod]
@@ -803,7 +920,7 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.BundleProducts);
-        Assert.AreEqual(10, result.BundleProducts.FirstOrDefault().Quantity);
+        Assert.AreEqual(10, result.BundleProducts.First().Quantity);
     }
 
     [TestMethod]
@@ -927,6 +1044,7 @@ public class ProductServiceTests
         var result = await _productService.GetProductById(product.Id);
 
         //Assert
+        Assert.IsNotNull(result);
         Assert.IsEmpty(result.RecommendedProduct);
     }
 
@@ -964,7 +1082,7 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.TierPrices);
-        Assert.AreEqual(10, result.TierPrices.FirstOrDefault().Quantity);
+        Assert.AreEqual(10, result.TierPrices.First().Quantity);
     }
 
     [TestMethod]
@@ -1021,7 +1139,7 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.ProductPrices);
-        Assert.AreEqual("EUR", result.ProductPrices.FirstOrDefault().CurrencyCode);
+        Assert.AreEqual("EUR", result.ProductPrices.First().CurrencyCode);
     }
 
     [TestMethod]
@@ -1079,7 +1197,7 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.ProductPictures);
-        Assert.AreEqual("2", result.ProductPictures.FirstOrDefault().PictureId);
+        Assert.AreEqual("2", result.ProductPictures.First().PictureId);
     }
 
     [TestMethod]
@@ -1137,7 +1255,7 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.ProductWarehouseInventory);
-        Assert.AreEqual("2", result.ProductWarehouseInventory.FirstOrDefault().WarehouseId);
+        Assert.AreEqual("2", result.ProductWarehouseInventory.First().WarehouseId);
     }
 
     [TestMethod]
@@ -1192,5 +1310,40 @@ public class ProductServiceTests
         //Assert
         Assert.IsNotNull(result);
         Assert.HasCount(1, result.AppliedDiscounts);
+    }
+
+    [TestMethod]
+    public async Task UpdateProduct_PriceChanged_RecordsTheStoredPriceAndTheNewOne()
+    {
+        var product = new Product { Price = 10 };
+        await _productRepository.InsertAsync(product);
+
+        product.Price = 8;
+        await _productService.UpdateProduct(product);
+
+        _productPriceHistoryServiceMock.Verify(x => x.InsertPriceChange(product.Id, 10, 8), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UpdateProduct_PriceUnchanged_RecordsNothing()
+    {
+        var product = new Product { Price = 10, OldPrice = 0 };
+        await _productRepository.InsertAsync(product);
+
+        product.OldPrice = 12;
+        product.Name = "renamed";
+        await _productService.UpdateProduct(product);
+
+        _productPriceHistoryServiceMock.Verify(
+            x => x.InsertPriceChange(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task InsertProduct_RecordsNothing()
+    {
+        await _productService.InsertProduct(new Product { Price = 10 });
+
+        _productPriceHistoryServiceMock.Verify(
+            x => x.InsertPriceChange(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<double>()), Times.Never);
     }
 }

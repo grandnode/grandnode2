@@ -16,10 +16,12 @@ using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Messages;
 using Grand.Business.Core.Queries.Checkout.Orders;
 using Grand.Business.Core.Utilities.Checkout;
+using Grand.Data;
 using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
+using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
@@ -49,6 +51,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     private readonly IOrderApprovalService _orderApprovalService;
     private readonly IOrderPlacementService _orderPlacementService;
     private readonly ICheckoutClaimService _checkoutClaimService;
+    private readonly IResourceLock _resourceLock;
     private readonly ITranslationService _translationService;
     private readonly ICatalogMessageProviderService _catalogMessageProviderService;
     private readonly IOrderService _orderService;
@@ -108,6 +111,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         IOrderApprovalService orderApprovalService,
         IOrderPlacementService orderPlacementService,
         ICheckoutClaimService checkoutClaimService,
+        IResourceLock resourceLock,
         IRecurringPaymentService recurringPaymentService,
         ITranslationService translationService,
         ShippingSettings shippingSettings,
@@ -149,6 +153,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         _orderApprovalService = orderApprovalService;
         _orderPlacementService = orderPlacementService;
         _checkoutClaimService = checkoutClaimService;
+        _resourceLock = resourceLock;
         _recurringPaymentService = recurringPaymentService;
         _translationService = translationService;
         _shippingSettings = shippingSettings;
@@ -167,6 +172,26 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             ArgumentNullException.ThrowIfNull(command.Context);
             ArgumentNullException.ThrowIfNull(command.Language);
             ArgumentNullException.ThrowIfNull(command.Host);
+
+            var customer = command.Context.Customer ?? throw new ArgumentException("Customer is not set");
+
+            //two requests for one cart (a double submit, a script) would both find it full and each place an order.
+            //Held until the cart is cleared, and the customer is read again under it
+            IAsyncDisposable lockHandle;
+            try
+            {
+                lockHandle = await _resourceLock.Acquire(await PlacementLockKeys(customer), cancellationToken);
+            }
+            catch (ResourceLockTimeoutException exc)
+            {
+                //another request of this buyer, or of the buyer's company, is still placing its order
+                _logger.LogWarning(exc, "An order of the customer {CustomerId} was already being placed", customer.Id);
+                result.AddError(_translationService.GetResource("Checkout.MinOrderPlacementInterval",
+                    command.Language.Id));
+                return result;
+            }
+
+            await using var placementLock = new PlacementLock(lockHandle, _logger);
 
             //prepare order details
             var details = await PreparePlaceOrderDetails(command);
@@ -226,10 +251,13 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             var paymentTransaction = await PreparePaymentTransaction(details);
 
             //what the order spends is taken before the payment, so no payment is taken for what is already gone
-            var claim = await _checkoutClaimService.Claim(details, paymentTransaction.OrderCode);
+            var orderCode = paymentTransaction.OrderCode ??
+                            throw new GrandException("The order code was not prepared");
+            var claim = await _checkoutClaimService.Claim(details, orderCode,
+                orderItems.ToDictionary(x => x.ShoppingCartItem.Id, x => x.OrderItem.Id));
             if (!claim.Succeeded)
             {
-                var changed = _translationService.GetResource("ShoppingCart.ChangedDuringCheckout",
+                var changed = _translationService.GetResource(claim.Refusal ?? "ShoppingCart.ChangedDuringCheckout",
                     command.Language.Id);
                 await _paymentTransactionService.SetError(paymentTransaction.Id, [changed]);
                 result.AddError(changed);
@@ -246,46 +274,78 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 {
                     #region Save order details
 
-                    var orderHeader = PrepareOrderHeader(paymentTransaction, paymentResult, details);
+                    Order? orderHeader = null;
+                    try
+                    {
+                        orderHeader = PrepareOrderHeader(paymentTransaction, paymentResult, details);
 
-                    //the payment is recorded before the order is written: if saving the order fails, the transaction
-                    //still shows what the gateway did and is no longer taken for an abandoned checkout
-                    await UpdatePaymentTransaction(paymentTransaction, orderHeader, paymentResult);
+                        //the payment is recorded before the order is written: if saving the order fails, the
+                        //transaction still shows what the gateway did and is no longer taken for an abandoned checkout
+                        await UpdatePaymentTransaction(paymentTransaction, orderHeader, paymentResult);
 
-                    result.PlacedOrder = await SaveOrderDetails(details, orderHeader, orderItems);
-                    //from here on what was claimed belongs to the order
+                        result.PlacedOrder = await SaveOrderDetails(details, orderHeader, orderItems);
+                    }
+                    catch (Exception exc)
+                    {
+                        if (orderHeader != null && await OrderSaved(details.OrderId))
+                        {
+                            //an order can be written and still end in an exception, thrown by a handler of its
+                            //inserted event: it is placed all the same
+                            _logger.LogError(exc, "Order {OrderNumber} ({OrderId}) was saved, but saving it ended with an error",
+                                orderHeader.OrderNumber, orderHeader.Id);
+                            result.PlacedOrder = orderHeader;
+                        }
+                        else if (PaymentTaken(details, paymentResult))
+                        {
+                            //the buyer's money is taken and the order is not saved: the store has to settle it by hand
+                            await RecordPaidWithoutOrder(paymentTransaction, paymentResult, exc);
+                            result.AddError(PaidWithoutOrderMessage(paymentTransaction, command.Language));
+                            return result;
+                        }
+                        else
+                        {
+                            throw;
+                        }
+                    }
+
+                    //from here on what was claimed belongs to the order, and a failed step is only logged: an order
+                    //reported as failed would be placed again
                     orderInserted = true;
-                    await CompleteOrderDetails(details, result.PlacedOrder);
-                    //after the cart is cleared, so a failed write cannot lead to a second paid order; still before the
-                    //provider's post-process step, which starts the gateway's schedule for it
-                    if (details.IsRecurring)
-                        await InsertRecurringPayment(result.PlacedOrder);
-                    result.PaymentTransaction = paymentTransaction;
+                    var order = result.PlacedOrder;
+                    await CompleteOrderDetails(details, order);
+                    //the cart is cleared, so a request waiting for the same cart now finds it empty
+                    await placementLock.DisposeAsync();
+                    //before the provider's post-process step, which starts the gateway's schedule for it: without the
+                    //record the buyer is not sent to the gateway, which would charge once and never again
+                    if (!details.IsRecurring || await TryInsertRecurringPayment(order, details.Customer.Id))
+                        result.PaymentTransaction = paymentTransaction;
 
                     #endregion
 
                     #region Events & notes
 
-                    await _mediator.Send(new OrderNotificationCommand {
-                        Order = result.PlacedOrder,
+                    await Guard(order, "notifications", () => _mediator.Send(new OrderNotificationCommand {
+                        Order = order,
                         Customer = details.Customer,
                         OriginalCustomerIfImpersonated = command.OriginalCustomerIfImpersonated,
                         Host = command.Host,
                         NotifyStoreOwnerAndVendors = !details.ApprovalRequired
-                    }, cancellationToken);
+                    }, cancellationToken));
 
                     //check order status
-                    await _mediator.Send(new CheckOrderStatusCommand { Order = result.PlacedOrder }, cancellationToken);
+                    await Guard(order, "order status check",
+                        () => _mediator.Send(new CheckOrderStatusCommand { Order = order }, cancellationToken));
 
                     //raise event       
-                    await _mediator.Publish(new OrderPlacedEvent(result.PlacedOrder) {
+                    await Guard(order, "order placed event", () => _mediator.Publish(new OrderPlacedEvent(order) {
                         ApprovalReasons = details.ApprovalReasons.ToList(),
                         ApprovalStoreDecides = details.ApprovalStoreDecides
-                    }, cancellationToken);
+                    }, cancellationToken));
 
                     //an order awaiting approval is processed as paid once it is approved (store owner and vendors hear of it then)
-                    if (!details.ApprovalRequired && result.PlacedOrder.PaymentStatusId == PaymentStatus.Paid)
-                        await _mediator.Send(new ProcessOrderPaidCommand { Order = result.PlacedOrder }, cancellationToken);
+                    if (!details.ApprovalRequired && order.PaymentStatusId == PaymentStatus.Paid)
+                        await Guard(order, "paid processing",
+                            () => _mediator.Send(new ProcessOrderPaidCommand { Order = order }, cancellationToken));
 
                     #endregion
                 }
@@ -298,10 +358,21 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             }
             finally
             {
-                //without an inserted order nothing holds what was claimed; an order can be written and still end
-                //in an exception, thrown by a handler of its inserted event
-                if (!orderInserted && await _orderService.GetOrderById(details.OrderId) == null)
-                    await _checkoutClaimService.Release(claim);
+                try
+                {
+                    //without an inserted order nothing holds what was claimed; an order can be written and still end
+                    //in an exception, thrown by a handler of its inserted event
+                    if (!orderInserted && await _orderService.GetOrderById(details.OrderId) == null)
+                    {
+                        await _checkoutClaimService.Release(claim);
+                        await DeleteGiftVouchers(orderItems);
+                    }
+                }
+                catch (Exception exc)
+                {
+                    //a failed release must not replace what the customer is told
+                    _logger.LogError(exc, "Could not release what the checkout {OrderCode} claimed", orderCode);
+                }
             }
         }
         catch (Exception exc)
@@ -329,18 +400,75 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         return result;
     }
 
-    private Task InsertRecurringPayment(Order order)
+    //the buyers of a company share its credit limit: they are serialized as a whole, so they do not all read what it
+    //owes before any of their orders is saved. Other buyers of a company share nothing at checkout
+    private async Task<string[]> PlacementLockKeys(Customer customer)
     {
-        return _recurringPaymentService.InsertRecurringPayment(new RecurringPayment {
-            StoreId = order.StoreId,
-            CustomerId = order.CustomerId,
-            InitialOrderId = order.Id,
-            PaymentMethodSystemName = order.PaymentMethodSystemName,
-            CycleLength = order.RecurringCycleLength,
-            CyclePeriodId = order.RecurringCyclePeriodId,
-            TotalCycles = order.RecurringTotalCycles,
-            Status = RecurringPaymentStatus.Pending
-        });
+        var customerKey = $"PlaceOrder:{customer.Id}";
+        if (string.IsNullOrEmpty(customer.OwnerId))
+            return [customerKey];
+
+        var owner = await _customerService.GetCustomerById(customer.OwnerId);
+        return owner is { CreditLimit: not null } ? [customerKey, $"PlaceOrder:{customer.OwnerId}"] : [customerKey];
+    }
+
+    //lets go of the placement lock once; a failed release is only logged, as the order it guarded may already be placed
+    private sealed class PlacementLock(IAsyncDisposable handle, ILogger logger) : IAsyncDisposable
+    {
+        private IAsyncDisposable? _handle = handle;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _handle, null) is not { } held)
+                return;
+            try
+            {
+                await held.DisposeAsync();
+            }
+            catch (Exception exc)
+            {
+                logger.LogError(exc, "Could not release the order placement lock");
+            }
+        }
+    }
+
+    //a failed follow-up step must not make a saved order look failed
+    private async Task Guard(Order order, string step, Func<Task> run)
+    {
+        try
+        {
+            await run();
+        }
+        catch (Exception exc)
+        {
+            _logger.LogError(exc, "Order {OrderNumber} ({OrderId}): {Step} failed after the order was saved",
+                order.OrderNumber, order.Id, step);
+        }
+    }
+
+    private async Task<bool> TryInsertRecurringPayment(Order order, string customerId)
+    {
+        try
+        {
+            await _recurringPaymentService.InsertRecurringPayment(new RecurringPayment {
+                StoreId = order.StoreId,
+                CustomerId = customerId,
+                InitialOrderId = order.Id,
+                PaymentMethodSystemName = order.PaymentMethodSystemName,
+                CycleLength = order.RecurringCycleLength,
+                CyclePeriodId = order.RecurringCyclePeriodId,
+                TotalCycles = order.RecurringTotalCycles,
+                Status = RecurringPaymentStatus.Pending
+            });
+            return true;
+        }
+        catch (Exception exc)
+        {
+            _logger.LogCritical(exc,
+                "Order {OrderNumber} ({OrderId}) was placed, but its recurring payment could not be saved: the store has to settle it by hand",
+                order.OrderNumber, order.Id);
+            return false;
+        }
     }
 
     protected virtual async Task<ProcessPaymentResult> ProcessPayment(PlaceOrderContainer details,
@@ -387,7 +515,9 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         if (!string.IsNullOrEmpty(paymentTransactionId))
         {
             paymentTransaction = await _paymentTransactionService.GetById(paymentTransactionId);
-            if (paymentTransaction != null)
+            //only a transaction no payment was taken on is taken again; one that was paid, authorized, voided or
+            //refunded keeps its record, and the checkout gets a new one
+            if (paymentTransaction is { TransactionStatus: TransactionStatus.Pending, PaidAmount: 0 })
                 update = true;
             else
                 paymentTransaction = new PaymentTransaction();
@@ -406,7 +536,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         paymentTransaction.TransactionAmount = details.OrderTotal;
         paymentTransaction.CurrencyRate = details.CurrencyRate;
         paymentTransaction.CurrencyCode = details.Currency.CurrencyCode;
-        paymentTransaction.CustomerEmail = details.Customer.BillingAddress.Email;
+        paymentTransaction.CustomerEmail = details.Customer.BillingAddress?.Email;
         paymentTransaction.Temp = true;
 
         if (update)
@@ -415,6 +545,57 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             await _paymentTransactionService.InsertPaymentTransaction(paymentTransaction);
 
         return paymentTransaction;
+    }
+
+    //a free order is marked as paid with no money taken
+    private static bool PaymentTaken(PlaceOrderContainer details, ProcessPaymentResult paymentResult)
+    {
+        return details.OrderTotal > 0 &&
+               (paymentResult.PaidAmount > 0 ||
+                paymentResult.NewPaymentTransactionStatus is TransactionStatus.Paid or TransactionStatus.Authorized);
+    }
+
+    private async Task<bool> OrderSaved(string? orderId)
+    {
+        try
+        {
+            return await _orderService.GetOrderById(orderId) != null;
+        }
+        catch (Exception exc)
+        {
+            //with the database unreachable the order is taken as not saved, so the customer is told to contact the store
+            _logger.LogError(exc, "Could not check whether the order {OrderId} was saved", orderId);
+            return false;
+        }
+    }
+
+    private async Task RecordPaidWithoutOrder(PaymentTransaction paymentTransaction,
+        ProcessPaymentResult paymentResult, Exception exception)
+    {
+        _logger.LogCritical(exception,
+            "The payment transaction {PaymentTransactionId} (order code {OrderCode}) was paid, but the order could not be saved",
+            paymentTransaction.Id, paymentTransaction.OrderCode);
+        try
+        {
+            //the payment is written with the error: a transaction left pending would be taken and charged again
+            paymentTransaction.PaidAmount = paymentResult.PaidAmount;
+            paymentTransaction.TransactionStatus = paymentResult.NewPaymentTransactionStatus;
+            paymentTransaction.Temp = false;
+            paymentTransaction.Errors = [exception.Message];
+            await _paymentTransactionService.UpdatePaymentTransaction(paymentTransaction);
+        }
+        catch (Exception exc)
+        {
+            //the critical entry above is what the store owner settles it from
+            _logger.LogError(exc, "Could not record the error on the payment transaction {PaymentTransactionId}",
+                paymentTransaction.Id);
+        }
+    }
+
+    private string PaidWithoutOrderMessage(PaymentTransaction paymentTransaction, Language language)
+    {
+        return string.Format(_translationService.GetResource("Checkout.PaidWithoutOrder", language.Id),
+            paymentTransaction.OrderCode);
     }
 
     private async Task UpdatePaymentTransaction(PaymentTransaction paymentTransaction, Order order,
@@ -503,25 +684,27 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
 
     protected virtual async Task<PlaceOrderContainer> PreparePlaceOrderDetails(PlaceOrderCommand command)
     {
+        //read again under the placement lock: the customer of the request may have been loaded before an earlier
+        //request for the same cart placed its order, cleared the cart and reset the checkout data
+        var customer = await _customerService.GetCustomerById(command.Context.Customer.Id) ??
+                       throw new ArgumentException("Customer is not set");
         var details = new PlaceOrderContainer {
-            Context = command.Context,
-            Customer = command.Context.Customer,
+            Context = command.Context with { Customer = customer },
+            Customer = customer,
             Store = command.Context.Store,
             WorkingLanguage = command.Language,
             Host = command.Host
         };
-        if (details.Customer == null)
-            throw new ArgumentException("Customer is not set");
 
         //check whether customer is guest
         if (await _groupService.IsGuest(details.Customer) && !_orderSettings.AnonymousCheckoutAllowed(_oidcLoginConfig))
             throw new GrandException("Anonymous checkout is not allowed");
 
         //billing address
-        if (details.Customer.BillingAddress == null)
-            throw new GrandException("Billing address is not provided");
+        var billingAddress = details.Customer.BillingAddress ??
+                             throw new GrandException("Billing address is not provided");
 
-        if (!CommonHelper.IsValidEmail(details.Customer.BillingAddress.Email))
+        if (!CommonHelper.IsValidEmail(billingAddress.Email))
             throw new GrandException("Email is not valid");
 
         //affiliate
@@ -538,22 +721,24 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 details.Store.Id));
         var customerCurrency = currencyTmp is { Published: true } ? currencyTmp : details.Context.Currency;
         details.Currency = customerCurrency;
-        var primaryStoreCurrency = await _currencyService.GetPrimaryStoreCurrency();
-        details.CurrencyRate = Math.Round(customerCurrency.Rate / primaryStoreCurrency.Rate, 6);
+        var primaryStoreCurrency = await _currencyService.GetPrimaryStoreCurrency() ??
+                                   throw new GrandException("The primary store currency is not set");
+        var currencyRate = customerCurrency.Rate / primaryStoreCurrency.Rate;
+        //rounding a very small rate to 6 decimals would store 0, which order reports cannot divide by
+        var roundedCurrencyRate = Math.Round(currencyRate, 6);
+        details.CurrencyRate = roundedCurrencyRate > 0 ? roundedCurrencyRate : currencyRate;
         details.PrimaryCurrencyCode = primaryStoreCurrency.CurrencyCode;
 
         //customer language
-        details.Language = await _languageService.GetLanguageById(
+        var language = await _languageService.GetLanguageById(
             details.Customer.GetUserFieldFromEntity<string>(SystemCustomerFieldNames.LanguageId,
                 details.Store.Id));
+        details.Language = language is { Published: true } ? language : command.Language;
 
-        if (details.Language is not { Published: true })
-            details.Language = command.Language;
-
-        details.BillingAddress = details.Customer.BillingAddress;
-        if (!string.IsNullOrEmpty(details.BillingAddress.CountryId))
+        details.BillingAddress = billingAddress;
+        if (!string.IsNullOrEmpty(billingAddress.CountryId))
         {
-            var country = await _countryService.GetCountryById(details.BillingAddress.CountryId);
+            var country = await _countryService.GetCountryById(billingAddress.CountryId);
             if (country is { AllowsBilling: false })
                 throw new GrandException($"Country '{country.Name}' is not allowed for billing");
         }
@@ -561,7 +746,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         //checkout attributes
         details.CheckoutAttributes =
             details.Customer.GetUserFieldFromEntity<List<CustomAttribute>>(SystemCustomerFieldNames.CheckoutAttributes,
-                details.Store.Id);
+                details.Store.Id) ?? [];
         details.CheckoutAttributeDescription =
             await _checkoutAttributeFormatter.FormatAttributes(details.CheckoutAttributes, details.Context,
                 details.WorkingLanguage, details.Host);
@@ -584,7 +769,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         //validate individual cart items
         foreach (var sci in details.Cart)
         {
-            var product = await _productService.GetProductById(sci.ProductId);
+            var product = await _productService.GetProductById(sci.ProductId) ??
+                          throw new GrandException($"The product {sci.ProductId} of the cart does not exist");
             var sciWarnings = await _shoppingCartValidator.GetShoppingCartItemWarnings(details.Customer, sci, product,
                 new ShoppingCartValidatorOptions(), details.WorkingLanguage);
             if (sciWarnings.Any())
@@ -753,7 +939,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         var orderItems = new List<PreparedOrderItem>();
         foreach (var sc in details.Cart)
         {
-            var product = await _productService.GetProductById(sc.ProductId);
+            var product = await _productService.GetProductById(sc.ProductId) ??
+                          throw new GrandException($"The product {sc.ProductId} of the cart does not exist");
             orderItems.Add(new PreparedOrderItem(sc, product, await PrepareOrderItem(sc, product, details)));
         }
 
@@ -832,7 +1019,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             cId = sc.cId
         };
 
-        var reservationInfo = ReservationInfo(sc, product);
+        var reservationInfo = await ReservationInfo(sc, product);
 
         if (string.IsNullOrEmpty(reservationInfo)) return orderItem;
         if (!string.IsNullOrEmpty(orderItem.AttributeDescription))
@@ -842,22 +1029,14 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         return orderItem;
     }
 
-    private static string ReservationInfo(ShoppingCartItem sc, Product product)
+    private async Task<string?> ReservationInfo(ShoppingCartItem sc, Product product)
     {
-        var reservationInfo = "";
-        if (product.ProductTypeId == ProductType.Reservation)
-        {
-            if (sc.RentalEndDateUtc == default(DateTime) || sc.RentalEndDateUtc == null)
-                reservationInfo = sc.RentalStartDateUtc.ToString();
-            else
-                reservationInfo = sc.RentalStartDateUtc + " - " + sc.RentalEndDateUtc;
+        if (product.ProductTypeId != ProductType.Reservation)
+            return "";
 
-            if (!string.IsNullOrEmpty(sc.Parameter)) reservationInfo += "<br>" + sc.Parameter;
-
-            if (!string.IsNullOrEmpty(sc.Duration)) reservationInfo += "<br>" + sc.Duration;
-        }
-
-        return reservationInfo;
+        //as the cart shows the dates: in the store's time, in the reservation date format
+        var storeTimeZone = await _productReservationService.GetTimeZone(product);
+        return sc.FormatReservationInfo(storeTimeZone, _shoppingCartSettings.ReservationDateFormat);
     }
 
     protected virtual async Task GenerateGiftVoucher(PlaceOrderContainer details, ShoppingCartItem sc, Order order,
@@ -893,47 +1072,14 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
         }
     }
 
-    protected virtual async Task UpdateProductReservation(Order order, PlaceOrderContainer details)
+    //the vouchers are written with the order items, before the order: without it nothing would ever activate them
+    private async Task DeleteGiftVouchers(IList<PreparedOrderItem> orderItems)
     {
-        var reservationsToUpdate = new List<ProductReservation>();
-        foreach (var sc in details.Cart.Where(x =>
-                     (x.RentalStartDateUtc.HasValue && x.RentalEndDateUtc.HasValue) ||
-                     !string.IsNullOrEmpty(x.ReservationId)))
+        foreach (var (_, _, orderItem) in orderItems.Where(x => x.Product is { IsGiftVoucher: true }))
         {
-            var product = await _productService.GetProductById(sc.ProductId);
-            if (!string.IsNullOrEmpty(sc.ReservationId))
-            {
-                var reservation = await _productReservationService.GetProductReservation(sc.ReservationId);
-                reservationsToUpdate.Add(reservation);
-            }
-
-            if (!sc.RentalStartDateUtc.HasValue || !sc.RentalEndDateUtc.HasValue) continue;
-            var reservations =
-                await _productReservationService.GetProductReservationsByProductId(product.Id, true, null);
-            var groupToBook = reservations.FindGroupToBook(product, sc.RentalStartDateUtc.Value,
-                sc.RentalEndDateUtc.Value);
-
-            if (groupToBook == null) throw new Exception("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod");
-
-            var temp = groupToBook.InRentalPeriod(product, sc.RentalStartDateUtc.Value, sc.RentalEndDateUtc.Value)
-                .ToList();
-
-            foreach (var item in temp)
-            {
-                item.OrderId = order.OrderGuid.ToString();
-                await _productReservationService.UpdateProductReservation(item);
-            }
-
-            reservationsToUpdate.AddRange(temp);
-        }
-
-        var reserved = await _productReservationService.GetCustomerReservationsHelpers(order.CustomerId);
-        foreach (var res in reserved) await _productReservationService.DeleteCustomerReservationsHelper(res);
-
-        foreach (var resToUpdate in reservationsToUpdate)
-        {
-            resToUpdate.OrderId = order.Id;
-            await _productReservationService.UpdateProductReservation(resToUpdate);
+            var giftVouchers = await _giftVoucherService.GetGiftVouchersByPurchasedWithOrderItemId(orderItem.Id);
+            foreach (var giftVoucher in giftVouchers)
+                await _giftVoucherService.DeleteGiftVoucher(giftVoucher);
         }
     }
 
@@ -965,8 +1111,8 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     {
         foreach (var sc in details.Cart.Where(x => x.ShoppingCartTypeId == ShoppingCartType.Auctions))
         {
-            var bid = (await _auctionService.GetBidsByProductId(sc.Id)).FirstOrDefault(x =>
-                x.CustomerId == details.Customer.Id);
+            var bid = (await _auctionService.GetBidsByProductId(sc.ProductId)).FirstOrDefault(x =>
+                x.Win && x.CustomerId == details.Customer.Id && string.IsNullOrEmpty(x.OrderId));
             if (bid == null) continue;
             bid.OrderId = order.Id;
             await _auctionService.UpdateBid(bid);
@@ -1029,7 +1175,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             PaymentMethodSystemName = paymentTransaction.PaymentMethodSystemName,
             PaymentOptionAttribute =
                 details.Customer.GetUserFieldFromEntity<string>(SystemCustomerFieldNames.PaymentOptionAttribute,
-                    paymentTransaction.StoreId),
+                    details.Store.Id),
             PaymentStatusId = paymentStatus,
             PaidAmount = processPaymentResult.PaidAmount,
             PaidDateUtc = processPaymentResult.PaidAmount > 0 ? DateTime.UtcNow : null,
@@ -1050,10 +1196,10 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             CustomerEmail = details.Customer.Email,
             ShippingOptionAttributeDescription =
                 details.Customer.GetUserFieldFromEntity<string>(
-                    SystemCustomerFieldNames.ShippingOptionAttributeDescription, paymentTransaction.StoreId),
+                    SystemCustomerFieldNames.ShippingOptionAttributeDescription, details.Store.Id),
             ShippingOptionAttribute =
                 details.Customer.GetUserFieldFromEntity<string>(SystemCustomerFieldNames.ShippingOptionAttribute,
-                    paymentTransaction.StoreId),
+                    details.Store.Id),
             RedeemedLoyaltyPoints = details.RedeemedLoyaltyPoints,
             RedeemedLoyaltyPointsAmount = details.RedeemedLoyaltyPointsAmount,
             LoyaltyPointsWereAdded = details.RedeemedLoyaltyPoints > 0,
@@ -1084,7 +1230,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
             order.OrderItems.Add(orderItem);
 
             //gift vouchers
-            if (product.IsGiftVoucher) await GenerateGiftVoucher(details, sc, order, orderItem, product);
+            if (product is { IsGiftVoucher: true }) await GenerateGiftVoucher(details, sc, order, orderItem, product);
 
             //update auction ended
             await UpdateAuctionEnded(sc, product, order);
@@ -1113,16 +1259,15 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
     /// <param name="order">Order</param>
     protected virtual async Task CompleteOrderDetails(PlaceOrderContainer details, Order order)
     {
-        //update reservation
-        await UpdateProductReservation(order, details);
-
         //update bids
-        await UpdateBids(order, details);
+        await Guard(order, "bid update", () => UpdateBids(order, details));
 
         //clear shopping cart
-        await _customerService.ClearShoppingCartItem(order.CustomerId, details.Cart);
+        await Guard(order, "cart clearing",
+            () => _customerService.ClearShoppingCartItem(details.Customer.Id, details.Cart));
 
         //reset checkout data
-        await _customerService.ResetCheckoutData(details.Customer, order.StoreId, true, true);
+        await Guard(order, "checkout data reset",
+            () => _customerService.ResetCheckoutData(details.Customer, details.Store.Id, true, true));
     }
 }

@@ -10,9 +10,12 @@ using Grand.Data;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
+using Grand.Domain.Directory;
 using Grand.Domain.Discounts;
+using Grand.Domain.Localization;
 using Grand.Domain.Orders;
 using Grand.Domain.Stores;
+using Grand.Domain.Tax;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -27,20 +30,21 @@ public class CheckoutClaimServiceTests
     private Mock<IInventoryManageService> _inventoryManageServiceMock;
     private Mock<ILoyaltyPointsService> _loyaltyPointsServiceMock;
     private Mock<IProductService> _productServiceMock;
+    private Mock<IProductReservationService> _productReservationServiceMock;
     private CheckoutClaimService _service;
     private Product _product;
     private Discount _discount;
     private List<CustomAttribute> _attributes;
     private PlaceOrderContainer _details;
 
-    [TestInitialize]
-    public void Init()
+    public CheckoutClaimServiceTests()
     {
         _inventoryManageServiceMock = new Mock<IInventoryManageService>();
         _discountServiceMock = new Mock<IDiscountService>();
         _giftVoucherServiceMock = new Mock<IGiftVoucherService>();
         _loyaltyPointsServiceMock = new Mock<ILoyaltyPointsService>();
         _productServiceMock = new Mock<IProductService>();
+        _productReservationServiceMock = new Mock<IProductReservationService>();
 
         _product = new Product { Id = "p1" };
         _productServiceMock.Setup(x => x.GetProductById("p1", false)).ReturnsAsync(_product);
@@ -58,10 +62,15 @@ public class CheckoutClaimServiceTests
             .ReturnsAsync(new LoyaltyPointsHistory());
 
         _attributes = [new CustomAttribute { Key = "a", Value = "b" }];
+        var customer = new Customer { Id = "c1" };
+        var store = new Store { Id = "s1" };
         _details = new PlaceOrderContainer {
+            Context = new CalculationContext(customer, store, new Currency(), TaxDisplayType.IncludingTax),
+            Host = new DomainHost(),
+            WorkingLanguage = new Language(),
             OrderId = "o1",
-            Customer = new Customer { Id = "c1" },
-            Store = new Store { Id = "s1" },
+            Customer = customer,
+            Store = store,
             Cart = [new ShoppingCartItem { ProductId = "p1", Quantity = 2, WarehouseId = "w1", Attributes = _attributes }],
             AppliedDiscounts = [new ApplyDiscount { DiscountId = "d1", CouponCode = "COUPON" }],
             AppliedGiftVouchers = [
@@ -73,13 +82,13 @@ public class CheckoutClaimServiceTests
 
         _service = new CheckoutClaimService(_inventoryManageServiceMock.Object, _discountServiceMock.Object,
             _giftVoucherServiceMock.Object, _loyaltyPointsServiceMock.Object, _productServiceMock.Object,
-            Mock.Of<ILogger<CheckoutClaimService>>());
+            _productReservationServiceMock.Object, Mock.Of<ILogger<CheckoutClaimService>>());
     }
 
     [TestMethod]
     public async Task Claim_EverythingAvailable_Succeeds()
     {
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         Assert.IsTrue(claim.Succeeded);
         Assert.AreEqual("o1", claim.OrderId);
@@ -99,7 +108,7 @@ public class CheckoutClaimServiceTests
     {
         _giftVoucherServiceMock.Setup(x => x.TryRedeem("g1", 30, "o1")).ReturnsAsync(false);
 
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         Assert.IsFalse(claim.Succeeded);
         _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
@@ -118,7 +127,7 @@ public class CheckoutClaimServiceTests
     {
         _inventoryManageServiceMock.Setup(x => x.TryReserve(_product, 2, _attributes, "w1")).ReturnsAsync(false);
 
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         Assert.IsFalse(claim.Succeeded);
         _discountServiceMock.Verify(x => x.TryInsertDiscountUsageHistory(It.IsAny<Discount>(),
@@ -140,7 +149,7 @@ public class CheckoutClaimServiceTests
             It.IsAny<string>())).ReturnsAsync(false);
         _details.Cart.Add(new ShoppingCartItem { ProductId = "p2", Quantity = 1 });
 
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         Assert.IsFalse(claim.Succeeded);
         _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
@@ -154,7 +163,7 @@ public class CheckoutClaimServiceTests
         _details.RedeemedLoyaltyPoints = 0;
         _details.RedeemedLoyaltyPointsAmount = 0;
 
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         Assert.IsTrue(claim.Succeeded);
         _loyaltyPointsServiceMock.Verify(x => x.TryRedeemLoyaltyPoints(It.IsAny<string>(), It.IsAny<int>(),
@@ -164,9 +173,9 @@ public class CheckoutClaimServiceTests
     [TestMethod]
     public async Task Claim_DiscountNoLongerExists_IsNotRecorded()
     {
-        _discountServiceMock.Setup(x => x.GetDiscountById("d1")).ReturnsAsync((Discount)null);
+        _discountServiceMock.Setup(x => x.GetDiscountById("d1")).ReturnsAsync((Discount?)null);
 
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         Assert.IsTrue(claim.Succeeded);
         _discountServiceMock.Verify(x => x.TryInsertDiscountUsageHistory(It.IsAny<Discount>(),
@@ -179,7 +188,7 @@ public class CheckoutClaimServiceTests
         _giftVoucherServiceMock.Setup(x => x.TryRedeem("g1", 30, "o1"))
             .ThrowsAsync(new ResourceLockTimeoutException("GiftVoucher:g1"));
 
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         Assert.IsFalse(claim.Succeeded);
         _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
@@ -193,7 +202,7 @@ public class CheckoutClaimServiceTests
         _giftVoucherServiceMock.Setup(x => x.TryRedeem("g1", 30, "o1"))
             .ThrowsAsync(new TimeoutException("No server is available"));
 
-        await Assert.ThrowsExactlyAsync<TimeoutException>(() => _service.Claim(_details, "CODE1"));
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => _service.Claim(_details, "CODE1", OrderItemIds()));
 
         _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
         _discountServiceMock.Verify(x => x.ReleaseDiscountUsageHistory(It.IsAny<DiscountUsageHistory>()),
@@ -203,7 +212,7 @@ public class CheckoutClaimServiceTests
     [TestMethod]
     public async Task Release_ReturnsEveryClaimedResource()
     {
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         await _service.Release(claim);
 
@@ -219,7 +228,7 @@ public class CheckoutClaimServiceTests
     public async Task Release_OneStepThrows_OthersStillRun()
     {
         _giftVoucherServiceMock.Setup(x => x.CancelRedemption("g1", "o1")).ThrowsAsync(new Exception("down"));
-        var claim = await _service.Claim(_details, "CODE1");
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
 
         await _service.Release(claim);
 
@@ -228,6 +237,147 @@ public class CheckoutClaimServiceTests
             Times.Once);
         _loyaltyPointsServiceMock.Verify(x => x.AddLoyaltyPointsHistory("c1", 100, "s1", It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<double>()), Times.Once);
+    }
+
+    private IReadOnlyDictionary<string, string> OrderItemIds()
+    {
+        return _details.Cart.ToDictionary(x => x.Id, x => "oi-" + x.Id);
+    }
+
+    [TestMethod]
+    public async Task Claim_ReservationLineWithoutItsOrderItem_RefusesAndBooksNothing()
+    {
+        AddReservationLine("slot1");
+
+        var claim = await _service.Claim(_details, "CODE1", new Dictionary<string, string>());
+
+        Assert.IsFalse(claim.Succeeded);
+        _productReservationServiceMock.Verify(x => x.TryBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
+    }
+
+    private ShoppingCartItem AddReservationLine(string reservationId)
+    {
+        var product = new Product { Id = "r1", ProductTypeId = ProductType.Reservation };
+        _productServiceMock.Setup(x => x.GetProductById("r1", false)).ReturnsAsync(product);
+        var line = new ShoppingCartItem { ProductId = "r1", Quantity = 1, ReservationId = reservationId };
+        _details.Cart.Add(line);
+        return line;
+    }
+
+    [TestMethod]
+    public async Task Claim_ReservationItem_BooksItsSlots()
+    {
+        var line = AddReservationLine("slot1");
+        var slot = new ProductReservation { Id = "slot1", ProductId = "r1", OrderId = "o1" };
+        _productReservationServiceMock.Setup(x => x.TryBook(It.Is<Product>(p => p.Id == "r1"), line, "o1",
+                "oi-" + line.Id))
+            .ReturnsAsync([slot]);
+
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
+
+        Assert.IsTrue(claim.Succeeded);
+        Assert.IsTrue(claim.ReservationSlotsBooked);
+        //booked for the order item of its line
+        _productReservationServiceMock.Verify(x => x.TryBook(It.IsAny<Product>(), line, "o1", "oi-" + line.Id),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Claim_ReservationSlotGone_RefusesAndReleasesStock()
+    {
+        AddReservationLine("slot1");
+        _productReservationServiceMock.Setup(x => x.TryBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((IList<ProductReservation>?)null);
+
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
+
+        Assert.IsFalse(claim.Succeeded);
+        _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
+        _discountServiceMock.Verify(x => x.TryInsertDiscountUsageHistory(It.IsAny<Discount>(),
+            It.IsAny<DiscountUsageHistory>()), Times.Never);
+        Assert.AreEqual("ShoppingCart.Reservation.AlreadyReserved", claim.Refusal);
+    }
+
+    [TestMethod]
+    public async Task Claim_DayRangeGone_NamesThePeriod()
+    {
+        var line = AddReservationLine("");
+        line.RentalStartDateUtc = DateTime.UtcNow.AddDays(1);
+        line.RentalEndDateUtc = DateTime.UtcNow.AddDays(2);
+        _productReservationServiceMock.Setup(x => x.TryBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((IList<ProductReservation>?)null);
+
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
+
+        Assert.IsFalse(claim.Succeeded);
+        Assert.AreEqual("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod", claim.Refusal);
+    }
+
+    [TestMethod]
+    public async Task Claim_StockGone_NamesNoReason()
+    {
+        _inventoryManageServiceMock.Setup(x => x.TryReserve(It.IsAny<Product>(), It.IsAny<int>(),
+            It.IsAny<IList<CustomAttribute>>(), It.IsAny<string>())).ReturnsAsync(false);
+
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
+
+        Assert.IsFalse(claim.Succeeded);
+        Assert.IsNull(claim.Refusal);
+    }
+
+    [TestMethod]
+    public async Task Claim_BookingFailsPartway_GivesBackWhatWasWritten()
+    {
+        AddReservationLine("slot1");
+        _productReservationServiceMock.Setup(x => x.TryBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>(), It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("write failed"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.Claim(_details, "CODE1", OrderItemIds()));
+
+        //the write may have reached some slots before it threw
+        _productReservationServiceMock.Verify(x => x.CancelReservationsByOrderId("o1"), Times.Once);
+        _inventoryManageServiceMock.Verify(x => x.CancelReservation(_product, 2, _attributes, "w1"), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Claim_SimpleProductWithReservationId_BooksNothing()
+    {
+        _details.Cart[0].ReservationId = "slot1";
+
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
+
+        Assert.IsTrue(claim.Succeeded);
+        _productReservationServiceMock.Verify(x => x.TryBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Release_GivesBackBookedSlots()
+    {
+        AddReservationLine("slot1");
+        _productReservationServiceMock.Setup(x => x.TryBook(It.IsAny<Product>(), It.IsAny<ShoppingCartItem>(),
+            It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync([new ProductReservation { Id = "slot1", ProductId = "r1" }]);
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
+
+        await _service.Release(claim);
+
+        _productReservationServiceMock.Verify(x => x.CancelReservationsByOrderId("o1"), Times.Once);
+        //the line is still in the cart, so its slot is held for it again
+        _productReservationServiceMock.Verify(x => x.TryHold(It.Is<Product>(p => p.Id == "r1"),
+            It.Is<ShoppingCartItem>(s => s.ReservationId == "slot1"), _details.Customer.Id), Times.Once);
+        Assert.IsFalse(claim.ReservationSlotsBooked);
+    }
+
+    [TestMethod]
+    public async Task Release_NothingBooked_DoesNotTouchSlots()
+    {
+        var claim = await _service.Claim(_details, "CODE1", OrderItemIds());
+
+        await _service.Release(claim);
+
+        _productReservationServiceMock.Verify(x => x.CancelReservationsByOrderId(It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]

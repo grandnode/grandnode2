@@ -8,7 +8,7 @@
     pagebuilder.AddTitleParts(Loc["Title.Wishlist"]);
 }
 <div class="page wishlist-page mt-3" id="wishlistPage" vue-island="vmwishlist">
-    <h2 class="generalTitle text-center mt-3">
+    <h2 class="generalTitle text-center mt-3" v-pre>
         @if (Model.IsEditable)
         {
             @Loc["Wishlist"]
@@ -89,9 +89,9 @@
                                                     {{item.ProductName}}
                                                 </a>
                                                 <div v-if="vmwishlist.Model.IsEditable && item.AllowItemEditing" class="edit-item">
-                                                    <a class="btn btn-link" @@click="vmwishlist.getItemCart(item.Id)">
+                                                    <button type="button" class="btn btn-link" aria-label="@Loc["Common.Edit"]" @@click="vmwishlist.getItemCart(item.Id)">
                                                         <i class="b-icon bi bi-pencil" aria-hidden="true"></i>
-                                                    </a>
+                                                    </button>
                                                 </div>
                                             </div>
                                             <template v-if="vmwishlist.Model.ShowSku && item.Sku !== null">

@@ -107,6 +107,15 @@
   <LocaleResource Name="RestartInstallationTooltip">
     <Value>Kliknij, aby ponownie uruchomić proces instalacji</Value>
   </LocaleResource>
+  <LocaleResource Name="SetupCode">
+    <Value>Kod instalacji</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeHint">
+    <Value>Kod ustawiony przez osobę, która przygotowała serwer. Potwierdza, że serwer należy do Ciebie</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeWrong">
+    <Value>Kod instalacji jest nieprawidłowy</Value>
+  </LocaleResource>
   <LocaleResource Name="SetupFailed">
     <Value>Błąd instalacji: {0}</Value>
   </LocaleResource>
@@ -151,6 +160,12 @@
   </LocaleResource>
   <LocaleResource Name="WindowsAuthentication">
     <Value>Użyj zintegrowane uwierzytelniania Windows</Value>
+  </LocaleResource>
+  <LocaleResource Name="InstallationRunning">
+    <Value>Instalacja już trwa. Odczekaj kilka minut i odśwież stronę.</Value>
+  </LocaleResource>
+  <LocaleResource Name="InstalledRestarting">
+    <Value>Sklep został zainstalowany. Aplikacja uruchamia się ponownie, za chwilę sklep otworzy się w tym oknie.</Value>
   </LocaleResource>
     <LocaleResource Name="Installed">
     <Value>Aplikacja została zainstalowana, proszę ponownie uruchomić usługę.</Value>

@@ -53,7 +53,7 @@
         <form method="get" id="small-search-box-form" asp-action="ItemsByKeyword" asp-controller="knowledgebase" novalidate="novalidate">
             <div class="input-group">
                 <span role="status" aria-live="polite" class="ui-helper-hidden-accessible"></span>
-                <input type="text" class="form-control search-box-text ui-autocomplete-input" id="small-searchterms" autocomplete="off" name="keyword" placeholder="@Loc["Knowledgebase.SearchPlaceholder"]">
+                <input type="search" aria-label="@Loc["Knowledgebase.Search"]" class="form-control search-box-text ui-autocomplete-input" id="small-searchterms" autocomplete="off" name="keyword" placeholder="@Loc["Knowledgebase.SearchPlaceholder"]">
 
                 <span class="input-group-append">
                     <button type="submit" class="btn btn-info d-flex float-sm-end">
@@ -127,7 +127,7 @@
             <form method="get" id="small-search-box-form" asp-action="ItemsByKeyword" asp-controller="knowledgebase" novalidate="novalidate">
                 <div class="input-group mt-3">
                     <span role="status" aria-live="polite" class="ui-helper-hidden-accessible"></span>
-                    <input type="text" class="form-control search-box-text ui-autocomplete-input" id="small-searchterms" autocomplete="off" name="keyword" placeholder="@Loc["Knowledgebase.SearchPlaceholder"]">
+                    <input type="search" aria-label="@Loc["Knowledgebase.Search"]" class="form-control search-box-text ui-autocomplete-input" id="small-searchterms" autocomplete="off" name="keyword" placeholder="@Loc["Knowledgebase.SearchPlaceholder"]">
 
                     <span class="input-group-append">
                         <button type="submit" class="btn btn-info d-flex float-sm-end">

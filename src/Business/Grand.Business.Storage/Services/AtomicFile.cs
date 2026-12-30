@@ -27,8 +27,7 @@ public static class AtomicFile
         var tempPath = TempPathFor(path);
         try
         {
-            //UTF-8 without a BOM, as File.WriteAllText writes by default: these are served as-is (sitemap.xml,
-            //firebase-messaging-sw.js), and a BOM in front of <?xml or a script is a defect there
+            //UTF-8 without a BOM, as File.WriteAllText writes by default: these are served as-is (sitemap.xml), and a BOM in front of <?xml is a defect there
             await File.WriteAllTextAsync(tempPath, text, Utf8NoBom);
             await Replace(tempPath, path);
         }

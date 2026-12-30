@@ -22,14 +22,14 @@ public class AdminComponentTagHelperTests
     private Dictionary<string, string> _resources;
     private Mock<ITranslationService> _translationServiceMock;
 
-    [TestInitialize]
-    public void Init()
+    public AdminComponentTagHelperTests()
     {
         _resources = new Dictionary<string, string>();
         var workContextMock = new Mock<IWorkContext>();
         workContextMock.Setup(x => x.WorkingLanguage).Returns(new Language { Id = "lang1" });
         _contextAccessorMock = new Mock<IContextAccessor>();
         _contextAccessorMock.Setup(x => x.WorkContext).Returns(workContextMock.Object);
+        _contextAccessorMock.Setup(x => x.CurrentWorkContext).Returns(workContextMock.Object);
         _translationServiceMock = new Mock<ITranslationService>();
         _translationServiceMock
             .Setup(x => x.GetResource(It.IsAny<string>(), "lang1", string.Empty, true))
@@ -55,7 +55,7 @@ public class AdminComponentTagHelperTests
         return writer.ToString();
     }
 
-    private static TagHelperContext Context(IDictionary<object, object> items = null)
+    private static TagHelperContext Context(IDictionary<object, object>? items = null)
     {
         return new TagHelperContext([], items ?? new Dictionary<object, object>(), "id");
     }

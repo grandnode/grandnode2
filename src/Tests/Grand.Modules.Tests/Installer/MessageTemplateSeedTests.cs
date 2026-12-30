@@ -18,11 +18,11 @@ public class MessageTemplateSeedTests
             .Concat(TagVar.Matches(text).Select(m => m.Groups[1].Value)));
 
     [TestMethod]
-    public void Build_Returns67UniqueTemplates()
+    public void Build_Returns70UniqueTemplates()
     {
         var templates = MessageTemplateSeed.Build("ea");
-        Assert.AreEqual(67, templates.Count);
-        Assert.AreEqual(67, templates.Select(t => t.Name).Distinct().Count());
+        Assert.AreEqual(70, templates.Count);
+        Assert.AreEqual(70, templates.Select(t => t.Name).Distinct().Count());
         Assert.IsTrue(templates.All(t => t.EmailAccountId == "ea"));
     }
 
@@ -45,6 +45,7 @@ public class MessageTemplateSeedTests
         foreach (var t in MessageTemplateSeed.Build("ea"))
         {
             //templates added after the baseline was taken have nothing to lose
+            Assert.IsNotNull(t.Name);
             if (!baseline.ContainsKey(t.Name)) continue;
             var now = Tokens(t.Subject + t.Body);
             var lost = baseline[t.Name].Where(x => !now.Contains(x)).ToList();

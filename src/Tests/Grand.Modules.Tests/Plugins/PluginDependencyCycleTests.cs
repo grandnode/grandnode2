@@ -29,6 +29,7 @@ using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
 using Grand.Domain.Tax;
 using Grand.Infrastructure;
+using Grand.Infrastructure.Caching;
 using Grand.Mediator;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -84,7 +85,8 @@ public class PluginDependencyCycleTests
             typeof(IGiftVoucherService), typeof(ILoyaltyPointsService), typeof(IProductService),
             typeof(ICurrencyService), typeof(IGroupService), typeof(IDiscountValidationService),
             typeof(ISettingService), typeof(ITranslationService), typeof(IRequestTranslationService), typeof(IPaymentTransactionService),
-            typeof(ICustomerService), typeof(IHttpContextAccessor), typeof(ICompanyCreditService));
+            typeof(ICustomerService), typeof(IHttpContextAccessor), typeof(ICompanyCreditService),
+            typeof(ILogger<BrainTreePaymentProvider>));
         services.AddSingleton(new TaxSettings());
         services.AddSingleton(new LoyaltyPointsSettings());
         services.AddSingleton(new ShippingSettings());
@@ -105,7 +107,7 @@ public class PluginDependencyCycleTests
         : IOrderPlacementRuleProvider
     {
         public IOrderCalculationService OrderCalculationService { get; } = orderCalculationService;
-        public string ConfigurationUrl => null;
+        public string? ConfigurationUrl => null;
         public string SystemName => "Test.Rule";
         public string FriendlyName => SystemName;
         public int Priority => 0;
@@ -168,8 +170,8 @@ public class PluginDependencyCycleTests
         AddMocks(services, typeof(IContextAccessor), typeof(IProductService), typeof(IMediator),
             typeof(ICurrencyService), typeof(IDiscountService), typeof(ICategoryService), typeof(IBrandService),
             typeof(ICollectionService), typeof(IVendorService), typeof(IRepository<DiscountCoupon>),
-            typeof(IRepository<DiscountUsageHistory>), typeof(IOrderService), typeof(ITranslationService),
-            typeof(IRequestTranslationService));
+            typeof(IRepository<DiscountUsageHistory>), typeof(ICacheBase), typeof(IOrderService),
+            typeof(ITranslationService), typeof(IRequestTranslationService));
         services.AddSingleton(new ShoppingCartSettings());
         services.AddSingleton(new CatalogSettings());
 
@@ -197,6 +199,7 @@ public class PluginDependencyCycleTests
             typeof(IContextAccessor), typeof(IProductService), typeof(IMediator), typeof(ICurrencyService),
             typeof(IDiscountService), typeof(ICategoryService), typeof(IBrandService), typeof(ICollectionService),
             typeof(IVendorService), typeof(IRepository<DiscountCoupon>), typeof(IRepository<DiscountUsageHistory>),
+            typeof(ICacheBase),
             typeof(IOrderService),
             typeof(ITranslationService), typeof(IRequestTranslationService));
         services.AddSingleton(new ShippingProviderSettings());

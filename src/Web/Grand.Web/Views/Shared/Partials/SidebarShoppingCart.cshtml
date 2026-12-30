@@ -6,8 +6,10 @@
 <li class="nav-item">
     <ul class="sidebar-cart px-0">
         <li class="nav-item">
-            <a href="#" target="_self" class="nav-link" @@click.prevent>
-                <i class="b-icon bi bi-cart" :class="[darkMode ? 'text-white' : 'text-dark']" @@click="flycartfirstload && updateSidebarShoppingCart('@Url.RouteUrl("SidebarShoppingCart")')" data-bs-toggle="offcanvas" data-bs-target="#sidebar-cart" aria-controls="sidebar-cart" aria-hidden="true"></i>
+            @*a button carrying the toggle, not an icon inside a dead link: see Partials/Header*@
+            <button type="button" class="nav-link" @@click="flycartfirstload && updateSidebarShoppingCart('@Url.RouteUrl("SidebarShoppingCart")')" data-bs-toggle="offcanvas" data-bs-target="#sidebar-cart" aria-controls="sidebar-cart">
+                <i class="b-icon bi bi-cart" :class="[darkMode ? 'text-white' : 'text-dark']" aria-hidden="true"></i>
+                <span class="visually-hidden">@Loc["ShoppingCart"]</span>
                 <span class="qty-indicator cart-qty">
                     <template v-if="flycartindicator == null">
                         @Loc["ShoppingCart.HeaderQuantity", Model]
@@ -16,7 +18,7 @@
                         {{flycartindicator}}
                     </template>
                 </span>
-            </a>
+            </button>
         </li>
     </ul>
 </li>

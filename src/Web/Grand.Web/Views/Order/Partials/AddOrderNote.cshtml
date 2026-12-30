@@ -3,9 +3,9 @@
     <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-body">
-    <a class="modal-close" data-bs-dismiss="modal">
+    <button type="button" class="link-button modal-close" data-bs-dismiss="modal" aria-label="@Loc["Common.Close"]">
         <i class="b-icon bi bi-x" aria-hidden="true"></i>
-    </a>
+    </button>
     <h1 class="generalTitle h2 text-center">@Loc["Order.AddOrdernote"]</h1>
     <validation-observer v-slot="{ handleSubmit }">
         <form asp-route="AddOrderNote" asp-route-OrderId="@Model.OrderId" method="post" ref="form" v-on:submit.prevent="handleSubmit(formSubmit)">

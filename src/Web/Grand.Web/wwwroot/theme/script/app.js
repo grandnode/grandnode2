@@ -261,7 +261,8 @@ var vm = Vue.shell({
             }
 
             this.$bvToast.toast(message, {
-                title: messagetype,
+                // a translated title rather than the raw "success" / "error" type name
+                title: (window.grandRes || {})[messagetype == 'error' ? 'error' : 'notification'],
                 variant: variant,
                 href: url,
                 autoHideDelay: timeout,
@@ -438,13 +439,14 @@ var vm = Vue.shell({
                     }
                 } else {
                     if (response.data.price) {
-                        if (vm.PopupQuickViewVueModal.ProductType == 0) {
-                            if(vm.PopupQuickViewVueModal.ProductPrice.PriceWithDiscount!=null)
-                                vm.PopupQuickViewVueModal.ProductPrice.PriceWithDiscount = response.data.price;
-                            else
-                                vm.PopupQuickViewVueModal.ProductPrice.Price = response.data.price;
+                        //a grouped product prices the associated product asked for; any other type, itself
+                        var associated = (vm.PopupQuickViewVueModal.AssociatedProducts || []).find(x => x.Id === pId);
+                        if (associated) {
+                            associated.ProductPrice.Price = response.data.price;
+                        } else if (vm.PopupQuickViewVueModal.ProductPrice.PriceWithDiscount != null) {
+                            vm.PopupQuickViewVueModal.ProductPrice.PriceWithDiscount = response.data.price;
                         } else {
-                            vm.PopupQuickViewVueModal.AssociatedProducts.find(x => x.Id === pId).ProductPrice.Price = response.data.price;
+                            vm.PopupQuickViewVueModal.ProductPrice.Price = response.data.price;
                         }
                     }
                     if (response.data.sku) {
@@ -531,15 +533,6 @@ var vm = Vue.shell({
                     messageContainer.innerText = message;
                 }
             })
-        },
-        initReservationQV: function () {
-            if (vm.PopupQuickViewVueModal !== null && vm.PopupQuickViewVueModal.ProductType == 20) {
-                var productId = vm.PopupQuickViewVueModal.Id;
-                var fullDate = vm.PopupQuickViewVueModal.ReservationFullDate;
-                var year = vm.PopupQuickViewVueModal.ReservationYear;
-                var month = vm.PopupQuickViewVueModal.ReservationMonth;
-                Reservation.init(fullDate, year, month, "No available reservations", "/Product/GetDatesForMonth", productId, "/product/productdetails_attributechange?productId=" + productId);
-            }
         },
         getLinkedProductsQV: function (id) {
             axios({

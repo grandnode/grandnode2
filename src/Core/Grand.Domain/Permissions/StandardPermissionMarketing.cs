@@ -13,17 +13,6 @@ public static partial class StandardPermission
         }
     };
 
-    public static readonly Permission ManagePushEvents = new() {
-        Name = "Manage Push Notifications",
-        SystemName = PermissionSystemName.PushNotifications,
-        Area = "Admin area",
-        Category = CategoryMarketing,
-        Actions = new List<string> {
-            PermissionActionName.List, PermissionActionName.Create, PermissionActionName.Edit,
-            PermissionActionName.Delete
-        }
-    };
-
     public static readonly Permission ManageCampaigns = new() {
         Name = "Manage Campaigns",
         SystemName = PermissionSystemName.Campaigns,

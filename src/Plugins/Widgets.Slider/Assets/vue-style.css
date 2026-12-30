@@ -163,3 +163,23 @@
 [dark-theme="true"] #GrandCarousel .carousel-indicators [data-bs-slide-to] {
     background-color: #fff;
 }
+
+/* the pause/play button of the auto-advancing slides (WCAG 2.2.2), above the caption layer;
+   bottom right, the one corner no theme puts its indicators or slide copy in */
+#GrandCarousel .carousel-toggle {
+    position: absolute;
+    bottom: 1rem;
+    inset-inline-end: 1rem;
+    z-index: 3;
+}
+
+/* a slide's link for the keyboard: hidden until it is focused, then shown over the slide */
+#GrandCarousel .slide-link:focus {
+    position: absolute !important;
+    top: 1rem;
+    inset-inline-start: 1rem;
+    z-index: 3;
+    padding: .5rem 1rem;
+    background: #fff;
+    color: #212529;
+}

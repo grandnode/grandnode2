@@ -70,7 +70,7 @@ public class ProductAttributeService : IProductAttributeService
     /// <param name="pageIndex">Page index</param>
     /// <param name="pageSize">Page size</param>
     /// <returns>Product attributes</returns>
-    public virtual async Task<IPagedList<ProductAttribute>> GetAllProductAttributes(string storeId = "", int pageIndex = 0,
+    public virtual async Task<IPagedList<ProductAttribute>> GetAllProductAttributes(string? storeId = "", int pageIndex = 0,
         int pageSize = int.MaxValue)
     {
         var key = string.Format(CacheKey.PRODUCTATTRIBUTES_ALL_KEY, storeId, pageIndex, pageSize);
@@ -98,7 +98,7 @@ public class ProductAttributeService : IProductAttributeService
     /// </summary>
     /// <param name="productAttributeId">Product attribute identifier</param>
     /// <returns>Product attribute </returns>
-    public virtual Task<ProductAttribute> GetProductAttributeById(string productAttributeId)
+    public virtual Task<ProductAttribute?> GetProductAttributeById(string? productAttributeId)
     {
         var key = string.Format(CacheKey.PRODUCTATTRIBUTES_BY_ID_KEY, productAttributeId);
         return _cacheBase.GetAsync(key, () => _productAttributeRepository.GetByIdAsync(productAttributeId));
@@ -229,7 +229,7 @@ public class ProductAttributeService : IProductAttributeService
         {
             var pavs = p.ProductAttributeMappings.FirstOrDefault(x => x.Id == productAttributeMappingId);
             var pav = pavs?.ProductAttributeValues.FirstOrDefault(x => x.Id == productAttributeValue.Id);
-            if (pav != null)
+            if (pavs != null && pav != null)
             {
                 pavs.ProductAttributeValues.Remove(pav);
                 await _productRepository.UpdateCollectionFieldItem(productId, x => x.ProductAttributeMappings, z => z.Id == productAttributeMappingId, pavs);
@@ -283,7 +283,7 @@ public class ProductAttributeService : IProductAttributeService
         var p = await _productRepository.GetByIdAsync(productId);
         var pavs = p?.ProductAttributeMappings.FirstOrDefault(x => x.Id == productAttributeMappingId);
         var pav = pavs?.ProductAttributeValues.FirstOrDefault(x => x.Id == productAttributeValue.Id);
-        if (pav != null)
+        if (pavs != null && pav != null)
         {
             pav.AttributeValueTypeId = productAttributeValue.AttributeValueTypeId;
             pav.AssociatedProductId = productAttributeValue.AssociatedProductId;
@@ -322,36 +322,44 @@ public class ProductAttributeService : IProductAttributeService
     {
         ArgumentNullException.ThrowIfNull(combination);
 
-        await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
+        try
         {
-            var product = await _productRepository.GetByIdAsync(productId);
-            var stored = product?.ProductAttributeCombinations.FirstOrDefault(x => x.Id == combination.Id);
-            if (product?.ManageInventoryMethodId == ManageInventoryMethod.ManageStockByAttributes && stored != null)
+            await using (await _resourceLock.Acquire([ProductStockLock.Key(productId)]))
             {
-                //units assigned to the combination would be left without stock
-                if (InventoryTracking.Tracked(product) &&
-                    await _productUnitService.AssignedQuantity(productId, stored.Id) > 0)
-                    throw new InvalidOperationException(UnitErrors.UnitsAssigned);
+                var product = await _productRepository.GetByIdAsync(productId);
+                var stored = product?.ProductAttributeCombinations.FirstOrDefault(x => x.Id == combination.Id);
+                if (product?.ManageInventoryMethodId == ManageInventoryMethod.ManageStockByAttributes && stored != null)
+                {
+                    //units assigned to the combination would be left without stock
+                    if (InventoryTracking.Tracked(product) &&
+                        await _productUnitService.AssignedQuantity(productId, stored.Id) > 0)
+                        throw new InvalidOperationException(UnitErrors.UnitsAssigned);
 
-                //the stock the combination holds leaves the journal first, so the product's history keeps adding up
-                var held = product.UseMultipleWarehouses
-                    ? stored.WarehouseInventory.Select(x => (x.WarehouseId, x.StockQuantity))
-                    : [("", stored.StockQuantity)];
-                var changes = held.Where(x => x.StockQuantity != 0)
-                    .Select(x => new StockChange(stored.Attributes, x.WarehouseId, -x.StockQuantity, false,
-                        InventoryMovementType.Adjustment,
-                        new StockSource(nameof(Product), productId, Comment: "Attribute combination removed")))
-                    .ToList();
-                if (changes.Count > 0)
-                    await _stockLedger.Apply(product, changes);
+                    //the stock the combination holds leaves the journal first, so the product's history keeps adding up
+                    var held = product.UseMultipleWarehouses
+                        ? stored.WarehouseInventory.Select(x => (x.WarehouseId, x.StockQuantity))
+                        : [("", stored.StockQuantity)];
+                    var changes = held.Where(x => x.StockQuantity != 0)
+                        .Select(x => new StockChange(stored.Attributes, x.WarehouseId, -x.StockQuantity, false,
+                            InventoryMovementType.Adjustment,
+                            new StockSource(nameof(Product), productId, Comment: "Attribute combination removed")))
+                        .ToList();
+                    if (changes.Count > 0)
+                        await _stockLedger.Apply(product, changes);
 
-                product.ProductAttributeCombinations.Remove(stored);
-                await _stockLedger.RecomputeSums(product);
+                    product.ProductAttributeCombinations.Remove(stored);
+                    await _stockLedger.RecomputeSums(product);
+                }
+                else
+                {
+                    await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductAttributeCombinations, z => z.Id == combination.Id);
+                }
             }
-            else
-            {
-                await _productRepository.RemoveCollectionFieldItem(productId, x => x.ProductAttributeCombinations, z => z.Id == combination.Id);
-            }
+        }
+        finally
+        {
+            //the stock is written once the ledger ran, so its subscribers are told even if something failed after
+            await _stockLedger.SendNotifications();
         }
 
         await _mediator.Publish(new ProductChangedEvent(productId));

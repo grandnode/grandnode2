@@ -104,6 +104,15 @@
   <LocaleResource Name="RestartInstallationTooltip">
     <Value>Click to restart the installation process (clear all cached values)</Value>
   </LocaleResource>
+  <LocaleResource Name="SetupCode">
+    <Value>Setup code</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeHint">
+    <Value>The code set by whoever prepared this server. It confirms that the server is yours</Value>
+  </LocaleResource>
+  <LocaleResource Name="SetupCodeWrong">
+    <Value>The setup code is wrong</Value>
+  </LocaleResource>
   <LocaleResource Name="SetupFailed">
     <Value>Setup failed: {0}</Value>
   </LocaleResource>
@@ -157,6 +166,12 @@
   </LocaleResource>
   <LocaleResource Name="WindowsAuthentication">
     <Value>Use integrated Windows authentication</Value>
+  </LocaleResource>
+  <LocaleResource Name="InstallationRunning">
+    <Value>An installation is already running. Wait a few minutes and refresh the page.</Value>
+  </LocaleResource>
+  <LocaleResource Name="InstalledRestarting">
+    <Value>The store has been installed. The application is restarting, and the store will open here in a moment.</Value>
   </LocaleResource>
   <LocaleResource Name="Installed">
     <Value>Application has been installed successfully. Please restart the application. We recommend disabling the feature flag in appsettings "Grand.Module.Installer" by setting it to false.</Value>

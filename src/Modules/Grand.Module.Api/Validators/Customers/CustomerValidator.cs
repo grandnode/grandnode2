@@ -23,15 +23,16 @@ public class CustomerValidator : BaseGrandValidator<CustomerDto>
     {
         var languageId = contextAccessor.WorkingLanguageId();
 
+        //with per-store identity the e-mail and the username are unique within the customer's store
         RuleFor(x => x).MustAsync(async (x, _) =>
         {
-            var customer = await customerService.GetCustomerByEmail(x.Email);
+            var customer = await customerService.GetCustomerByEmail(x.Email, x.StoreId);
             return customer == null || customer.Id == x.Id;
         }).WithMessage(translationService.GetResource("Api.Customers.Customer.Fields.Email.Registered", languageId));
 
         RuleFor(x => x).MustAsync(async (x, _) =>
         {
-            var username = await customerService.GetCustomerByUsername(x.Username);
+            var username = await customerService.GetCustomerByUsername(x.Username, x.StoreId);
             return username == null || username.Id == x.Id || !customerSettings.UsernamesEnabled;
         }).WithMessage(translationService.GetResource("Api.Customers.Customer.Fields.Username.Registered", languageId));
 
@@ -56,8 +57,12 @@ public class CustomerValidator : BaseGrandValidator<CustomerDto>
             return existing == null || !await groupService.IsAdmin(existing);
         }).WithMessage("Only administrators can assign role 'Administrators' or change an administrator");
 
+        //only administrators manage store-independent back-office accounts, which have no store
         RuleFor(x => x).MustAsync(async (x, _) =>
         {
+            if (string.IsNullOrEmpty(x.StoreId))
+                return await groupService.IsAdmin(contextAccessor.WorkContext.CurrentCustomer);
+
             var store = await storeService.GetStoreById(x.StoreId);
             return store != null;
         }).WithMessage(translationService.GetResource("Api.Customers.Customer.Fields.StoreId.NotExists", languageId));

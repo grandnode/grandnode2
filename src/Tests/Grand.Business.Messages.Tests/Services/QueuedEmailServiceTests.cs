@@ -22,8 +22,7 @@ public class QueuedEmailServiceTests
     private Mock<IRepository<QueuedEmail>> _repository;
     private QueuedEmailService _service;
 
-    [TestInitialize]
-    public void Init()
+    public QueuedEmailServiceTests()
     {
         _repository = new Mock<IRepository<QueuedEmail>>();
         _repository.Setup(c => c.ToListAsync(It.IsAny<IQueryable<QueuedEmail>>(), It.IsAny<CancellationToken>()))
@@ -97,6 +96,17 @@ public class QueuedEmailServiceTests
     }
 
     [TestMethod]
+    public async Task UpdateSendTry_WritesOnlyTheTryFields()
+    {
+        await _service.UpdateSendTry(new QueuedEmail { Id = "1", SentTries = 2 });
+
+        _repository.Verify(c => c.UpdateOneAsync(It.IsAny<Expression<Func<QueuedEmail, bool>>>(),
+            It.IsAny<UpdateBuilder<QueuedEmail>>()), Times.Once);
+        _repository.Verify(c => c.UpdateAsync(It.IsAny<QueuedEmail>()), Times.Never);
+        _mediatorMock.Verify(c => c.Publish(It.IsAny<EntityUpdated<QueuedEmail>>(), default), Times.Once);
+    }
+
+    [TestMethod]
     public async Task DeleteQueuedEmail_ValidArgument_InvokeExpectedMethods()
     {
         await _service.DeleteQueuedEmail(new QueuedEmail());
@@ -114,12 +124,13 @@ public class QueuedEmailServiceTests
     [TestMethod]
     public async Task DeleteCustomerEmail_AnEmailWithAnInvoiceIsLeftToTheInvoiceDeletion()
     {
-        Expression<Func<QueuedEmail, bool>> filter = null;
+        Expression<Func<QueuedEmail, bool>>? filter = null;
         _repository.Setup(c => c.DeleteManyAsync(It.IsAny<Expression<Func<QueuedEmail, bool>>>()))
             .Callback<Expression<Func<QueuedEmail, bool>>>(f => filter = f);
 
         await _service.DeleteCustomerEmail("a@b.c");
 
+        Assert.IsNotNull(filter);
         var matches = filter.Compile();
         Assert.IsTrue(matches(new QueuedEmail { To = "a@b.c" }));
         Assert.IsFalse(matches(new QueuedEmail { To = "other@b.c" }));
@@ -137,12 +148,13 @@ public class QueuedEmailServiceTests
     [TestMethod]
     public async Task DeleteAllEmails_AnEmailWithAnInvoiceIsLeftToTheInvoiceDeletion()
     {
-        Expression<Func<QueuedEmail, bool>> filter = null;
+        Expression<Func<QueuedEmail, bool>>? filter = null;
         _repository.Setup(c => c.DeleteManyAsync(It.IsAny<Expression<Func<QueuedEmail, bool>>>()))
             .Callback<Expression<Func<QueuedEmail, bool>>>(f => filter = f);
 
         await _service.DeleteAllEmails();
 
+        Assert.IsNotNull(filter);
         var matches = filter.Compile();
         Assert.IsTrue(matches(new QueuedEmail()));
         //queued after the invoices were read, so its invoice was not deleted
@@ -225,11 +237,16 @@ public class QueuedEmailServiceTests
     [TestMethod]
     public async Task DeleteAllEmails_DeletesTheInvoicesBeforeTheEmails()
     {
-        SetupEmails(new QueuedEmail { InvoiceDownloadId = "invoice" });
+        var invoiceEmail = new QueuedEmail { InvoiceDownloadId = "invoice" };
+        SetupEmails(invoiceEmail);
         var calls = new List<string>();
         _downloadServiceMock.Setup(c => c.DeleteDownloadById("invoice")).Callback(() => calls.Add("invoice"));
-        _repository.Setup(c => c.DeleteAsync(It.IsAny<IEnumerable<QueuedEmail>>()))
-            .Callback(() => calls.Add("emails"));
+        _repository.Setup(c => c.DeleteManyAsync(It.IsAny<Expression<Func<QueuedEmail, bool>>>()))
+            .Callback<Expression<Func<QueuedEmail, bool>>>(f =>
+            {
+                if (f.Compile()(invoiceEmail))
+                    calls.Add("emails");
+            });
 
         await _service.DeleteAllEmails();
 
@@ -242,13 +259,15 @@ public class QueuedEmailServiceTests
         var invoiceEmail = new QueuedEmail {
             To = "billing@b.c", Reference = Reference.Order, ObjectId = "order", InvoiceDownloadId = "mine"
         };
-        SetupEmails(
+        QueuedEmail[] emails = [
             invoiceEmail,
             new QueuedEmail { Reference = Reference.Order, ObjectId = "order" },
-            new QueuedEmail { Reference = Reference.Order, ObjectId = "other", InvoiceDownloadId = "other" });
-        IEnumerable<QueuedEmail> deleted = null;
-        _repository.Setup(c => c.DeleteAsync(It.IsAny<IEnumerable<QueuedEmail>>()))
-            .Callback<IEnumerable<QueuedEmail>>(emails => deleted = emails.ToList());
+            new QueuedEmail { Reference = Reference.Order, ObjectId = "other", InvoiceDownloadId = "other" }
+        ];
+        SetupEmails(emails);
+        var deleted = new List<QueuedEmail>();
+        _repository.Setup(c => c.DeleteManyAsync(It.IsAny<Expression<Func<QueuedEmail, bool>>>()))
+            .Callback<Expression<Func<QueuedEmail, bool>>>(f => deleted.AddRange(emails.Where(f.Compile())));
 
         await _service.DeleteOrderInvoiceEmails(["order"]);
 
@@ -262,7 +281,7 @@ public class QueuedEmailServiceTests
     {
         await _service.DeleteOrderInvoiceEmails([]);
 
-        _repository.Verify(c => c.DeleteAsync(It.IsAny<IEnumerable<QueuedEmail>>()), Times.Never);
+        _repository.Verify(c => c.DeleteManyAsync(It.IsAny<Expression<Func<QueuedEmail, bool>>>()), Times.Never);
     }
 
     [TestMethod]
@@ -273,7 +292,7 @@ public class QueuedEmailServiceTests
             Filename = "order_1", Extension = ".pdf", ContentType = "application/pdf", DownloadBinary = binary
         };
         _downloadServiceMock.Setup(c => c.GetDownloadById(invoice.Id)).ReturnsAsync(invoice);
-        Download copy = null;
+        Download? copy = null;
         _downloadServiceMock.Setup(c => c.InsertDownload(It.IsAny<Download>())).Callback<Download>(d => copy = d);
 
         var result = await _service.CopyInvoiceDownload(invoice.Id);
@@ -310,6 +329,6 @@ public class QueuedEmailServiceTests
             It.IsAny<EventId>(),
             It.IsAny<It.IsAnyType>(),
             It.IsAny<Exception>(),
-            (Func<It.IsAnyType, Exception, string>)It.IsAny<object>()), times);
+            (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()), times);
     }
 }

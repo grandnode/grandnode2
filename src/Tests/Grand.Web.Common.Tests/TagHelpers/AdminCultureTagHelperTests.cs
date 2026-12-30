@@ -21,10 +21,9 @@ public class AdminCultureTagHelperTests
     private Mock<IContextAccessor> _contextAccessorMock;
     private CultureInfo _originalCulture;
     private Mock<ITranslationService> _translationServiceMock;
-    private Language _workingLanguage;
+    private Language? _workingLanguage;
 
-    [TestInitialize]
-    public void Init()
+    public AdminCultureTagHelperTests()
     {
         _originalCulture = CultureInfo.CurrentCulture;
         CultureInfo.CurrentCulture = new CultureInfo("en-US");
@@ -33,6 +32,7 @@ public class AdminCultureTagHelperTests
         workContextMock.Setup(x => x.WorkingLanguage).Returns(() => _workingLanguage);
         _contextAccessorMock = new Mock<IContextAccessor>();
         _contextAccessorMock.Setup(x => x.WorkContext).Returns(workContextMock.Object);
+        _contextAccessorMock.Setup(x => x.CurrentWorkContext).Returns(workContextMock.Object);
         _translationServiceMock = new Mock<ITranslationService>();
         _translationServiceMock
             .Setup(x => x.GetResource(It.IsAny<string>(), "lang1", string.Empty, true))
@@ -134,6 +134,6 @@ public class AdminCultureTagHelperTests
     public void GridCulture_FirstDayOfWeek_MatchesTheCulture()
     {
         Assert.AreEqual((int)new CultureInfo("ar-SA").DateTimeFormat.FirstDayOfWeek,
-            GridCulture.From(new CultureInfo("ar-SA")).Calendar.FirstDayOfWeek);
+            GridCulture.From(new CultureInfo("ar-SA")).Calendar?.FirstDayOfWeek);
     }
 }

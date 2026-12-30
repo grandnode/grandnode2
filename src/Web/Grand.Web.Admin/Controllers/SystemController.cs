@@ -246,6 +246,7 @@ public class SystemController : BaseAdminController
     }
 
 
+    [HttpPost]
     public async Task<IActionResult> ClearCache(string returnUrl, [FromServices] ICacheBase cacheBase)
     {
         _logger.LogInformation($"Clear cache has been done by the user: {_contextAccessor.WorkContext.CurrentCustomer.Email}");

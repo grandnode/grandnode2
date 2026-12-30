@@ -13,7 +13,8 @@ public record ShoppingCartReservationProductValidatorRecord(
     Customer Customer,
     Product Product,
     ShoppingCartItem ShoppingCartItem,
-    Language Language);
+    Language Language,
+    bool HoldSlots = true);
 
 public class ShoppingCartReservationProductValidator : AbstractValidator<ShoppingCartReservationProductValidatorRecord>
 {
@@ -22,118 +23,118 @@ public class ShoppingCartReservationProductValidator : AbstractValidator<Shoppin
     {
         RuleFor(x => x).CustomAsync(async (value, context, _) =>
         {
-            if (!string.IsNullOrEmpty(value.ShoppingCartItem.ReservationId))
-            {
-                var reservations = await productReservationService.GetCustomerReservationsHelpers(value.Customer.Id);
-                if (value.Customer.ShoppingCartItems.All(x => x.Id != value.ShoppingCartItem.Id))
-                    if (reservations.Any(x => x.ReservationId == value.ShoppingCartItem.ReservationId))
-                        context.AddFailure(translationService.GetResource("ShoppingCart.AlreadyReservation", value.Language.Id));
-            }
+            var item = value.ShoppingCartItem;
+            var byDays = value.Product.IntervalUnitId == IntervalUnit.Day;
 
-            if (value.ShoppingCartItem.RentalStartDateUtc.HasValue && value.ShoppingCartItem.RentalEndDateUtc.HasValue)
-            {
-                var reservations =
-                    await productReservationService.GetProductReservationsByProductId(value.Product.Id, true, null);
-                var reserved = await productReservationService.GetCustomerReservationsHelpers(value.Customer.Id);
-                foreach (var item in reserved.Where(x => x.ShoppingCartItemId != value.ShoppingCartItem.Id))
-                {
-                    var match = reservations.FirstOrDefault(x => x.Id == item.ReservationId);
-                    if (match != null) reservations.Remove(match);
-                }
-
-                var canBeBook = reservations.FindGroupToBook(value.Product,
-                    value.ShoppingCartItem.RentalStartDateUtc.Value,
-                    value.ShoppingCartItem.RentalEndDateUtc.Value) != null;
-
-                if (!canBeBook)
-                {
-                    context.AddFailure(
-                        translationService.GetResource("ShoppingCart.Reservation.NoFreeReservationsInThisPeriod", value.Language.Id));
-                    return;
-                }
-            }
-
-            if (string.IsNullOrEmpty(value.ShoppingCartItem.ReservationId) &&
-                value.Product.IntervalUnitId != IntervalUnit.Day)
+            //a day product is booked by its dates and an hour/minute product by its slot only;
+            //a slot id on a day product or an end date on a slot product would book more than is paid for
+            if (byDays ? !string.IsNullOrEmpty(item.ReservationId) : item.RentalEndDateUtc.HasValue)
             {
                 context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.NoReservationFound", value.Language.Id));
                 return;
             }
 
-            if (value.Product.IntervalUnitId != IntervalUnit.Day)
+            //a cart item books one slot or one resource for its period, whatever its quantity is paid for
+            if (item.Quantity != 1)
             {
-                var reservation =
-                    await productReservationService.GetProductReservation(value.ShoppingCartItem.ReservationId);
+                context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.QuantityMustBeOne", value.Language.Id));
+                return;
+            }
+
+            var storeTimeZone = await productReservationService.GetTimeZone(value.Product);
+            DateTime startUtc;
+            DateTime? endUtc = null;
+            if (!byDays)
+            {
+                if (string.IsNullOrEmpty(item.ReservationId))
+                {
+                    context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.NoReservationFound", value.Language.Id));
+                    return;
+                }
+
+                var reservation = await productReservationService.GetProductReservation(item.ReservationId);
                 if (reservation == null)
                 {
                     context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.ReservationDeleted", value.Language.Id));
+                    return;
                 }
-                else
+
+                //the slot is booked by its id, so a slot of another product would be sold at this product's price
+                if (reservation.ProductId != value.Product.Id)
                 {
-                    if (!string.IsNullOrEmpty(reservation.OrderId))
-                        context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
+                    context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.NoReservationFound", value.Language.Id));
+                    return;
                 }
+
+                //a slot kept in the cart while its time went by
+                if (reservation.Date.ToUniversalTime() < DateTime.UtcNow)
+                {
+                    context.AddFailure(translationService.GetResource(
+                        "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
+                    return;
+                }
+
+                //an edited item may keep its slot but not take another item's
+                if (value.Customer.ShoppingCartItems.Any(x => x.ReservationId == item.ReservationId && x.Id != item.Id))
+                {
+                    context.AddFailure(translationService.GetResource("ShoppingCart.AlreadyReservation", value.Language.Id));
+                    return;
+                }
+
+                startUtc = reservation.Date.ToUniversalTime();
             }
             else
             {
-                if (!(value.ShoppingCartItem.RentalStartDateUtc.HasValue &&
-                      value.ShoppingCartItem.RentalEndDateUtc.HasValue))
+                if (!(item.RentalStartDateUtc.HasValue && item.RentalEndDateUtc.HasValue))
                 {
                     context.AddFailure(translationService.GetResource("ShoppingCart.Reservation.ChooseBothDates", value.Language.Id));
+                    return;
                 }
-                else
+
+                if (value.Product.IncBothDate
+                        ? item.RentalStartDateUtc.Value > item.RentalEndDateUtc.Value
+                        : item.RentalStartDateUtc.Value >= item.RentalEndDateUtc.Value)
                 {
-                    if (!value.Product.IncBothDate)
-                    {
-                        if (value.ShoppingCartItem.RentalStartDateUtc.Value >=
-                            value.ShoppingCartItem.RentalEndDateUtc.Value)
-                            context.AddFailure(
-                                translationService.GetResource(
-                                    "ShoppingCart.Reservation.EndDateMustBeLaterThanStartDate", value.Language.Id));
-                    }
-                    else
-                    {
-                        if (value.ShoppingCartItem.RentalStartDateUtc.Value >
-                            value.ShoppingCartItem.RentalEndDateUtc.Value)
-                            context.AddFailure(
-                                translationService.GetResource(
-                                    "ShoppingCart.Reservation.EndDateMustBeLaterThanStartDate", value.Language.Id));
-                    }
-
-                    if (value.ShoppingCartItem.RentalStartDateUtc.Value < DateTime.UtcNow ||
-                        value.ShoppingCartItem.RentalEndDateUtc.Value < DateTime.UtcNow)
-                        context.AddFailure(
-                            translationService.GetResource(
-                                "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
-
-                    if (value.Customer.ShoppingCartItems.Any(x => x.Id == value.ShoppingCartItem.Id))
-                    {
-                        var reserved =
-                            await productReservationService.GetCustomerReservationsHelperBySciId(value.ShoppingCartItem
-                                .Id);
-                        if (!reserved.Any())
-                            context.AddFailure(
-                                translationService.GetResource("ShoppingCart.Reservation.ReservationNotExists", value.Language.Id));
-                        else
-                            foreach (var item in reserved)
-                            {
-                                var reservation =
-                                    await productReservationService.GetProductReservation(item.ReservationId);
-                                if (reservation == null)
-                                {
-                                    context.AddFailure(
-                                        translationService.GetResource("ShoppingCart.Reservation.ReservationDeleted", value.Language.Id));
-                                    break;
-                                }
-
-                                if (string.IsNullOrEmpty(reservation.OrderId)) continue;
-                                context.AddFailure(
-                                    translationService.GetResource("ShoppingCart.Reservation.AlreadyReserved", value.Language.Id));
-                                break;
-                            }
-                    }
+                    context.AddFailure(translationService.GetResource(
+                        "ShoppingCart.Reservation.EndDateMustBeLaterThanStartDate", value.Language.Id));
+                    return;
                 }
+
+                //the days are the store's: a range may start on the store's today
+                var today = DateTime.UtcNow.ToStoreTime(storeTimeZone).Date;
+                if (item.RentalStartDateUtc.Value.ToStoreTime(storeTimeZone).Date < today ||
+                    item.RentalEndDateUtc.Value.ToStoreTime(storeTimeZone).Date < today)
+                {
+                    context.AddFailure(translationService.GetResource(
+                        "ShoppingCart.Reservation.ReservationDatesMustBeLaterThanToday", value.Language.Id));
+                    return;
+                }
+
+                startUtc = item.RentalStartDateUtc.Value.ToUniversalTime();
+                endUtc = item.RentalEndDateUtc.Value.ToUniversalTime();
             }
+
+            //the product's lead time, horizon and length, as its calendar on the storefront offers them
+            if (value.Product.FindBrokenBookingRule(startUtc, endUtc, DateTime.UtcNow, storeTimeZone) is { } rule)
+            {
+                context.AddFailure(string.Format(translationService.GetResource(rule.Resource, value.Language.Id),
+                    rule.Limit));
+                return;
+            }
+
+            //a caller that holds the slots itself after all checks pass checks their availability by that hold
+            if (!value.HoldSlots)
+                return;
+
+            //an item in the cart holds its slots again, so a hold that ran out is renewed while they are still free;
+            //a wishlist item holds nothing
+            var holds = item.ShoppingCartTypeId == ShoppingCartType.ShoppingCart &&
+                        value.Customer.ShoppingCartItems.Any(x => x.Id == item.Id);
+            var free = holds
+                ? await productReservationService.TryHold(value.Product, item, value.Customer.Id)
+                : await productReservationService.CanBook(value.Product, item);
+            if (!free)
+                context.AddFailure(translationService.GetResource(item.SlotsTakenResource(), value.Language.Id));
         });
     }
 }

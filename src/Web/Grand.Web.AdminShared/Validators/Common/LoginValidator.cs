@@ -1,8 +1,6 @@
 ﻿using FluentValidation;
-using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
-using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
@@ -11,11 +9,9 @@ using Grand.Infrastructure.Validators;
 using Grand.SharedKernel.Captcha;
 using Grand.Web.AdminShared.Models.Common;
 using Grand.Web.Common.Validators;
-using Grand.Mediator;
 using Grand.Web.AdminShared.Extensions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.AdminShared.Validators.Common;
@@ -25,7 +21,8 @@ public class LoginValidator : BaseGrandValidator<LoginModel>
     public LoginValidator(
         IEnumerable<IValidatorConsumer<LoginModel>> validators,
         IEnumerable<IValidatorConsumer<ICaptchaValidModel>> validatorsCaptcha,
-        ICustomerService customerService, IGroupService groupService, IEncryptionService encryptionService,
+        ICustomerService customerService, IGroupService groupService,
+        ICustomerLoginAttemptService customerLoginAttemptService,
         IRequestTranslationService translationService, CustomerSettings customerSettings, CaptchaSettings captchaSettings,
         IHttpContextAccessor contextAccessor, IGoogleReCaptchaValidator googleReCaptchaValidator,
         IExternalSignInPolicy externalSignInPolicy)
@@ -75,13 +72,15 @@ public class LoginValidator : BaseGrandValidator<LoginModel>
                     break;
                 case not null:
                     {
-                        var isValid = encryptionService.VerifyPassword(x.Password, customer.PasswordFormatId,
-                            customer.Password, customer.PasswordSalt, customerSettings.HashedPasswordFormat);
-                        if (!isValid)
+                        //a parallel guess may have locked the account since it was read above
+                        var result = await customerLoginAttemptService.CheckPassword(customer, x.Password);
+                        if (result == CustomerLoginResults.LockedOut)
+                        {
+                            context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials.LockedOut"));
+                        }
+                        else if (result != CustomerLoginResults.Successful)
                         {
                             context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials"));
-                            await contextAccessor.HttpContext!.RequestServices.GetRequiredService<IMediator>()
-                                .Publish(new CustomerLoginFailedEvent(customer, "wrong credentials"), _);
                         }
                         else if (await externalSignInPolicy.PasswordSignIn(customer, PanelSignInSurface.FromArea(
                             contextAccessor.HttpContext?.GetRouteValue("area") as string)) is { Allowed: false } decision)

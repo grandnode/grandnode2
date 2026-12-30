@@ -1,8 +1,6 @@
 ﻿using FluentValidation;
-using Grand.Business.Core.Events.Customers;
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
-using Grand.Business.Core.Interfaces.Common.Security;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
@@ -12,7 +10,6 @@ using Grand.Infrastructure.Validators;
 using Grand.SharedKernel.Captcha;
 using Grand.Web.Common.Validators;
 using Grand.Web.Models.Customer;
-using Grand.Mediator;
 using Grand.Web.Common.Localization;
 
 namespace Grand.Web.Validators.Customer;
@@ -22,11 +19,12 @@ public class LoginValidator : BaseGrandValidator<LoginModel>
     public LoginValidator(
         IEnumerable<IValidatorConsumer<LoginModel>> validators,
         IEnumerable<IValidatorConsumer<ICaptchaValidModel>> validatorsCaptcha,
-        ICustomerService customerService, IGroupService groupService, IEncryptionService encryptionService,
+        ICustomerService customerService, IGroupService groupService,
+        ICustomerLoginAttemptService customerLoginAttemptService,
         IRequestTranslationService translationService, CustomerSettings customerSettings, CaptchaSettings captchaSettings,
         IHttpContextAccessor contextAccessor, IGoogleReCaptchaValidator googleReCaptchaValidator,
         IContextAccessor workContextAccessor,
-        IExternalSignInPolicy externalSignInPolicy, IMediator mediator)
+        IExternalSignInPolicy externalSignInPolicy)
         : base(validators)
     {
         var storeId = workContextAccessor.StoreContext.CurrentStore.Id;
@@ -69,12 +67,15 @@ public class LoginValidator : BaseGrandValidator<LoginModel>
                     break;
                 case not null:
                     {
-                        var isValid = encryptionService.VerifyPassword(x.Password, customer.PasswordFormatId,
-                            customer.Password, customer.PasswordSalt, customerSettings.HashedPasswordFormat);
-                        if (!isValid)
+                        //a parallel guess may have locked the account since it was read above
+                        var result = await customerLoginAttemptService.CheckPassword(customer, x.Password);
+                        if (result == CustomerLoginResults.LockedOut)
+                        {
+                            context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials.LockedOut"));
+                        }
+                        else if (result != CustomerLoginResults.Successful)
                         {
                             context.AddFailure(translationService.GetResource("Account.Login.WrongCredentials"));
-                            await mediator.Publish(new CustomerLoginFailedEvent(customer, "wrong credentials"), _);
                         }
                         else if (!customer.Active)
                         {

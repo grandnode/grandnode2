@@ -29,6 +29,14 @@
                 </a>
             </li>
         }
+        @if (!Model.HideReservations)
+        {
+            <li class="customer-reservations">
+                <a href="@Url.RouteUrl("CustomerReservations")" class="@if (Model.SelectedTab == AccountNavigationEnum.Reservations) { <text>active</text> }else { <text>inactive</text> }">
+                    <i class="b-icon bi bi-calendar-check" aria-hidden="true"></i> <span>@Loc["Account.Reservations"]</span>
+                </a>
+            </li>
+        }
         @if (!Model.HideRecurringPayments)
         {
             <li class="customer-recurringpayments">

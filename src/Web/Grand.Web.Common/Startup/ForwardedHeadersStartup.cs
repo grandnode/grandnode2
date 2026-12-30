@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Grand.Web.Common.Startup;
 
@@ -38,8 +39,17 @@ public class ForwardedHeadersStartup : IStartupApplication
                 context.Request.Scheme = "https";
                 return next(context);
             });
-        if (securityConfig.UseForwardedHeaders)
-            application.UseGrandForwardedHeaders();
+        if (!securityConfig.UseForwardedHeaders)
+            return;
+
+        //the framework trusts loopback only: the headers of a proxy on another host are ignored unless it is listed
+        if (securityConfig.ForwardedHeadersKnownProxies is not { Length: > 0 } &&
+            securityConfig.ForwardedHeadersKnownNetworks is not { Length: > 0 })
+            application.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(ForwardedHeadersStartup))
+                .LogWarning(
+                    "Security:UseForwardedHeaders is on, but neither ForwardedHeadersKnownProxies nor ForwardedHeadersKnownNetworks is set: " +
+                    "forwarded headers are applied only from a proxy on the same host");
+        application.UseGrandForwardedHeaders();
     }
 
     /// <summary>

@@ -4,6 +4,9 @@
     //page title
     ViewBag.Title = Loc["Admin.Orders.Products.License.UploadFile"];
     var area = ViewContext.RouteData.Values["area"]?.ToString();
+    //what the download picker uploads for: the license belongs to the order item
+    ViewData["DownloadType"] = Grand.Domain.Media.DownloadType.Order;
+    ViewData["ReferenceId"] = Model.OrderItemId;
 }
 <form id="UploadLicenseFilePopup" asp-area="@area" asp-controller="Order" asp-action="UploadLicenseFilePopup" method="post">
 

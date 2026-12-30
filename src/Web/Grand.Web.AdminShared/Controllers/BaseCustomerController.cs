@@ -1,5 +1,3 @@
-#nullable enable
-
 using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Customers;
@@ -45,6 +43,10 @@ public abstract class BaseCustomerController(
     protected IGroupService GroupService => groupService;
     protected IRequestTranslationService TranslationService => translationService;
     protected IContextAccessor ContextAccessor => contextAccessor;
+
+    /// <summary>A staff member who is not an administrator never acts on an administrator account.</summary>
+    protected async Task<bool> IsAdministratorOutOfReach(Customer customer) =>
+        !await groupService.IsAdmin(contextAccessor.WorkContext.CurrentCustomer) && await groupService.IsAdmin(customer);
 
     /// <summary>Store-only: forces StoreId/blanks Owner/VendorId/StaffStoreId/SeId/CustomerGroups
     /// on the posted model, ported from Store's original ApplyStoreConstraints. No-op for Admin
@@ -138,7 +140,7 @@ public abstract class BaseCustomerController(
     [PermissionAuthorizeAction(PermissionActionName.List)]
     [HttpPost]
     public async Task<IActionResult> CustomerList(DataSourceRequest command, CustomerListModel model,
-        string[] searchCustomerGroupIds, string[] searchCustomerTagIds)
+        string[] searchCustomerGroupIds, string[]? searchCustomerTagIds)
     {
         var groupIds = searchCustomerGroupIds;
         string[]? tagIds = searchCustomerTagIds;
@@ -213,8 +215,7 @@ public abstract class BaseCustomerController(
     [PermissionAuthorizeAction(PermissionActionName.Preview)]
     public async Task<IActionResult> Edit(string id)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         var model = new CustomerModel();
         await customerViewModelService.PrepareCustomerModel(model, customer, false);
@@ -227,8 +228,7 @@ public abstract class BaseCustomerController(
     [ArgumentNameFilter(KeyName = "save-continue", Argument = "continueEditing")]
     public async Task<IActionResult> Edit(CustomerModel model, bool continueEditing)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(model.Id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(model.Id)).TryGet(out var customer, out var denied)) return denied;
 
         await ApplyPostConstraints(model);
         CheckTwoFactorEnabledWarning(customer, model);
@@ -270,13 +270,18 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> Delete(string id)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         if (customer.Id == contextAccessor.WorkContext.CurrentCustomer.Id)
         {
             Error(translationService.GetResource("Admin.Customers.Customers.NoSelfDelete"));
             return RedirectToAction("List");
+        }
+
+        if (await IsAdministratorOutOfReach(customer))
+        {
+            Error("A non-admin user cannot delete an administrator");
+            return RedirectToAction("Edit", new { id = customer.Id });
         }
 
         try
@@ -306,8 +311,7 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> MarkVatNumberAsValid(string id)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         await CustomerService.UpdateUserField(customer, SystemCustomerFieldNames.VatNumberStatusId,
             (int)Grand.Domain.Tax.VatNumberStatus.Valid);
@@ -318,8 +322,7 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> MarkVatNumberAsInvalid(string id)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         await CustomerService.UpdateUserField(customer, SystemCustomerFieldNames.VatNumberStatusId,
             (int)Grand.Domain.Tax.VatNumberStatus.Invalid);
@@ -330,8 +333,7 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> SendWelcomeMessage(string id)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         await customerMessageProviderService.SendCustomerWelcomeMessage(customer, contextAccessor.StoreContext.CurrentStore,
             contextAccessor.WorkContext.WorkingLanguage.Id);
@@ -343,8 +345,7 @@ public abstract class BaseCustomerController(
     [HttpPost]
     public async Task<IActionResult> ReSendActivationMessage(string id)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(id)).TryGet(out var customer, out var denied)) return denied;
 
         await CustomerService.UpdateUserField(customer, SystemCustomerFieldNames.AccountActivationToken,
             Guid.NewGuid().ToString());
@@ -355,10 +356,10 @@ public abstract class BaseCustomerController(
     }
 
     [PermissionAuthorizeAction(PermissionActionName.Edit)]
+    [HttpPost]
     public async Task<IActionResult> SendEmail(CustomerModel.SendEmailModel model)
     {
-        var (customer, denied) = await LoadAuthorizedCustomer(model.Id);
-        if (customer is null) return denied!;
+        if (!(await LoadAuthorizedCustomer(model.Id)).TryGet(out var customer, out var denied)) return denied;
 
         try
         {
@@ -395,7 +396,7 @@ public abstract class BaseCustomerController(
     public async Task<IActionResult> ExternalAuthenticationDelete(string id, string customerId,
         [FromServices] IOidcLinkService linkService)
     {
-        var (customer, _) = await LoadAuthorizedCustomer(customerId);
+        var customer = (await LoadAuthorizedCustomer(customerId)).Entity;
         if (customer is null) throw new ArgumentException("No customer found with the specified id", nameof(customerId));
 
         if (!await linkService.Remove(customer, id))

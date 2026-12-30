@@ -47,7 +47,7 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
     ///     Host of the storefront request; links use it when it is one of the store's domains, else the primary domain
     /// </param>
     public virtual async Task<int> SendNewMerchandiseReturnStoreOwnerMessage(MerchandiseReturn merchandiseReturn,
-        Order order, string languageId, DomainHost host = null)
+        Order order, string? languageId, DomainHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(merchandiseReturn);
 
@@ -106,7 +106,7 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
     /// <param name="languageId">Message language identifier</param>
     /// <param name="statusNote">The note shown to the customer with the change</param>
     public virtual async Task<int> SendMerchandiseReturnStatusChangedCustomerMessage(
-        MerchandiseReturn merchandiseReturn, Order order, string languageId, string statusNote = null)
+        MerchandiseReturn merchandiseReturn, Order order, string? languageId, string? statusNote = null)
     {
         ArgumentNullException.ThrowIfNull(merchandiseReturn);
 
@@ -137,8 +137,8 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
         //event notification
         await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
 
-        var toEmail = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress.Email : customer.Email;
-        var toName = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress.FirstName : customer.GetFullName();
+        var toEmail = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress?.Email : customer.Email;
+        var toName = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress?.FirstName : customer.GetFullName();
         return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
             languageId, liquidObject,
             toEmail, toName,
@@ -155,7 +155,7 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
     ///     Host of the storefront request; links use it when it is one of the store's domains, else the primary domain
     /// </param>
     public virtual async Task<int> SendNewMerchandiseReturnCustomerMessage(MerchandiseReturn merchandiseReturn,
-        Order order, string languageId, DomainHost host = null)
+        Order order, string? languageId, DomainHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(merchandiseReturn);
 
@@ -182,11 +182,54 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
         //event notification
         await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
 
-        var toEmail = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress.Email : customer.Email;
-        var toName = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress.FirstName : customer.GetFullName();
+        var toEmail = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress?.Email : customer.Email;
+        var toName = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress?.FirstName : customer.GetFullName();
         return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
             languageId, liquidObject,
             toEmail, toName,
+            reference: Reference.MerchandiseReturn, objectId: merchandiseReturn.Id);
+    }
+
+    /// <summary>
+    ///     Sends the acknowledgement of a withdrawal from the contract to the address the withdrawal named
+    /// </summary>
+    /// <param name="merchandiseReturn">The return the withdrawal saved</param>
+    /// <param name="order">Order</param>
+    /// <param name="email">The order's address the withdrawal named for the acknowledgement</param>
+    /// <param name="languageId">Language identifier</param>
+    /// <param name="host">Host of the storefront request</param>
+    public virtual async Task<int> SendContractWithdrawalCustomerMessage(MerchandiseReturn merchandiseReturn,
+        Order order, string email, string? languageId, DomainHost? host = null)
+    {
+        ArgumentNullException.ThrowIfNull(merchandiseReturn);
+        ArgumentNullException.ThrowIfNull(order);
+
+        var store = await _messageLookupService.GetStore(order.StoreId);
+        var language = await _messageLookupService.EnsureLanguageIsActive(languageId, store.Id);
+
+        var messageTemplate =
+            await _messageLookupService.GetMessageTemplate(MessageTemplateNames.SendContractWithdrawalCustomerMessage,
+                store.Id);
+        if (messageTemplate == null)
+            return 0;
+
+        //email account
+        var emailAccount = await _messageLookupService.GetEmailAccountOfMessageTemplate(messageTemplate, language.Id);
+
+        var customer = await _mediator.Send(new GetCustomerByIdQuery { Id = merchandiseReturn.CustomerId });
+
+        host = store.LinkHost(host);
+        var builder = new LiquidObjectBuilder(_mediator);
+        builder.AddStoreTokens(store, language, emailAccount);
+        builder.AddCustomerTokensIfNotNull(customer, store, host, language);
+        builder.AddMerchandiseReturnTokens(merchandiseReturn, store, host, order, language);
+        var liquidObject = await builder.BuildAsync();
+        //event notification
+        await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
+
+        return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
+            language.Id, liquidObject,
+            email, order.BillingAddress?.FirstName,
             reference: Reference.MerchandiseReturn, objectId: merchandiseReturn.Id);
     }
 
@@ -226,8 +269,8 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
         //event notification
         await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
 
-        var toEmail = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress.Email : customer.Email;
-        var toName = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress.FirstName : customer.GetFullName();
+        var toEmail = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress?.Email : customer.Email;
+        var toName = string.IsNullOrEmpty(customer?.Email) ? order.BillingAddress?.FirstName : customer.GetFullName();
         return await _messageProviderService.SendNotification(messageTemplate, emailAccount,
             language.Id, liquidObject,
             toEmail, toName,
@@ -246,7 +289,7 @@ public class MerchandiseReturnMessageProviderService : IMerchandiseReturnMessage
     /// </param>
     public virtual async Task<int> SendNewMerchandiseReturnNoteAddedStoreOwnerMessage(
         MerchandiseReturn merchandiseReturn, MerchandiseReturnNote merchandiseReturnNote, Order order,
-        string languageId, DomainHost host = null)
+        string? languageId, DomainHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(merchandiseReturn);
         ArgumentNullException.ThrowIfNull(merchandiseReturnNote);

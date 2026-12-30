@@ -1,6 +1,6 @@
 ﻿<template v-if="PopupQuickViewVueModal.CompareProductsEnabled">
-    <a class="btn btn-secondary add-to-compare-list-button me-1" data-cart-action="compare" :data-product-id="PopupQuickViewVueModal.Id" data-bs-toggle="tooltip" data-bs-placement="bottom" title="@Loc["Products.Compare.AddToCompareList"]">
+    <button type="button" class="btn btn-secondary add-to-compare-list-button me-1" data-cart-action="compare" :data-product-id="PopupQuickViewVueModal.Id" data-bs-toggle="tooltip" data-bs-placement="bottom" title="@Loc["Products.Compare.AddToCompareList"]">
         <i class="b-icon bi bi-shuffle" aria-hidden="true"></i>
         <span class="visually-hidden">@Loc["Products.Compare.AddToCompareList"]</span>
-    </a>
+    </button>
 </template>

@@ -1,9 +1,11 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Brands;
+﻿using Grand.Business.Core.Extensions;
+using Grand.Business.Core.Interfaces.Catalog.Brands;
 using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Seo;
 using Grand.Business.Core.Interfaces.Storage;
 using Grand.Domain.Catalog;
+using Grand.Domain.Common;
 using Grand.Domain.Discounts;
 using Grand.Infrastructure;
 using Grand.Web.AdminShared.Extensions;
@@ -55,6 +57,13 @@ public class BrandViewModelService : IBrandViewModelService
 
     #endregion
 
+    /// <summary>
+    ///     The discounts the form lists and the save may change: those of the staff member's store, all of them for
+    ///     an administrator
+    /// </summary>
+    private Task<IList<Discount>> GetFormDiscounts() => _discountService.GetDiscountsQuery(DiscountType.AssignedToBrands,
+        _contextAccessor.WorkContext.CurrentCustomer.StaffStoreId);
+
     public virtual void PrepareSortOptionsModel(BrandModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -76,12 +85,11 @@ public class BrandViewModelService : IBrandViewModelService
     }
 
 
-    public virtual async Task PrepareDiscountModel(BrandModel model, Brand brand, bool excludeProperties)
+    public virtual async Task PrepareDiscountModel(BrandModel model, Brand? brand, bool excludeProperties)
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        model.AvailableDiscounts = (await _discountService
-                .GetDiscountsQuery(DiscountType.AssignedToBrands, _contextAccessor.WorkContext.CurrentCustomer.Id))
+        model.AvailableDiscounts = (await GetFormDiscounts())
             .Select(d => d.ToModel(_dateTimeService))
             .ToList();
 
@@ -91,8 +99,10 @@ public class BrandViewModelService : IBrandViewModelService
     public virtual async Task<Brand> InsertBrandModel(BrandModel model)
     {
         var brand = model.ToEntity();
+        //a picture is uploaded once the record is saved, so a new record never points at an existing one
+        brand.PictureId = "";
         //discounts
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToBrands);
+        var allDiscounts = await GetFormDiscounts();
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
                 brand.AppliedDiscounts.Add(discount.Id);
@@ -106,9 +116,6 @@ public class BrandViewModelService : IBrandViewModelService
         //search engine name
         await _seNameService.SaveSeName(brand);
 
-        //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(brand.PictureId, brand.Name);
-
         return brand;
     }
 
@@ -116,12 +123,13 @@ public class BrandViewModelService : IBrandViewModelService
     {
         var prevPictureId = brand.PictureId;
         brand = model.ToEntity(brand);
-        
+        brand.PictureId = await _pictureService.AcceptPictureId(brand.PictureId, prevPictureId, Reference.Brand, brand.Id);
+
         brand.Locales = await _seNameService.TranslationSeNameProperties(model.Locales, brand, x => x.Name);
         brand.SeName = await _seNameService.ValidateSeName(brand, model.SeName, brand.Name, true);
         
         //discounts
-        var allDiscounts = await _discountService.GetDiscountsQuery(DiscountType.AssignedToBrands);
+        var allDiscounts = await GetFormDiscounts();
         foreach (var discount in allDiscounts)
             if (model.SelectedDiscountIds != null && model.SelectedDiscountIds.Contains(discount.Id))
             {
@@ -143,15 +151,10 @@ public class BrandViewModelService : IBrandViewModelService
         await _seNameService.SaveSeName(brand);
 
         //delete an old picture (if deleted or updated)
-        if (!string.IsNullOrEmpty(prevPictureId) && prevPictureId != brand.PictureId)
-        {
-            var prevPicture = await _pictureService.GetPictureById(prevPictureId);
-            if (prevPicture != null)
-                await _pictureService.DeletePicture(prevPicture);
-        }
+        await _pictureService.DeleteReplacedPicture(prevPictureId, brand.PictureId, Reference.Brand, brand.Id);
 
         //update picture seo file name
-        await _pictureService.UpdatePictureSeoNames(brand.PictureId, brand.Name);
+        await _pictureService.UpdatePictureSeoName(brand.PictureId, Reference.Brand, brand.Id, brand.Name);
 
         return brand;
     }

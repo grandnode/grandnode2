@@ -1,0 +1,41 @@
+@model ContractWithdrawalModel
+@inject IPageHeadBuilder pagebuilder
+@{
+    Layout = "_SingleColumn";
+
+    //title
+    pagebuilder.AddTitleParts(Loc["MerchandiseReturns.Withdrawal"]);
+}
+@* the withdrawal from the contract, step one: the order is named by its number and e-mail address.
+   A visitor who may not open the order already gets the link to the summary by e-mail, and the same
+   answer whether an order matched or not *@
+<div class="page contract-withdrawal-page">
+    <h1 class="generalTitle h2">@Loc["MerchandiseReturns.Withdrawal"]</h1>
+    @if (!string.IsNullOrEmpty(Model.Result))
+    {
+        <div class="result alert alert-info mt-3">
+            @Model.Result
+        </div>
+    }
+    <form asp-route="ContractWithdrawal" method="post">
+        <div asp-validation-summary="All" class="message-error"></div>
+        <p>@Loc["MerchandiseReturns.Withdrawal.Intro"]</p>
+        <div class="form-group">
+            <label asp-for="OrderNumber" class="col-form-label">@Loc["MerchandiseReturns.Withdrawal.OrderNumber"]:</label>
+            <input asp-for="OrderNumber" class="form-control" inputmode="numeric" autocomplete="off" spellcheck="false" autofocus="autofocus"/>
+        </div>
+        <div class="form-group">
+            <label asp-for="Email" class="col-form-label">@Loc["MerchandiseReturns.Withdrawal.Email"]:</label>
+            <input asp-for="Email" class="form-control" type="email" autocomplete="email"/>
+        </div>
+        <div class="form-group">
+            <label asp-for="Name" class="col-form-label">@Loc["MerchandiseReturns.Withdrawal.Name"]:</label>
+            <input asp-for="Name" class="form-control" autocomplete="name"/>
+        </div>
+        <div class="row text-xs-center mt-3">
+            <div class="col-12">
+                <button type="submit" class="btn btn-secondary contract-withdrawal-button">@Loc["MerchandiseReturns.Withdrawal.Continue"]</button>
+            </div>
+        </div>
+    </form>
+</div>

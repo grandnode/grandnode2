@@ -2,7 +2,9 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Interfaces.Checkout.GiftVouchers;
 using Grand.Business.Core.Interfaces.Checkout.Orders;
+using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Checkout.Shipping;
+using Grand.Domain.Catalog;
 using Grand.Domain.Orders;
 using Grand.Domain.Shipping;
 using Grand.Mediator;
@@ -15,6 +17,8 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
     private readonly IInventoryManageService _inventoryManageService;
     private readonly IMediator _mediator;
     private readonly IOrderService _orderService;
+    private readonly IPaymentTransactionService _paymentTransactionService;
+    private readonly IProductReservationService _productReservationService;
     private readonly IProductService _productService;
     private readonly IShipmentService _shipmentService;
 
@@ -24,14 +28,18 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
         IShipmentService shipmentService,
         IProductService productService,
         IGiftVoucherService giftVoucherService,
-        IInventoryManageService inventoryManageService)
+        IInventoryManageService inventoryManageService,
+        IProductReservationService productReservationService,
+        IPaymentTransactionService paymentTransactionService)
     {
+        _paymentTransactionService = paymentTransactionService;
         _mediator = mediator;
         _orderService = orderService;
         _shipmentService = shipmentService;
         _productService = productService;
         _giftVoucherService = giftVoucherService;
         _inventoryManageService = inventoryManageService;
+        _productReservationService = productReservationService;
     }
 
     public async Task<(bool error, string message)> Handle(DeleteOrderItemCommand request,
@@ -97,6 +105,11 @@ public class DeleteOrderItemCommandHandler : IRequestHandler<DeleteOrderItemComm
         //request.Order.OrderTaxes
 
         await _orderService.UpdateOrder(request.Order);
+        await _paymentTransactionService.SyncAmountWithOrder(request.Order);
+
+        //the slots would stay booked by an item no order has; freed once the order is saved without it
+        if (product.ProductTypeId == ProductType.Reservation)
+            await _productReservationService.CancelReservationsByOrderItemId(request.OrderItem.Id);
 
         //check order status
         await _mediator.Send(new CheckOrderStatusCommand { Order = request.Order }, cancellationToken);

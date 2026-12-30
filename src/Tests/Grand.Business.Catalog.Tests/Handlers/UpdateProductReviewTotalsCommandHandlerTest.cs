@@ -23,8 +23,7 @@ public class UpdateProductReviewTotalsCommandHandlerTest
     private UpdateProductReviewTotalsCommandHandler _updateProductReviewTotalsCommandHandler;
 
 
-    [TestInitialize]
-    public void Init()
+    public UpdateProductReviewTotalsCommandHandlerTest()
     {
         var reviews = new List<ProductReview> {
             new() { Id = "1", ReplyText = "text1" },
@@ -60,7 +59,8 @@ public class UpdateProductReviewTotalsCommandHandlerTest
     [TestMethod]
     public async Task InsertProduct_NullArgument_ThrowException()
     {
-        var request = new UpdateProductReviewTotalsCommand();
+        //null! only here: the handler's guard against a caller outside nullable checking is what is tested
+        var request = new UpdateProductReviewTotalsCommand { Product = null! };
 
         await Assert.ThrowsExactlyAsync<ArgumentNullException>(
             async () => await _updateProductReviewTotalsCommandHandler.Handle(request, default));

@@ -37,7 +37,6 @@ public class WidgetsFacebookPixelController : BaseAdminPluginController
             PixelScript = facebookPixelSettings.PixelScript,
             AddToCartScript = facebookPixelSettings.AddToCartScript,
             DetailsOrderScript = facebookPixelSettings.DetailsOrderScript,
-            AllowToDisableConsentCookie = facebookPixelSettings.AllowToDisableConsentCookie,
             ConsentName = facebookPixelSettings.ConsentName,
             ConsentDescription = facebookPixelSettings.ConsentDescription,
             ConsentDefaultState = facebookPixelSettings.ConsentDefaultState
@@ -58,7 +57,6 @@ public class WidgetsFacebookPixelController : BaseAdminPluginController
         facebookPixelSettings.PixelScript = model.PixelScript;
         facebookPixelSettings.AddToCartScript = model.AddToCartScript;
         facebookPixelSettings.DetailsOrderScript = model.DetailsOrderScript;
-        facebookPixelSettings.AllowToDisableConsentCookie = model.AllowToDisableConsentCookie;
         facebookPixelSettings.ConsentName = model.ConsentName;
         facebookPixelSettings.ConsentDescription = model.ConsentDescription;
         facebookPixelSettings.ConsentDefaultState = model.ConsentDefaultState;

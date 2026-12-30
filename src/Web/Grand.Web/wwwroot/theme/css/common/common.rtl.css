@@ -1,7 +1,7 @@
 ﻿/* commons */
 
 a {
-    color: #17a2b8;
+    color: var(--grand-accent-text);
 }
 a:hover {
     color: #02899C;
@@ -217,7 +217,7 @@ validation-provider .field-validation-error {
     width: 46px;
     height: 46px;
     font-size: 24px;
-    background: #17a2b8;
+    background: #06697c;
     border-radius: 100%;
     z-index: 1039;
     cursor: pointer;
@@ -290,7 +290,7 @@ select option:disabled {
     z-index: 3;
 }
 .modal-close:hover, .modal-close:focus, .modal-close:not(:disabled):not(.disabled):active {
-    color: #17a2b8;
+    color: var(--grand-accent-text);
     background-color: transparent;
     border-color: transparent;
     box-shadow: none !important;
@@ -627,7 +627,7 @@ dl, ol, ul {
     z-index: 3;
 }
 .modal-close:hover, .modal-close:focus, .modal-close:not(:disabled):not(.disabled):active {
-    color: #17a2b8;
+    color: var(--grand-accent-text);
     background-color: transparent;
     border-color: transparent;
     box-shadow: none !important;
@@ -688,7 +688,7 @@ dl, ol, ul {
     margin: 0 0 15px 0;
 }
 .quick-view-overview .actual-price {
-    color: #1FB0C7;
+    color: var(--grand-accent-text);
     font-size: 28px;
     font-weight: 700;
     line-height: 1;
@@ -698,7 +698,7 @@ dl, ol, ul {
     font-size: 22px;
 }
 .quick-view-overview .old-price {
-    color: #999;
+    color: var(--grand-muted-text);
     font-size: 18px;
     font-weight: 400;
     text-decoration: line-through;
@@ -918,7 +918,7 @@ input:checked ~ .color-container .color::before {
     border-radius: 0;
 }
 #search-box .input-group .search-box-button {
-    color: #1FB0C7;
+    color: var(--grand-accent-text);
 }
 #search-box .input-group .search-box-button:hover {
     color: #117a8b;
@@ -950,7 +950,7 @@ input:checked ~ .color-container .color::before {
 }
 #search-box .modal-body .search-box-text:focus {
     box-shadow: none;
-    border-color: #1FB0C7;
+    border-color: var(--grand-accent-text);
 }
 #voiceSearchButton, .search-box-button {
     font-size: 28px;
@@ -1085,7 +1085,7 @@ input:checked ~ .color-container .color::before {
 }
 .advanced-search-results .price {
     width: 100%;
-    color: #17a2b8;
+    color: var(--grand-accent-text);
     font-size: 16px;
     font-weight: 500;
     line-height: 1;
@@ -1245,14 +1245,14 @@ input:checked ~ .color-container .color::before {
     flex-wrap: wrap;
 }
 .product-box .actual-price {
-    color: #17a2b8;
+    color: var(--grand-accent-text);
     font-size: 18px;
     font-weight: 500;
     line-height: 1;
 }
 .product-box .old-price {
     margin: 0 5px 0 0;
-    color: #999;
+    color: var(--grand-muted-text);
     font-size: 16px;
     font-weight: 400;
     text-decoration: line-through;
@@ -1699,11 +1699,11 @@ footer .list-group-item span:last-child {
     margin-top: 0;
     margin-left: 6px;
     cursor: pointer;
-    border-color: #1FB0C7;
+    border-color: var(--grand-accent-text);
 }
 .contrast-switch .form-check-input:checked {
-    background-color: #1FB0C7;
-    border-color: #1FB0C7;
+    background-color: var(--grand-accent-text);
+    border-color: var(--grand-accent-text);
 }
 .contrast-switch .form-check-input:focus {
     box-shadow: none;
@@ -1744,7 +1744,7 @@ footer .list-group-item span:last-child {
     color: #fff;
 }
 [dark-theme="true"] .text-info {
-    color: #1FB0C7 !important;
+    color: var(--grand-accent-text) !important;
 }
 [dark-theme="true"] a.text-info:focus, [dark-theme="true"] a.text-info:hover {
     color: #42C0D1 !important;
@@ -1776,7 +1776,7 @@ footer .list-group-item span:last-child {
     color: #fff;
     border-color: #666;
 }
-[dark-theme="true"] .btn-danger, [dark-theme="true"] .btn-outline-info, [dark-theme="true"] .btn-info, [dark-theme="true"] .table-hover tbody tr:hover {
+[dark-theme="true"] .btn-danger, [dark-theme="true"] .btn-outline-info, [dark-theme="true"] .table-hover tbody tr:hover {
     color: #fff;
 }
  
@@ -1800,7 +1800,12 @@ footer .list-group-item span:last-child {
     background: #2d3133;
 }
 [dark-theme="true"] a {
-    color: #1FB0C7;
+    color: var(--grand-accent-text);
+}
+/* an info button that is a link keeps the button's dark text, not the link teal above
+   (teal on the info background was 1.1:1); the other variants have dark rules of their own */
+[dark-theme="true"] a.btn-info {
+    color: var(--bs-btn-color);
 }
 [dark-theme="true"] footer .list-group-item-action:focus, [dark-theme="true"] footer .list-group-item-action:hover {
     color: #42C0D1;
@@ -1956,4 +1961,101 @@ footer .list-group-item span:last-child {
 #ModalQuickView .related-products-grid > .row {
     margin-left: 0;
     margin-right: 0;
+}
+
+/*
+    Visible keyboard focus (WCAG 2.4.7). Several component rules here and in Bootstrap
+    remove the outline or replace it with a faint 25% box-shadow; this one ring wins over
+    all of them, for keyboard focus only (:focus-visible), in every theme - Modern and
+    Nordic load this file too. The offset keeps it visible around dark buttons, and the
+    colour has at least 3:1 against both the light and the dark page background.
+*/
+:root {
+    --grand-focus-ring: #0b57d0;
+    /* teal for text and control borders (WCAG 1.4.3, 1.4.11): 6.3:1 on white, 4.9:1 on
+       Nordic's tinted surface; a light teal on the dark page and cards (7.6:1, 5.4:1) */
+    --grand-accent-text: #06697c;
+    /* secondary text - old prices, cart item attributes: 5.5:1 on the light and tinted
+       surfaces, 8:1 on the dark one */
+    --grand-muted-text: #5c636a;
+}
+[dark-theme="true"] {
+    --grand-focus-ring: #8ab4f8;
+    --grand-accent-text: #4cc3d6;
+    --grand-muted-text: #adb5bd;
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+    outline: 2px solid var(--grand-focus-ring) !important;
+    outline-offset: 2px;
+}
+
+/*
+    Text contrast (WCAG 1.4.3). Bootstrap's info colour #0dcaf0 is 1.9:1 on white, and the
+    theme's teal #1fb0c7 2.6:1; as text, and as the outline-info buttons' text and border,
+    the light theme uses #06697c instead: 6.3:1 on white, 4.9:1 on Nordic's tinted surface.
+    The dark theme gets the lighter teal of --grand-accent-text instead.
+*/
+/* Bootstrap's success green #198754 is 2.9:1 on the dark background; its own dark-mode shade */
+[dark-theme="true"] .text-success {
+    color: #75b798 !important;
+}
+html:not([dark-theme="true"]) .text-info {
+    color: #06697c !important;
+}
+html:not([dark-theme="true"]) .btn-outline-info {
+    --bs-btn-color: #06697c;
+    --bs-btn-border-color: #06697c;
+    --bs-btn-hover-bg: #06697c;
+    --bs-btn-hover-border-color: #06697c;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-active-bg: #06697c;
+    --bs-btn-active-border-color: #06697c;
+    --bs-btn-active-color: #fff;
+}
+
+/*
+    Reduced motion (WCAG 2.3.3, and the spirit of 2.2.2): a visitor who asked the system
+    for less motion gets no animations, transitions or smooth scrolling - fades, slides,
+    the animate.css entrances and the loader spin all stop at their end state.
+*/
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/*
+    White text on Bootstrap's info background (#0dcaf0) is 1.95:1 - the newsletter box,
+    the knowledgebase result card and the mobile menu's "show category" link; they sit on
+    the darker teal instead (6.3:1). Modern restyles the newsletter box after this file.
+*/
+.newsletter.bg-info,
+.card.bg-info.text-white,
+.sub-cat-name-container > a.bg-info {
+    background-color: #06697c !important;
+}
+
+/*
+    Controls that were <a> elements without an href - never in the tab order - are
+    buttons now (WCAG 2.1.1). .link-button takes the browser's button look off them;
+    :where() keeps it at zero specificity, so each component's own rules still win.
+*/
+:where(.link-button) {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
 }

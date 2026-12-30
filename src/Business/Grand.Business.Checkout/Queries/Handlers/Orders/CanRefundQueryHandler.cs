@@ -19,10 +19,18 @@ public class CanRefundQueryHandler : IRequestHandler<CanRefundQuery, bool>
         var paymentTransaction = request.PaymentTransaction;
         ArgumentNullException.ThrowIfNull(paymentTransaction);
 
+        //the gateway may have done it already: it waits until someone checked the payment at the gateway
+        if (paymentTransaction.GatewayCheckRequired)
+            return false;
+
         if (paymentTransaction.TransactionAmount == 0)
             return false;
 
         if (paymentTransaction.RefundedAmount > 0)
+            return false;
+
+        //the refund gives back what was paid, so nothing paid leaves nothing to refund
+        if (paymentTransaction.PaidAmount <= 0)
             return false;
 
         //if (order.OrderStatus == OrderStatus.Cancelled)

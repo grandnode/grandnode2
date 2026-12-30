@@ -13,8 +13,7 @@ public class CanDeletePaymentTransactionQueryHandlerTests
     private CanDeletePaymentTransactionQueryHandler _handler;
     private LiteDBRepositoryMock<Order> _orders;
 
-    [TestInitialize]
-    public void Init()
+    public CanDeletePaymentTransactionQueryHandlerTests()
     {
         _orders = new LiteDBRepositoryMock<Order>();
         _handler = new CanDeletePaymentTransactionQueryHandler(_orders);
@@ -105,6 +104,18 @@ public class CanDeletePaymentTransactionQueryHandlerTests
     }
 
     [TestMethod]
+    public async Task GatewayCheckRequired_CannotDeleteUntilItIsConfirmed()
+    {
+        var paymentTransaction = Abandoned();
+        paymentTransaction.Temp = false;
+        paymentTransaction.GatewayCheckRequired = true;
+        Assert.IsFalse(await Handle(paymentTransaction));
+
+        paymentTransaction.GatewayCheckRequired = false;
+        Assert.IsTrue(await Handle(paymentTransaction));
+    }
+
+    [TestMethod]
     public async Task CheckoutStillInProgress_CannotDelete()
     {
         var created = Abandoned();
@@ -131,6 +142,6 @@ public class CanDeletePaymentTransactionQueryHandlerTests
     [TestMethod]
     public async Task NullTransaction_Throws()
     {
-        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => Handle(null));
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => Handle(null!));
     }
 }

@@ -111,6 +111,9 @@ public class ShippingPointController : BaseShippingController
     public async Task<IActionResult> Edit(string id)
     {
         var shippingPoints = await _shippingPointService.GetStoreShippingPointById(id);
+        if (shippingPoints == null)
+            return RedirectToAction("Configure");
+
         var model = shippingPoints.ToModel();
         await PrepareShippingPointModel(model);
         return View(model);
@@ -120,6 +123,10 @@ public class ShippingPointController : BaseShippingController
     [AutoValidateAntiforgeryToken]
     public async Task<IActionResult> Edit(ShippingPointModel model)
     {
+        //a point deleted meanwhile, or an unknown id: nothing to save, as in the Store area
+        if (await _shippingPointService.GetStoreShippingPointById(model.Id) == null)
+            return RedirectToAction("Configure");
+
         if (ModelState.IsValid)
         {
             var shippingPoint = model.ToEntity();
@@ -140,7 +147,8 @@ public class ShippingPointController : BaseShippingController
     public async Task<IActionResult> Delete(string id)
     {
         var model = await _shippingPointService.GetStoreShippingPointById(id);
-        await _shippingPointService.DeleteStoreShippingPoint(model);
+        if (model != null)
+            await _shippingPointService.DeleteStoreShippingPoint(model);
 
         return new JsonResult("");
     }

@@ -12,6 +12,7 @@ public class StateChangingActionVerbTests
     [TestMethod]
     [DataRow(typeof(OrderController), nameof(OrderController.CancelOrder))]
     [DataRow(typeof(ShoppingCartController), nameof(ShoppingCartController.ClearCart))]
+    [DataRow(typeof(CourseController), nameof(CourseController.Approved))]
     public void Action_AcceptsPostOnly(Type controller, string action)
     {
         var method = controller.GetMethod(action, BindingFlags.Public | BindingFlags.Instance)!;

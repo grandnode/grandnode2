@@ -105,6 +105,13 @@ public class OrderSettings : ISettings
     public bool AllowGuestOrderAccess { get; set; }
 
     /// <summary>
+    ///     Gets or sets a value indicating whether the storefront offers the withdrawal from the contract: the footer link
+    ///     and the form. Independent of MerchandiseReturnsEnabled, though the return period and products that cannot be
+    ///     returned still apply. New stores offer it; existing ones keep the setting's default
+    /// </summary>
+    public bool ContractWithdrawalEnabled { get; set; }
+
+    /// <summary>
     ///     Gets or sets a number of days that the Merchandise Return Link will be available for customers after order placing.
     /// </summary>
     public int NumberOfDaysMerchandiseReturnAvailable { get; set; }

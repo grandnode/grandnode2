@@ -1,4 +1,5 @@
 using System.Linq;
+using Grand.Domain.Permissions;
 using Grand.Web.Admin.Controllers;
 using Grand.Web.AdminShared.Controllers;
 using Grand.Web.Common.Filters;
@@ -39,5 +40,14 @@ public class TaxControllerAttributeTests
     {
         var attr = typeof(TaxController).GetCustomAttributes(typeof(AuthorizeMenuAttribute), inherit: false);
         Assert.AreEqual(1, attr.Length);
+    }
+
+    [TestMethod]
+    public void MarkAsPrimaryProvider_RequiresEditPermission()
+    {
+        var attr = typeof(TaxController).GetMethod(nameof(TaxController.MarkAsPrimaryProvider))!
+            .GetCustomAttributes(typeof(PermissionAuthorizeActionAttribute), inherit: false)
+            .Cast<PermissionAuthorizeActionAttribute>().Single();
+        Assert.AreEqual(PermissionActionName.Edit, attr.PermissionAction);
     }
 }

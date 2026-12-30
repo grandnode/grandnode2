@@ -5,6 +5,7 @@ using Grand.Domain;
 using Grand.Domain.Orders;
 using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
+using System.Security.Cryptography;
 
 namespace Grand.Business.Checkout.Services.GiftVouchers;
 
@@ -13,6 +14,11 @@ namespace Grand.Business.Checkout.Services.GiftVouchers;
 /// </summary>
 public class GiftVoucherService : IGiftVoucherService
 {
+    /// <summary>
+    ///     Length of a generated code: 64 random bits
+    /// </summary>
+    private const int GiftVoucherCodeLength = 16;
+
     #region Ctor
 
     /// <summary>
@@ -46,7 +52,7 @@ public class GiftVoucherService : IGiftVoucherService
     /// </summary>
     /// <param name="giftVoucherId">Gift voucher identifier</param>
     /// <returns>Gift voucher entry</returns>
-    public virtual Task<GiftVoucher> GetGiftVoucherById(string giftVoucherId)
+    public virtual Task<GiftVoucher?> GetGiftVoucherById(string? giftVoucherId)
     {
         return _giftVoucherRepository.GetByIdAsync(giftVoucherId);
     }
@@ -66,14 +72,14 @@ public class GiftVoucherService : IGiftVoucherService
     /// <returns>Gift vouchers</returns>
     public virtual async Task<IPagedList<GiftVoucher>> GetAllGiftVouchers(string purchasedWithOrderItemId = "",
         DateTime? createdFromUtc = null, DateTime? createdToUtc = null,
-        bool? isGiftVoucherActivated = null, string giftVoucherCouponCode = null,
-        string recipientName = null,
+        bool? isGiftVoucherActivated = null, string? giftVoucherCouponCode = null,
+        string? recipientName = null,
         int pageIndex = 0, int pageSize = int.MaxValue, string storeId = "")
     {
         var model = new GetGiftVoucherQuery {
             CreatedFromUtc = createdFromUtc,
             CreatedToUtc = createdToUtc,
-            Code = giftVoucherCouponCode,
+            Code = giftVoucherCouponCode ?? "",
             IsGiftVoucherActivated = isGiftVoucherActivated,
             PageIndex = pageIndex,
             PageSize = pageSize,
@@ -209,7 +215,8 @@ public class GiftVoucherService : IGiftVoucherService
     /// <returns>Result</returns>
     public virtual string GenerateGiftVoucherCode()
     {
-        return Guid.NewGuid().ToString()[..8];
+        //the code alone spends the voucher, so it must not be guessable; lower case, as codes are stored
+        return RandomNumberGenerator.GetHexString(GiftVoucherCodeLength, true);
     }
 
     private static string LockKey(string giftVoucherId)

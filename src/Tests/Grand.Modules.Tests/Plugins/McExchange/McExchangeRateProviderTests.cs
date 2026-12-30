@@ -2,6 +2,7 @@ using ExchangeRate.McExchange;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using System.Net;
+using System.Xml;
 
 namespace Grand.Modules.Tests.Plugins.McExchange;
 
@@ -37,10 +38,15 @@ public class McExchangeRateProviderTests
         </ArrayOfExchangeRatesTable>
         """;
 
-    private sealed class StubHandler(Func<CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    private sealed class StubHandler(Func<CancellationToken, Task<HttpResponseMessage>> answer,
+        Action<HttpRequestMessage>? onRequest = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
-            CancellationToken cancellationToken) => answer(cancellationToken);
+            CancellationToken cancellationToken)
+        {
+            onRequest?.Invoke(request);
+            return answer(cancellationToken);
+        }
     }
 
     private static McExchangeRateProvider Provider(HttpMessageHandler handler)
@@ -88,5 +94,33 @@ public class McExchangeRateProviderTests
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             provider.GetCurrencyLiveRates(currencyCode, cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [TestMethod]
+    [DataRow("EUR")]
+    [DataRow("PLN")]
+    public async Task GetCurrencyLiveRates_RequestsHttps(string currencyCode)
+    {
+        Uri? requested = null;
+        var handler = new StubHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(currencyCode == "EUR" ? EcbXml : NbpXml) }), r => requested = r.RequestUri);
+
+        await Provider(handler).GetCurrencyLiveRates(currencyCode);
+
+        Assert.IsNotNull(requested);
+        Assert.AreEqual(Uri.UriSchemeHttps, requested.Scheme);
+    }
+
+    [TestMethod]
+    [DataRow("EUR")]
+    [DataRow("PLN")]
+    public async Task GetCurrencyLiveRates_ResponseWithDtd_IsRejected(string currencyCode)
+    {
+        var xml = (currencyCode == "EUR" ? EcbXml : NbpXml)
+            .Replace("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "")
+            .Replace("<?xml version=\"1.0\" encoding=\"utf-8\"?>", "");
+        xml = "<!DOCTYPE root [<!ENTITY e \"x\">]>" + xml.TrimStart();
+
+        await Assert.ThrowsAsync<XmlException>(() => Provider(Answer(xml)).GetCurrencyLiveRates(currencyCode));
     }
 }

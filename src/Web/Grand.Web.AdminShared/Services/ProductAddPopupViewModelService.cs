@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Interfaces.Customers;
+using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Catalog;
 using Grand.Web.AdminShared.Extensions.Mapping;
 using Grand.Web.AdminShared.Interfaces;
@@ -80,6 +81,24 @@ public class ProductAddPopupViewModelService(
         var products = await productService.PrepareProductList(model.SearchCategoryId, model.SearchBrandId,
             model.SearchCollectionId, model.SearchStoreId, scope.DefaultVendorId ?? model.SearchVendorId, model.SearchProductTypeId,
             model.SearchProductName, pageIndex, pageSize);
+        return (products.Select(x => x.ToModel(dateTimeService)).ToList(), products.TotalCount);
+    }
+
+    public virtual async Task<(IList<ProductModel> products, int totalCount)> PrepareBundleComponentModel(
+        ProductModel.AddBundleProductModel model, int pageIndex, int pageSize)
+    {
+        // a bundle holds simple products only (Product.CanBeBundleComponent). PrepareProductList reads
+        // product type 0 as "all types", so the search gets the type directly; scoped like PrepareProductModel.
+        var products = (await productService.SearchProducts(
+            access: CatalogAccess.IncludingHidden(model.SearchStoreId),
+            categoryIds: string.IsNullOrEmpty(model.SearchCategoryId) ? [] : [model.SearchCategoryId],
+            brandId: model.SearchBrandId,
+            collectionId: model.SearchCollectionId,
+            vendorId: scope.DefaultVendorId ?? model.SearchVendorId,
+            productType: ProductType.SimpleProduct,
+            keywords: model.SearchProductName,
+            pageIndex: pageIndex - 1,
+            pageSize: pageSize)).products;
         return (products.Select(x => x.ToModel(dateTimeService)).ToList(), products.TotalCount);
     }
 

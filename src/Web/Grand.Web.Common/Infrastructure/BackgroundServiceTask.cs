@@ -24,7 +24,7 @@ public class BackgroundServiceTask : BackgroundService
     private readonly string Name;
 
     public BackgroundServiceTask(string name, IServiceProvider serviceProvider)
-        : this(name, serviceProvider, LeaseRenewInterval)
+        : this(name, serviceProvider, ScheduleTaskLease.RenewInterval)
     {
     }
 
@@ -34,13 +34,8 @@ public class BackgroundServiceTask : BackgroundService
         Name = name;
         _serviceProvider = serviceProvider;
         _leaseRenewInterval = leaseRenewInterval;
-        _leaseDuration = leaseDuration ?? LeaseDuration;
+        _leaseDuration = leaseDuration ?? ScheduleTaskLease.Duration;
     }
-
-    //how long a claimed run blocks other instances; the running instance renews it while the
-    //task executes, so it only runs out when that instance dies without finishing the run
-    internal static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
-    internal static readonly TimeSpan LeaseRenewInterval = TimeSpan.FromMinutes(1);
 
     internal enum ScheduleAction
     {
@@ -65,7 +60,7 @@ public class BackgroundServiceTask : BackgroundService
     /// <param name="machineName">Name of the machine (container hostname, pod name)</param>
     /// <param name="instanceName">Configured Application:InstanceName, empty when not set</param>
     /// <param name="utcNow">Current time</param>
-    internal static ScheduleDecision Decide(ScheduleTask task, string machineName, string instanceName,
+    internal static ScheduleDecision Decide(ScheduleTask? task, string machineName, string? instanceName,
         DateTime utcNow)
     {
         if (task == null)
@@ -99,7 +94,7 @@ public class BackgroundServiceTask : BackgroundService
     /// change on every deployment, so the configured instance name is accepted too - and it can be
     /// shared by several instances, which then compete for the run like unpinned ones.
     /// </summary>
-    private static bool IsPinnedToThisInstance(string leasedByMachineName, string machineName, string instanceName)
+    private static bool IsPinnedToThisInstance(string? leasedByMachineName, string machineName, string? instanceName)
     {
         if (string.IsNullOrEmpty(leasedByMachineName))
             return true;
@@ -113,7 +108,7 @@ public class BackgroundServiceTask : BackgroundService
     {
         //resolved once from the root provider (not the per-iteration scope) so it also
         //survives to log failures raised before/around a scope, e.g. in the outer catch
-        var logger = _serviceProvider.GetService<ILogger<BackgroundServiceTask>>();
+        var logger = _serviceProvider.GetRequiredService<ILogger<BackgroundServiceTask>>();
         var instanceName = _serviceProvider.GetService<AppConfig>()?.InstanceName;
 
         while (!stoppingToken.IsCancellationRequested)
@@ -121,7 +116,7 @@ public class BackgroundServiceTask : BackgroundService
             {
                 using var scope = _serviceProvider.CreateScope();
                 var serviceProvider = scope.ServiceProvider;
-                var scheduleTaskService = serviceProvider.GetService<IScheduleTaskService>();
+                var scheduleTaskService = serviceProvider.GetRequiredService<IScheduleTaskService>();
                 var task = await scheduleTaskService.GetTaskByName(Name);
                 var decision = Decide(task, Environment.MachineName, instanceName, DateTime.UtcNow);
 
@@ -172,7 +167,9 @@ public class BackgroundServiceTask : BackgroundService
                 //keeps other instances off the task while it runs, even past its next due time.
                 //Its token is also the task's: cancelled on shutdown and when the lease is lost
                 using var leaseCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                var leaseRenewal = RenewLease(task.Id, runStartUtc.Add(_leaseDuration), logger, leaseCts);
+                var leaseRenewal = ScheduleTaskLease.Renew(_serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                    task.Id, Name, InstanceId, runStartUtc.Add(_leaseDuration), _leaseDuration, _leaseRenewInterval,
+                    logger, leaseCts);
                 try
                 {
                     //assign current customer (background task) / current store (from task).
@@ -234,50 +231,6 @@ public class BackgroundServiceTask : BackgroundService
             logger.LogError("Type {TaskName} is not registered", Name);
             await scheduleTaskService.UpdateTask(task);
         }
-    }
-
-    /// <summary>
-    /// Extends the lease of the claimed run until cancelled. Uses its own scope: it runs alongside
-    /// the task, which keeps using the iteration's scope. A renewal that throws is only logged - the
-    /// lease is several renewals long. The run is cancelled when another instance holds the lease,
-    /// or when renewals kept failing and the next one would come too late: once the lease runs out
-    /// another instance may claim the task, and the two must not run side by side.
-    /// </summary>
-    private async Task RenewLease(string taskId, DateTime leasedUntilUtc, ILogger logger,
-        CancellationTokenSource leaseCts)
-    {
-        var cancellationToken = leaseCts.Token;
-        while (!cancellationToken.IsCancellationRequested)
-            try
-            {
-                await Task.Delay(_leaseRenewInterval, cancellationToken);
-
-                using var scope = _serviceProvider.CreateScope();
-                var scheduleTaskService = scope.ServiceProvider.GetRequiredService<IScheduleTaskService>();
-                var renewedUntilUtc = DateTime.UtcNow.Add(_leaseDuration);
-                if (await scheduleTaskService.RenewTaskLease(taskId, InstanceId, renewedUntilUtc))
-                {
-                    leasedUntilUtc = renewedUntilUtc;
-                }
-                else
-                {
-                    logger.LogWarning("Task {TaskName} lost its lease to another instance", Name);
-                    await leaseCts.CancelAsync();
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                //the run has ended
-            }
-            catch (Exception exc)
-            {
-                logger.LogWarning(exc, "Could not renew the lease of task {TaskName}", Name);
-                //stop while the lease still holds, not once it has run out: the task only notices
-                //between units of work, and until then another instance could already be running it.
-                //A renewal whose outcome is unknown counts as failed - stopping early is the safe side
-                if (DateTime.UtcNow.Add(_leaseRenewInterval) >= leasedUntilUtc)
-                    await leaseCts.CancelAsync();
-            }
     }
 
     private static async Task<(IStoreContext storeContext, IWorkContext workContext)> InitializeContext(

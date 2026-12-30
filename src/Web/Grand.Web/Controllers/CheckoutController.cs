@@ -118,6 +118,9 @@ public class CheckoutController : BasePublicController
         foreach (var sci in cart)
         {
             var product = await _productService.GetProductById(sci.ProductId);
+            //a line of a product deleted meanwhile cannot be checked out
+            if (product == null)
+                return RedirectToRoute("ShoppingCart");
             var sciWarnings =
                 await _shoppingCartValidator.GetShoppingCartItemWarnings(customer, sci, product,
                     new ShoppingCartValidatorOptions(), _contextAccessor.WorkContext.WorkingLanguage);
@@ -159,6 +162,9 @@ public class CheckoutController : BasePublicController
         foreach (var sci in cart)
         {
             var product = await _productService.GetProductById(sci.ProductId);
+            //a line of a product deleted meanwhile cannot be checked out
+            if (product == null)
+                return RedirectToRoute("ShoppingCart");
             var sciWarnings = await _shoppingCartValidator.GetShoppingCartItemWarnings(_contextAccessor.WorkContext.CurrentCustomer,
                 sci, product, new ShoppingCartValidatorOptions(), _contextAccessor.WorkContext.WorkingLanguage);
             if (sciWarnings.Any())
@@ -424,6 +430,10 @@ public class CheckoutController : BasePublicController
                     _contextAccessor.WorkContext.CurrentCustomer.ShippingAddress = address;
                     await _customerService.UpdateShippingAddress(address, _contextAccessor.WorkContext.CurrentCustomer.Id);
                 }
+
+                //the shipping method and its rate were chosen for the previous address (or a pickup point)
+                await _customerService.ResetCheckoutData(_contextAccessor.WorkContext.CurrentCustomer,
+                    _contextAccessor.StoreContext.CurrentStore.Id, clearLoyaltyPoints: false, clearPayment: false);
             }
 
             if (model.BillToTheSameAddress && !model.PickUpInStore &&
@@ -432,8 +442,6 @@ public class CheckoutController : BasePublicController
                 _contextAccessor.WorkContext.CurrentCustomer.BillingAddress = _contextAccessor.WorkContext.CurrentCustomer.ShippingAddress;
                 await _customerService.UpdateBillingAddress(_contextAccessor.WorkContext.CurrentCustomer.BillingAddress,
                     _contextAccessor.WorkContext.CurrentCustomer.Id);
-                await _customerService.UpdateUserField<ShippingOption>(_contextAccessor.WorkContext.CurrentCustomer,
-                    SystemCustomerFieldNames.SelectedShippingOption, null, _contextAccessor.StoreContext.CurrentStore.Id);
                 return await LoadStepAfterBillingAddress(cart);
             }
 
@@ -498,7 +506,10 @@ public class CheckoutController : BasePublicController
                 "", store.Id);
 
             //validate customer's input
-            var warnings = (await ValidateShippingForm(model)).ToList();
+            var shippingMethod =
+                _shippingService.LoadShippingRateCalculationProviderBySystemName(shippingRateProviderSystemName)
+                ?? throw new Exception("Shipping method is not selected");
+            var warnings = (await shippingMethod.ValidateShippingForm(model.ShippingOption, model.Data)).ToList();
 
             //find it
             //performance optimization. try cache first
@@ -513,8 +524,7 @@ public class CheckoutController : BasePublicController
             else
                 //loaded cached results. filter result by a chosen Shipping rate  method
                 shippingOptions = shippingOptions.Where(so =>
-                        so.ShippingRateProviderSystemName.Equals(shippingRateProviderSystemName,
-                            StringComparison.OrdinalIgnoreCase))
+                        string.Equals(so.ShippingRateProviderSystemName, shippingRateProviderSystemName, StringComparison.OrdinalIgnoreCase))
                     .ToList();
 
             var shippingOption = shippingOptions
@@ -544,7 +554,11 @@ public class CheckoutController : BasePublicController
     [HttpGet]
     public virtual async Task<IActionResult> GetShippingFormPartialView(string shippingOption)
     {
-        var routeName = await GetShippingComputation(shippingOption).GetControllerRouteName();
+        var shippingMethod = GetShippingComputation(shippingOption);
+        if (shippingMethod == null)
+            return Content("");
+
+        var routeName = await shippingMethod.GetControllerRouteName();
         if (string.IsNullOrEmpty(routeName))
             return Content("");
 
@@ -688,7 +702,7 @@ public class CheckoutController : BasePublicController
         if (await _groupService.IsGuest(_contextAccessor.WorkContext.CurrentCustomer) && !_orderSettings.AnonymousCheckoutAllowed(_oidcLoginConfig))
             return Challenge();
 
-        Order order = null;
+        Order? order = null;
         if (!string.IsNullOrEmpty(orderId)) order = await _orderService.GetOrderById(orderId);
 
         order ??= (await _orderService.SearchOrders(_contextAccessor.StoreContext.CurrentStore.Id,
@@ -741,11 +755,11 @@ public class CheckoutController : BasePublicController
             });
             if (placeOrderResult.Success)
             {
+                var paymentTransaction = placeOrderResult.PaymentTransaction;
                 var paymentMethod =
-                    _paymentService.LoadPaymentMethodBySystemName(placeOrderResult.PaymentTransaction
-                        .PaymentMethodSystemName);
-                if (paymentMethod == null)
-                    //payment method could be null if order total is 0
+                    _paymentService.LoadPaymentMethodBySystemName(paymentTransaction?.PaymentMethodSystemName);
+                if (paymentMethod == null || paymentTransaction == null)
+                    //payment method could be null if order total is 0, the transaction if the payment must not go on
                     //success
                     return Json(new { success = 1 });
 
@@ -756,11 +770,21 @@ public class CheckoutController : BasePublicController
                     //redirect
                     return Json(new {
                         redirect =
-                            $"{storeLocation}/checkout/CompleteRedirectionPayment?paymentTransactionId={placeOrderResult.PaymentTransaction.Id}"
+                            $"{storeLocation}/checkout/CompleteRedirectionPayment?paymentTransactionId={paymentTransaction.Id}"
                     });
                 }
 
-                await _paymentService.PostProcessPayment(placeOrderResult.PaymentTransaction);
+                try
+                {
+                    await _paymentService.PostProcessPayment(paymentTransaction);
+                }
+                catch (Exception exc)
+                {
+                    //the order is placed: reported as failed it would be placed again
+                    _logger.LogError(exc, "Post-processing the payment of the placed order {OrderCode} failed",
+                        paymentTransaction.OrderCode);
+                }
+
                 //success
                 return Json(new { success = 1 });
             }
@@ -806,7 +830,9 @@ public class CheckoutController : BasePublicController
             if (order == null)
                 return RedirectToRoute("HomePage");
 
-            if (paymentTransaction.OrderGuid != order.OrderGuid)
+            //only the customer who placed the order continues to its payment, in the store it was placed in
+            if (order.Deleted || order.CustomerId != _contextAccessor.WorkContext.CurrentCustomer.Id ||
+                order.StoreId != _contextAccessor.StoreContext.CurrentStore.Id)
                 return RedirectToRoute("HomePage");
 
             var paymentMethod =
@@ -864,29 +890,21 @@ public class CheckoutController : BasePublicController
     #region Utilities
 
     [NonAction]
-    protected IShippingRateCalculationProvider GetShippingComputation(string input)
+    protected IShippingRateCalculationProvider? GetShippingComputation(string? input)
     {
-        var shippingMethodName = input.Split([":"], StringSplitOptions.RemoveEmptyEntries)[1];
-        var shippingMethod = _shippingService.LoadShippingRateCalculationProviderBySystemName(shippingMethodName);
-        if (shippingMethod == null)
-            throw new Exception("Shipping method is not selected");
-
-        return shippingMethod;
-    }
-
-    [NonAction]
-    private async Task<IList<string>> ValidateShippingForm(CheckoutShippingMethodModel model)
-    {
-        var warnings = (await GetShippingComputation(model.ShippingOption)
-            .ValidateShippingForm(model.ShippingOption, model.Data)).ToList();
-        return warnings;
+        //the option is posted as "name:provider"
+        var parts = input?.Split([":"], StringSplitOptions.RemoveEmptyEntries);
+        return parts is { Length: >= 2 }
+            ? _shippingService.LoadShippingRateCalculationProviderBySystemName(parts[1])
+            : null;
     }
 
     private static IList<string> SerializeModelState(ModelStateDictionary modelState)
     {
         var errors = new List<string>();
-        var valuerrors = modelState.Where(entry => entry.Value.Errors.Any());
-        foreach (var item in valuerrors) errors.AddRange(item.Value.Errors.Select(er => er.ErrorMessage));
+        foreach (var (_, entry) in modelState)
+            if (entry != null)
+                errors.AddRange(entry.Errors.Select(er => er.ErrorMessage));
 
         return errors;
     }
@@ -1029,7 +1047,7 @@ public class CheckoutController : BasePublicController
     ///     one that needs an approval may only use the payment methods the admin chose.
     /// </summary>
     [NonAction]
-    private async Task<string> GetPaymentMethodRefusal(IList<ShoppingCartItem> cart, string paymentMethod)
+    private async Task<string?> GetPaymentMethodRefusal(IList<ShoppingCartItem> cart, string? paymentMethod)
     {
         var evaluation = await _orderPlacementService.Evaluate(cart, _contextAccessor.CalculationContext(),
             _contextAccessor.WorkContext.WorkingLanguage, paymentMethod, HttpContext.RequestAborted);

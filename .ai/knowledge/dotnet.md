@@ -80,11 +80,30 @@ switch (cartItem.ShoppingCartTypeId)
 
 ## Nullable Reference Types
 
-The project has nullable reference types enabled. Follow these conventions:
+Nullable reference types are enabled, with nullable warnings as errors, in every project: `src/Build/Grand.Common.props`
+sets `<Nullable>enable</Nullable>` and `<WarningsAsErrors>nullable</WarningsAsErrors>`, so a new project, plugin or
+test project that imports it starts that way. Do not repeat the setting in a `.csproj`; there are no `#nullable`
+directives. Razor views compile under their project's setting.
 
-- `string` — the property/parameter is never null; calling code must not pass null.
-- `string?` — explicitly nullable; caller or callee handles null.
-- Do not suppress warnings with `!` unless you are certain the value cannot be null at that point.
+- `string` — never null; calling code must not pass null.
+- `string?` — may be null; the callee copes with it.
+- Domain entity strings are `string?`; a field every validator requires and every creation site sets is
+  `string X { get; set; } = null!`. Do not use `= string.Empty` (it changes what MongoDB stores) or `required` on
+  entities (System.Text.Json enforces it).
+- Mediator requests: a property every creation site sets is `required`. A handler that can return null declares it
+  in the request (`IRequest<X?>`); never annotate `IRequestHandler.Handle` itself.
+- A lookup by id takes `string?` and returns `T?`. A value-or-error result is read through its value
+  (`x is { Outcome: Ok, User: { } user }`), not by testing the error.
+- Use `[NotNullWhen]`, `[MemberNotNullWhen]` and `[NotNullIfNotNull]` to say what a check or a mapper guarantees.
+  `[NotNullWhen]` does nothing on `Task<bool>`: write `x == null || !await Check(x)` instead.
+- A field a validator requires gets `ArgumentException.ThrowIfNullOrEmpty(model.X)` where it is used, with a comment
+  naming the validator.
+- Do not suppress warnings: no `#pragma`, no `NoWarn`, no `<Nullable>warnings</Nullable>`. A `!` is allowed only
+  with a comment that names the invariant the compiler cannot see.
+- Tests follow the same rules. A test passes `null!` only where the null exercises the guard of the code under test
+  (a test about a missing value); elsewhere it passes a real or neutral value (`""`, `[]`, `new()`). A value that may
+  be null is asserted before use (`Assert.IsNotNull`, `Assert.IsInstanceOfType<T>`), and a Moq setup of a method
+  returning `Task<T?>` uses `ReturnsAsync`.
 
 ---
 

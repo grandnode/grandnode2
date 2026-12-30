@@ -10,7 +10,7 @@
                 @foreach (var category in Model)
                 {
                     <li>
-                        <a href="@Url.RouteUrl("BlogByCategory", new { categorySeName = category.SeName })">
+                        <a href="@Url.RouteUrl("BlogByCategory", new { categorySeName = category.SeName })" v-pre>
                             @category.Name
                             (@(category.BlogPostCount))
                         </a>

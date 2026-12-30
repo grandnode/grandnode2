@@ -26,7 +26,7 @@ Do not use this skill as the primary review for MongoDB query safety or security
 #### Task Class
 1. Implement `IScheduleTask` from `Grand.Business.Core.Interfaces.System.ScheduleTasks` with a single `Task Execute(CancellationToken cancellationToken)` method.
 2. Place the task class in `src/Modules/Grand.Module.ScheduledTasks/BackgroundServices/`.
-3. Resolve all dependencies through constructor injection. The runner cancels the token when the application stops and when the run loses its lease to another instance. Check it between units of work (one e-mail, one store/language, one auction, one order) with `cancellationToken.ThrowIfCancellationRequested()`, never inside one: cancelling an order or ending an auction must finish once started. Pass it on to calls that only read or talk to the network (mediator queries, HTTP, `IEmailSender`, which cancels only the SMTP connect and authentication, never the send), not to commands that change data. Run Now in the admin passes the application-stopping token, not `RequestAborted`, so a dropped request does not stop a manual run part-way. A per-item `catch (Exception)` must let a cancellation through (`catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }` first) and must not count the interrupted attempt as a try.
+3. Resolve all dependencies through constructor injection. The runner cancels the token when the application stops and when the run loses its lease to another instance. Check it between units of work (one e-mail, one store/language, one auction, one order) with `cancellationToken.ThrowIfCancellationRequested()`, never inside one: cancelling an order or ending an auction must finish once started. Pass it on to calls that only read or talk to the network (mediator queries, HTTP, `IEmailSender`, which cancels only the SMTP connect and authentication, never the send), not to commands that change data. Run Now in the admin passes the application-stopping token (also cancelled when its lease is lost), not `RequestAborted`, so a dropped request does not stop a manual run part-way. A per-item `catch (Exception)` must let a cancellation through (`catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }` first) and must not count the interrupted attempt as a try.
 4. Keep `Execute()` idempotent: running it twice in a row must not corrupt data or duplicate side effects.
 5. For tasks that process a collection of items, wrap each item in its own `try-catch` block. Log the error and continue with the next item; do not let a single-item failure abort the whole run.
 6. Never call `Thread.Sleep`, `Task.Delay`, or any other wait inside `Execute()`. The runner controls the interval.
@@ -62,7 +62,7 @@ Do not use this skill as the primary review for MongoDB query safety or security
 17. For partial-failure loops, update the item's state inside a `finally` block so the next run does not re-process an item that was already attempted.
 
 #### Multi-Instance Safety
-18. The runner uses `TryClaimTaskRun()` — an atomic compare-and-set on `LastStartUtc` — to ensure only one instance executes a given task per interval window. Task classes do not need to implement their own locking.
+18. The runner uses `TryClaimTaskRun()` — an atomic compare-and-set on `LastStartUtc` — to ensure only one instance executes a given task per interval window, and the lease it takes (`ScheduleTaskLease`, renewed while the task runs) keeps every other run off until the run ends. Run Now in the admin claims the same lease and refuses while one is live. Task classes do not need to implement their own locking.
 19. Do not cache expensive results across `Execute()` calls using instance fields. The task is registered as `AddKeyedScoped`, so a new instance is created for each execution.
 
 #### Store and Language Context
@@ -136,6 +136,7 @@ public class ScheduleTask : BaseEntity
 | `EndAuctionsTask` | `"End of the auctions"` | 60 min | false |
 | `CancelOrderScheduledTask` | `"Cancel unpaid and pending orders"` | 1440 min | false |
 | `PaymentDueReminderScheduleTask` | `"Payment due reminders"` | 1440 min | true (added disabled by the upgrade) |
+| `ReservationReminderScheduleTask` | `"Reservation reminders"` | 60 min | true (the upgrade too: only reservations still to begin are reminded) |
 | `DeleteOidcSessionsScheduleTask` | `"Delete OpenID Connect sessions"` | 1440 min | true |
 
 ## Expected Output

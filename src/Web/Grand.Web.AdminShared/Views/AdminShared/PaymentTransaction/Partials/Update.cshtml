@@ -5,6 +5,14 @@
 
 @* a transaction is read, not edited: what it is, the order it pays for and what the gateway said, as facts *@
 <partial name="Partials/WidgetZone.DetailsTop" model="Model"/>
+@if (Model.GatewayCheckRequired)
+{
+    <div class="note note-warning">
+        @Loc[string.IsNullOrEmpty(Model.OrderId)
+            ? "Admin.PaymentTransaction.GatewayCheckRequired.NoOrder"
+            : "Admin.PaymentTransaction.GatewayCheckRequired"]
+    </div>
+}
 <admin-card>
     <div class="grand-facts">
         <div>

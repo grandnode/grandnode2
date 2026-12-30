@@ -22,8 +22,7 @@ public class CopyProductServiceTests
     private Mock<ISlugService> _slugServiceMock;
     private ISeNameService _seNameService;
     
-    [TestInitialize]
-    public void Init()
+    public CopyProductServiceTests()
     {
         _productServiceMock = new Mock<IProductService>();
         _langServiceMock = new Mock<ILanguageService>();
@@ -96,6 +95,24 @@ public class CopyProductServiceTests
         //the source keeps its stock
         Assert.AreEqual(3, combination.StockQuantity);
         Assert.AreEqual(3, product.ProductWarehouseInventory.Single().StockQuantity);
+    }
+
+    [TestMethod]
+    public async Task CopyProduct_Reservation_KeepsItsCalendarAndBookingRules()
+    {
+        _langServiceMock.Setup(c => c.GetAllLanguages(It.IsAny<bool>(), It.IsAny<string>()))
+            .Returns(Task.FromResult<IList<Language>>(new List<Language>()));
+        var product = new Product {
+            Name = "tent", ProductTypeId = ProductType.Reservation, IntervalUnitId = IntervalUnit.Day, Interval = 1,
+            IncBothDate = true, ReservationMinimumDays = 2, ReservationMaximumDays = 7, ReservationLeadTimeHours = 12,
+            ReservationHorizonDays = 90
+        };
+
+        var copy = await _copyProductService.CopyProduct(product, "copy");
+
+        Assert.AreEqual((IntervalUnit.Day, 1, true, 2, 7, 12, 90),
+            (copy.IntervalUnitId, copy.Interval, copy.IncBothDate, copy.ReservationMinimumDays,
+                copy.ReservationMaximumDays, copy.ReservationLeadTimeHours, copy.ReservationHorizonDays));
     }
 
     [TestMethod]

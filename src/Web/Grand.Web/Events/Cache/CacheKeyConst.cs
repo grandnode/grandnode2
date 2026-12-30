@@ -87,6 +87,18 @@ public static class CacheKeyConst
         "Grand.productcollection.hasfeaturedproducts-{0}-{1}-{2}";
 
     /// <summary>
+    ///     Key for caching the identifiers of the featured products of a collection displayed on the home page.
+    ///     It sits under the product listing prefix, which product and product-collection writes clear
+    /// </summary>
+    /// <remarks>
+    ///     {0} : collection id
+    ///     {1} : groups of the current user
+    ///     {2} : current store ID
+    /// </remarks>
+    public const string COLLECTION_FEATURED_PRODUCT_IDS_KEY =
+        "Grand.product.listing.featured.collection-{0}-{1}-{2}";
+
+    /// <summary>
     ///     Key for VendorNavigationModel caching
     /// </summary>
     public const string VENDOR_NAVIGATION_MODEL_KEY = "Grand.pres.vendor.navigation";
@@ -125,6 +137,18 @@ public static class CacheKeyConst
     /// </remarks>
     public const string CATEGORY_HAS_FEATURED_PRODUCTS_KEY =
         "Grand.productcategory.hasfeaturedproducts-{0}-{1}-{2}.pres";
+
+    /// <summary>
+    ///     Key for caching the identifiers of the featured products of a category displayed on the home page.
+    ///     It sits under the product listing prefix, which product and product-category writes clear
+    /// </summary>
+    /// <remarks>
+    ///     {0} : category id
+    ///     {1} : groups of the current user
+    ///     {2} : current store ID
+    /// </remarks>
+    public const string CATEGORY_FEATURED_PRODUCT_IDS_KEY =
+        "Grand.product.listing.featured.category-{0}-{1}-{2}";
 
     /// <summary>
     ///     Key for caching of category breadcrumb
@@ -170,6 +194,17 @@ public static class CacheKeyConst
     ///     {2} : current store ID
     /// </remarks>
     public const string CATEGORY_CHILD_IDENTIFIERS_MODEL_KEY = "Grand.category.childidentifiers-{0}-{1}-{2}.pres";
+
+    /// <summary>
+    ///     Key for the number of products shown next to a category
+    /// </summary>
+    /// <remarks>
+    ///     {0} : category id
+    ///     {1} : comma separated list of customer groups
+    ///     {2} : current store ID
+    ///     {3} : including subcategories
+    /// </remarks>
+    public const string CATEGORY_PRODUCT_NUMBER_MODEL_KEY = "Grand.category.productnumber-{0}-{1}-{2}-{3}.pres";
 
     /// <summary>
     ///     Key for ProductBreadcrumbModel caching
