@@ -120,9 +120,21 @@ The Kestrel profile listens on <https://localhost:5001> and
 > panel loads with no CSS and no JavaScript at all. It looks like a broken
 > install; it is only the missing environment variable.
 
+The application needs a MongoDB server. If you don't have one, this starts it in
+Docker, reachable only from your computer and without a password:
+
+```bash
+docker run -d --name grandnode-mongo -p 127.0.0.1:27017:27017 -v grandnode_dev_db:/data/db mongo
+```
+
+The data is in the `grandnode_dev_db` volume, so it stays when the container is
+removed. After a restart of the computer, start it with
+`docker start grandnode-mongo`.
+
 On the first run the application redirects to `/install`, where you enter the
-MongoDB connection string (for example `mongodb://localhost/grandnode`) and the
-administrator account, and choose whether to load the sample data. The installer
+MongoDB server (`localhost`) and database name (`grandnode`), or a connection
+string (`mongodb://localhost/grandnode`), and the administrator account, and
+choose whether to load the sample data. The installer
 writes the connection string to `src/Web/Grand.Web/App_Data/Settings.cfg`, which
 is not tracked by git - delete that file to run the installer again against a
 fresh database.
