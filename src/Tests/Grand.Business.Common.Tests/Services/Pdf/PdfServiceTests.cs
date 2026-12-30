@@ -213,7 +213,7 @@ public class PdfServiceTests
         var letters = pdf.GetPages().SelectMany(p => p.Letters).Where(l => l.Value == "W").ToList();
         Assert.HasCount(5000, letters);
         //the product name column ends well before the price column at the right edge of the page
-        Assert.IsTrue(letters.All(l => l.GlyphRectangle.Right < 595 - 40 - 150));
+        Assert.IsTrue(letters.All(l => l.BoundingBox.Right < 595 - 40 - 150));
     }
 
     [TestMethod]
@@ -501,8 +501,8 @@ public class PdfServiceTests
         using var pdf = PdfDocument.Open(stream.ToArray());
         var page = pdf.GetPage(1);
         var logo = page.GetImages().Single().BoundingBox;
-        var overLogo = page.Letters.Where(l => l.GlyphRectangle.Right > logo.Left &&
-                                               l.GlyphRectangle.Top > logo.Bottom);
+        var overLogo = page.Letters.Where(l => l.BoundingBox.Right > logo.Left &&
+                                               l.BoundingBox.Top > logo.Bottom);
         Assert.IsFalse(overLogo.Any(), "text is drawn over the logo");
     }
 

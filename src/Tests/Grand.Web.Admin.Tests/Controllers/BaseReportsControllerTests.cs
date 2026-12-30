@@ -343,7 +343,7 @@ public class BaseReportsControllerTests
             It.IsAny<DateTime>(), It.IsAny<DateTime>(), "s1", "", 0, 10), Times.Once);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MerchandiseReturnReportList_NoOrReversedRange_Last30Days(bool reversed)

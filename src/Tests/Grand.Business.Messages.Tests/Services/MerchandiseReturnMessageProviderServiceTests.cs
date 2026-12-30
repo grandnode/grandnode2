@@ -92,7 +92,7 @@ public class MerchandiseReturnMessageProviderServiceTests
         return _service.SendMerchandiseReturnStatusChangedCustomerMessage(_return, _billedOrder, "en");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(10, "MerchandiseReturnAccepted.CustomerNotification")]
     [DataRow(15, "MerchandiseReturnReceived.CustomerNotification")]
     [DataRow(20, "MerchandiseReturnRejected.CustomerNotification")]
@@ -130,7 +130,7 @@ public class MerchandiseReturnMessageProviderServiceTests
         Assert.AreEqual("Status changed", _queued.Single().Subject);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(0)]
     [DataRow(30)]
     public async Task SendStatusChanged_PendingOrCancelled_StatusChanged(int status)

@@ -121,14 +121,14 @@ public class ScheduleTaskControllerTests
     [TestMethod]
     public async Task RunNow_Claimed_ExecutesWhileHoldingTheLease_ThenCompletesTheRun()
     {
-        DateTime? expectedLastStartUtc = null;
+        DateTime? claimedLastStartUtc = null;
         DateTime claimedRunStartUtc = default, claimedLeasedUntilUtc = default;
         string? claimingInstanceId = null;
         _scheduleTaskService.Setup(x => x.TryClaimTaskRun("t1", It.IsAny<DateTime?>(), It.IsAny<DateTime>(),
                 It.IsAny<DateTime>(), It.IsAny<string>()))
             .Callback((string _, DateTime? lastStartUtc, DateTime runStartUtc, DateTime leasedUntilUtc,
                 string instanceId) => {
-                expectedLastStartUtc = lastStartUtc;
+                claimedLastStartUtc = lastStartUtc;
                 claimedRunStartUtc = runStartUtc;
                 claimedLeasedUntilUtc = leasedUntilUtc;
                 claimingInstanceId = instanceId;
@@ -144,7 +144,7 @@ public class ScheduleTaskControllerTests
         await _controller.RunNow("t1", _scopeFactory);
 
         //claimed against the value read, so a scheduled run starting at the same moment wins or loses cleanly
-        Assert.AreEqual(_lastStartUtc, expectedLastStartUtc);
+        Assert.AreEqual(_lastStartUtc, claimedLastStartUtc);
         Assert.AreEqual(ScheduleTaskLease.Duration, claimedLeasedUntilUtc - claimedRunStartUtc);
         Assert.IsTrue(leaseHeldDuringRun);
         _scheduleTaskService.Verify(x => x.CompleteTaskRun("t1", claimingInstanceId!, true, It.IsAny<DateTime>(),

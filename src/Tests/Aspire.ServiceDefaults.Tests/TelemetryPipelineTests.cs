@@ -139,7 +139,9 @@ public class TelemetryPipelineTests
     [TestMethod]
     public void MongoDbActivitySourceName_IsTheDriverSource()
     {
-        Assert.AreEqual(MongoTelemetry.ActivitySourceName, TelemetrySettings.MongoDbActivitySourceName);
+        //the name copied from the driver; a variable, so the analyzer keeps the comparison of two constants
+        var driverSource = MongoTelemetry.ActivitySourceName;
+        Assert.AreEqual(TelemetrySettings.MongoDbActivitySourceName, driverSource);
     }
 
     [TestMethod]

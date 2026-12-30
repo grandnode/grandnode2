@@ -47,7 +47,8 @@ public class OidcProtectedResourceRegistryTests
         var registry = new OidcProtectedResourceRegistry(
             Config(new OidcProtectedResource { Name = "BackendApi", PathPrefix = "/api" }), []);
 
-        Assert.AreSame(registry.Resources, registry.Resources);
+        var resources = registry.Resources;
+        Assert.AreSame(resources, registry.Resources);
         Assert.IsNotInstanceOfType(registry.Resources, typeof(List<OidcProtectedResource>));
     }
 

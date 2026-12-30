@@ -157,7 +157,7 @@ public class DownloadUrlTests
                     using var client = await _listener.AcceptTcpClientAsync();
                     Interlocked.Increment(ref _connections);
                     var stream = client.GetStream();
-                    await stream.ReadAsync(new byte[4096]);
+                    await stream.ReadAtLeastAsync(new byte[4096], 1, false);
                     var header = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n" +
                                  $"Content-Length: {Png.Length}\r\nConnection: close\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(header));
