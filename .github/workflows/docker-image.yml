@@ -6,10 +6,23 @@ on:
   workflow_dispatch:
   
 jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/aspnetcore.yml
+    permissions:
+      contents: read
+
+  frontend:
+    name: Frontend tests
+    uses: ./.github/workflows/frontend.yml
+    permissions:
+      contents: read
+
   build:
 
     runs-on: ubuntu-latest
     name: Build image
+    needs: [ tests, frontend ]
     
     steps:
       - name: Checkout
