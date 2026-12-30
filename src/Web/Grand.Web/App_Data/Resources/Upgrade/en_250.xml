@@ -3357,7 +3357,10 @@
 	<Resource Name="Admin.System.ScheduleTasks.RunNow.Stopped" Area="Admin">
 		<Value>The task stopped before it finished, because the application is shutting down or another instance took the task over.</Value>
 	</Resource>
-	<Resource Name="Admin.Configuration.EmailAccounts.Fields.UseServerCertificateValidation.Hint" Area="Admin">
+	<Resource Name="Admin.Configuration.EmailAccounts.Fields.ValidateServerCertificate" Area="Admin">
+		<Value>Validate the server certificate</Value>
+	</Resource>
+	<Resource Name="Admin.Configuration.EmailAccounts.Fields.ValidateServerCertificate.Hint" Area="Admin">
 		<Value>When checked, the certificate of the SMTP server is validated and no email is sent if it is not valid. Uncheck only to accept any certificate, for example a self-signed one on a server you control.</Value>
 	</Resource>
 </Language>
