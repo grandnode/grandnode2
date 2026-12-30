@@ -232,7 +232,7 @@ public class PictureOwnershipTests
     public async Task Category_Insert_PostedPictureId_IsIgnored()
     {
         var category = await CreateCategoryService().InsertCategoryModel(
-            new CategoryModel { Name = "c", PictureId = Imported });
+            new CategoryModel { Name = "c", PictureId = Imported }, null);
 
         Assert.AreEqual("", category.PictureId);
         VerifyUntouched(Imported);
@@ -247,7 +247,7 @@ public class PictureOwnershipTests
         var category = new Category { Id = "cat-1", Name = "c", PictureId = Own };
 
         await CreateCategoryService().UpdateCategoryModel(category,
-            new CategoryModel { Id = "cat-1", Name = "c", PictureId = postedId });
+            new CategoryModel { Id = "cat-1", Name = "c", PictureId = postedId }, null);
 
         Assert.AreEqual(Own, category.PictureId);
         _pictureServiceMock.Verify(x => x.DeletePicture(It.IsAny<Picture>()), Times.Never);
@@ -260,7 +260,7 @@ public class PictureOwnershipTests
         var category = new Category { Id = "cat-1", Name = "c", PictureId = Foreign };
 
         await CreateCategoryService().UpdateCategoryModel(category,
-            new CategoryModel { Id = "cat-1", Name = "c", PictureId = "" });
+            new CategoryModel { Id = "cat-1", Name = "c", PictureId = "" }, null);
 
         Assert.AreEqual("", category.PictureId);
         VerifyUntouched(Foreign);
@@ -272,7 +272,7 @@ public class PictureOwnershipTests
         var category = new Category { Id = "cat-1", Name = "c", PictureId = Foreign };
 
         await CreateCategoryService().UpdateCategoryModel(category,
-            new CategoryModel { Id = "cat-1", Name = "c", PictureId = Foreign });
+            new CategoryModel { Id = "cat-1", Name = "c", PictureId = Foreign }, null);
 
         Assert.AreEqual(Foreign, category.PictureId);
         VerifyUntouched(Foreign);
@@ -286,7 +286,7 @@ public class PictureOwnershipTests
         var category = new Category { Id = "cat-1", Name = "c", PictureId = Legacy };
 
         await CreateCategoryService().UpdateCategoryModel(category,
-            new CategoryModel { Id = "cat-1", Name = "c", PictureId = Own });
+            new CategoryModel { Id = "cat-1", Name = "c", PictureId = Own }, null);
 
         Assert.AreEqual(Own, category.PictureId);
         VerifyDeleted(Legacy);

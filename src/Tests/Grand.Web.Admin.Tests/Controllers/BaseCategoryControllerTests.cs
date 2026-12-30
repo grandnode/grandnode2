@@ -184,7 +184,8 @@ public class BaseCategoryControllerTests
         var redirect = result as RedirectToActionResult;
         Assert.IsNotNull(redirect);
         Assert.AreEqual("Edit", redirect.ActionName);
-        _categoryViewModelServiceMock.Verify(v => v.UpdateCategoryModel(It.IsAny<Category>(), It.IsAny<CategoryModel>()), Times.Never);
+        _categoryViewModelServiceMock.Verify(v => v.UpdateCategoryModel(It.IsAny<Category>(), It.IsAny<CategoryModel>(),
+            It.IsAny<string>()), Times.Never);
     }
 
     [TestMethod]
@@ -198,8 +199,8 @@ public class BaseCategoryControllerTests
         _scopeMock.Setup(s => s.DefaultStoreId).Returns(storeId);
         CategoryModel? saved = null;
         _categoryViewModelServiceMock
-            .Setup(v => v.UpdateCategoryModel(category, It.IsAny<CategoryModel>()))
-            .Callback((Category _, CategoryModel m) => saved = m)
+            .Setup(v => v.UpdateCategoryModel(category, It.IsAny<CategoryModel>(), storeId))
+            .Callback((Category _, CategoryModel m, string _) => saved = m)
             .ReturnsAsync(category);
 
         await _controller.Edit(new CategoryModel { Id = "c1", CustomerGroups = ["posted"] }, false);
@@ -235,13 +236,13 @@ public class BaseCategoryControllerTests
         _scopeMock.Setup(s => s.DefaultStoreId).Returns("store-1");
         var inserted = new Category { Id = "new-1" };
         _categoryViewModelServiceMock
-            .Setup(v => v.InsertCategoryModel(It.IsAny<CategoryModel>()))
+            .Setup(v => v.InsertCategoryModel(It.IsAny<CategoryModel>(), It.IsAny<string>()))
             .ReturnsAsync(inserted)
-            .Callback<CategoryModel>(m => Assert.AreSequenceEqual(new[] { "store-1" }, m.Stores));
+            .Callback<CategoryModel, string>((m, _) => Assert.AreSequenceEqual(new[] { "store-1" }, m.Stores));
 
         await _controller.Create(new CategoryModel { Name = "N" }, false);
 
-        _categoryViewModelServiceMock.Verify(v => v.InsertCategoryModel(It.IsAny<CategoryModel>()), Times.Once);
+        _categoryViewModelServiceMock.Verify(v => v.InsertCategoryModel(It.IsAny<CategoryModel>(), It.IsAny<string>()), Times.Once);
     }
 
     [TestMethod]
@@ -251,13 +252,13 @@ public class BaseCategoryControllerTests
         var inserted = new Category { Id = "new-1" };
         var submitted = new CategoryModel { Name = "N", Stores = ["explicit-store"] };
         _categoryViewModelServiceMock
-            .Setup(v => v.InsertCategoryModel(It.IsAny<CategoryModel>()))
+            .Setup(v => v.InsertCategoryModel(It.IsAny<CategoryModel>(), It.IsAny<string>()))
             .ReturnsAsync(inserted)
-            .Callback<CategoryModel>(m => Assert.AreSequenceEqual(new[] { "explicit-store" }, m.Stores));
+            .Callback<CategoryModel, string>((m, _) => Assert.AreSequenceEqual(new[] { "explicit-store" }, m.Stores));
 
         await _controller.Create(submitted, false);
 
-        _categoryViewModelServiceMock.Verify(v => v.InsertCategoryModel(It.IsAny<CategoryModel>()), Times.Once);
+        _categoryViewModelServiceMock.Verify(v => v.InsertCategoryModel(It.IsAny<CategoryModel>(), It.IsAny<string>()), Times.Once);
     }
 
     // --- PicturePopup --------------------------------------------------------------------------------

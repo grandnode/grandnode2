@@ -12,8 +12,8 @@ public interface ICategoryViewModelService
 
     Task<CategoryModel> PrepareCategoryModel(string? storeId);
     Task<CategoryModel> PrepareCategoryModel(CategoryModel model, Category? category, string? storeId);
-    Task<Category> InsertCategoryModel(CategoryModel model);
-    Task<Category> UpdateCategoryModel(Category category, CategoryModel model);
+    Task<Category> InsertCategoryModel(CategoryModel model, string? storeId);
+    Task<Category> UpdateCategoryModel(Category category, CategoryModel model, string? storeId);
     Task DeleteCategory(Category category);
 
     Task<(IEnumerable<CategoryModel.CategoryProductModel> categoryProductModels, int totalCount)>
