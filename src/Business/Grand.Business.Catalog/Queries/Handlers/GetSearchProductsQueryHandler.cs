@@ -23,6 +23,9 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
     //how long a listing total and its filter options may lag behind writes that do not clear them
     private const int ListingSummaryCacheMinutes = 5;
 
+    //how long the products matched by a search may lag behind writes that do not clear them
+    private const int ProductIdsCacheMinutes = 1;
+
     private readonly AccessControlConfig _accessControlConfig;
     private readonly ICacheBase _cacheBase;
     private readonly CatalogSettings _catalogSettings;
@@ -111,7 +114,9 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
 
         // The page and the filterable specification option ids are independent, so both queries run at once
         return await WhenBoth(
-            token => _productRepository.PagedAsync(query, request.PageIndex, request.PageSize, token),
+            token => request.SkipTotalCount || request.CacheProductIds
+                ? PageWithoutTotal(request, allowedCustomerGroupsIds, query, token)
+                : _productRepository.PagedAsync(query, request.PageIndex, request.PageSize, token),
             token => ShouldLoadFilterableSpecifications(request)
                 ? GetFilterableSpecificationAttributeOptionIds(querySpecification, token)
                 : Task.FromResult<IList<string>>(new List<string>()),
@@ -123,11 +128,9 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
             IQueryable<Product> query, IQueryable<Product> querySpecification, CancellationToken cancellationToken)
     {
         var key = string.Format(CacheKey.PRODUCTS_LISTING_SUMMARY_KEY,
-            ListingSummaryHash(request, allowedCustomerGroupsIds));
+            SearchHash(request, allowedCustomerGroupsIds, request.Keywords));
 
-        //same normalization as IRepository.PagedAsync
-        var pageSize = request.PageSize <= 0 ? 1 : request.PageSize;
-        var skip = (int)Math.Clamp((long)request.PageIndex * pageSize, 0, int.MaxValue);
+        var (pageSize, skip) = PageOf(request);
 
         var (items, summary) = await WhenBoth(
             token => _productRepository.ToListAsync(OrderByQueryable(request, query).Skip(skip).Take(pageSize), token),
@@ -148,6 +151,54 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
             summary.FilterableSpecificationAttributeOptionIds.ToList());
     }
 
+    //same normalization as IRepository.PagedAsync
+    private static (int PageSize, int Skip) PageOf(GetSearchProductsQuery request)
+    {
+        var pageSize = request.PageSize <= 0 ? 1 : request.PageSize;
+        return (pageSize, (int)Math.Clamp((long)request.PageIndex * pageSize, 0, int.MaxValue));
+    }
+
+    private async Task<IPagedList<Product>> PageWithoutTotal(GetSearchProductsQuery request,
+        string[] allowedCustomerGroupsIds, IQueryable<Product> query, CancellationToken cancellationToken)
+    {
+        var (pageSize, skip) = PageOf(request);
+        var pageQuery = query.Skip(skip).Take(pageSize);
+
+        var items = request.CacheProductIds && !request.ShowHidden
+            ? await ReadThroughCachedIds(request, allowedCustomerGroupsIds, pageQuery, cancellationToken)
+            : await _productRepository.ToListAsync(pageQuery, cancellationToken);
+
+        return new PagedList<Product>(items, request.PageIndex, pageSize, skip + items.Count);
+    }
+
+    private async Task<IList<Product>> ReadThroughCachedIds(GetSearchProductsQuery request,
+        string[] allowedCustomerGroupsIds, IQueryable<Product> pageQuery, CancellationToken cancellationToken)
+    {
+        //the language is in the key for the letter case rules of its culture, which an in-memory match applies
+        var key = string.Format(CacheKey.PRODUCTS_SEARCH_IDS_KEY,
+            SearchHash(request, allowedCustomerGroupsIds, request.Keywords?.ToLower()), request.LanguageId,
+            request.OrderBy, request.PageIndex, request.PageSize);
+
+        IList<Product>? searched = null;
+        //a miss is computed once for all waiting requests, so it does not stop when the first of them is aborted
+        var cachedIds = await _cacheBase.GetAsync(key, async () =>
+            {
+                searched = await _productRepository.ToListAsync(pageQuery, CancellationToken.None);
+                return searched.Select(x => x.Id).ToArray();
+            }, ProductIdsCacheMinutes)
+            .WaitAsync(cancellationToken);
+
+        if (searched != null) return searched;
+        //a list, so the query calls ICollection.Contains, which every provider translates
+        IList<string> ids = cachedIds;
+        if (ids.Count == 0) return [];
+
+        //the filters run again, on these ids only: a product no longer visible to this request drops out at once
+        var byIds = _productRepository.Table.Where(x => ids.Contains(x.Id));
+        var query = OrderByQueryable(request, FilterQueryable(request, byIds, allowedCustomerGroupsIds));
+        return await _productRepository.ToListAsync(query, cancellationToken);
+    }
+
     private async Task<ListingSummary> LoadListingSummary(GetSearchProductsQuery request, IQueryable<Product> query,
         IQueryable<Product> querySpecification, CancellationToken cancellationToken)
     {
@@ -164,7 +215,7 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
     /// <summary>
     ///     Hash of every request value that changes which products match; page and order are left out on purpose
     /// </summary>
-    private string ListingSummaryHash(GetSearchProductsQuery request, string[] allowedCustomerGroupsIds)
+    private string SearchHash(GetSearchProductsQuery request, string[] allowedCustomerGroupsIds, string? keywords)
     {
         static string[] Set(IEnumerable<string>? values)
         {
@@ -179,7 +230,7 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
             request.OverridePublished, request.PriceMin, request.PriceMax, request.Rating, request.ProductTag,
             Set(allowedCustomerGroupsIds), Set(request.FilteredSpecs), Set(request.SpecificationOptions),
             ShouldLoadFilterableSpecifications(request), request.SearchDescriptions, request.SearchSku,
-            request.Keywords
+            keywords
         });
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(filters)));

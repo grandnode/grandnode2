@@ -2,6 +2,7 @@
 using Grand.Business.Core.Interfaces.Catalog.Products;
 using Grand.Business.Core.Queries.Catalog;
 using Grand.Data;
+using Grand.Data.Tests.LiteDb;
 using Grand.Data.Tests.MongoDb;
 using Grand.Domain;
 using Grand.Domain.Catalog;
@@ -436,6 +437,165 @@ public class GetSearchProductsQueryHandlerTests
         //Assert
         Assert.AreEqual(2, shoes.products.TotalCount);
         Assert.AreEqual(3, bags.products.TotalCount);
+    }
+
+    [TestMethod]
+    public async Task Handle_SkipTotalCount_DoesNotCount()
+    {
+        //Arrange
+        var repository = PagedRepository();
+        var cachingHandler = CachingHandler(repository.Object, Cache());
+        //Act
+        var result = await cachingHandler.Handle(
+            new GetSearchProductsQuery { Customer = new Customer(), PageSize = 1, SkipTotalCount = true },
+            CancellationToken.None);
+        //Assert
+        Assert.HasCount(1, result.products);
+        repository.Verify(x => x.CountAsync(It.IsAny<IQueryable<Product>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        repository.Verify(x => x.PagedAsync(It.IsAny<IQueryable<Product>>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_Listing_StillCounts()
+    {
+        //Arrange
+        await InsertVisibleProducts(3);
+        //Act
+        var live = await handler.Handle(new GetSearchProductsQuery { Customer = new Customer(), PageSize = 2 },
+            CancellationToken.None);
+        var cached = await handler.Handle(Listing(pageSize: 2), CancellationToken.None);
+        //Assert
+        Assert.AreEqual(3, live.products.TotalCount);
+        Assert.AreEqual(3, cached.products.TotalCount);
+    }
+
+    [TestMethod]
+    public async Task Handle_CachedProductIds_SameSearchDoesNotSearchAgain()
+    {
+        //Arrange
+        await InsertProduct("Red shoe");
+        var first = await handler.Handle(Suggestions("shoe"), CancellationToken.None);
+        await InsertProduct("Blue shoe");
+        //Act
+        var second = await handler.Handle(Suggestions("SHOE"), CancellationToken.None);
+        //Assert
+        Assert.HasCount(1, first.products);
+        Assert.HasCount(1, second.products);
+        Assert.AreEqual(first.products[0].Id, second.products[0].Id);
+    }
+
+    [TestMethod]
+    public async Task Handle_CachedProductIds_ProductListsCleared_SearchesAgain()
+    {
+        //Arrange
+        await InsertProduct("Red shoe");
+        await handler.Handle(Suggestions("shoe"), CancellationToken.None);
+        await InsertProduct("Blue shoe");
+        await _cache.RemoveByPrefix(CacheKey.PRODUCTS_LISTING_PATTERN_KEY);
+        //Act
+        var result = await handler.Handle(Suggestions("shoe"), CancellationToken.None);
+        //Assert
+        Assert.HasCount(2, result.products);
+    }
+
+    [TestMethod]
+    public async Task Handle_CachedProductIds_ProductNoLongerVisible_IsNotReturned()
+    {
+        //Arrange
+        var unpublished = await InsertProduct("Red shoe");
+        var limited = await InsertProduct("Blue shoe");
+        var otherStore = await InsertProduct("Green shoe");
+        await InsertProduct("White shoe");
+        await handler.Handle(Suggestions("shoe"), CancellationToken.None);
+        unpublished.Published = false;
+        await _repository.UpdateAsync(unpublished);
+        limited.LimitedToGroups = true;
+        limited.CustomerGroups = ["members"];
+        await _repository.UpdateAsync(limited);
+        otherStore.LimitedToStores = true;
+        otherStore.Stores = ["another"];
+        await _repository.UpdateAsync(otherStore);
+        //Act
+        var result = await handler.Handle(Suggestions("shoe"), CancellationToken.None);
+        //Assert
+        CollectionAssert.AreEqual(new[] { "White shoe" }, result.products.Select(x => x.Name).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Handle_CachedProductIds_AreNotSharedBetweenStoresGroupsLanguagesAndCategories()
+    {
+        //Arrange
+        var keys = new List<string>();
+        var cache = new Mock<ICacheBase>();
+        cache.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<Func<Task<string[]>>>(), It.IsAny<int>()))
+            .Returns((string key, Func<Task<string[]>> acquire, int _) => {
+                keys.Add(key);
+                return acquire();
+            });
+        var cachingHandler = CachingHandler(PagedRepository().Object, cache.Object);
+        var queries = new[] {
+            Suggestions("shoe"), Suggestions("shoe", storeId: "other"), Suggestions("shoe", groups: ["members"]),
+            Suggestions("shoe", languageId: "pl"), Suggestions("shoe", categoryId: "boots"), Suggestions("boot"),
+            Suggestions("Shoe")
+        };
+        //Act
+        foreach (var query in queries)
+            await cachingHandler.Handle(query, CancellationToken.None);
+        //Assert: the last differs from the first only in letter case, the others each get their own entry
+        Assert.AreEqual(keys[0], keys[^1]);
+        Assert.HasCount(6, keys.Distinct().ToList());
+        Assert.IsTrue(keys.All(x => x.StartsWith(CacheKey.PRODUCTS_LISTING_PATTERN_KEY)));
+    }
+
+    [TestMethod]
+    public async Task Handle_CachedProductIds_LiteDb_ReadsTheProductsByTheirIds()
+    {
+        //Arrange
+        var repository = new LiteDBRepositoryMock<Product>();
+        var liteDbHandler = CachingHandler(repository, Cache());
+        await repository.InsertAsync(new Product { Name = "Red shoe", Published = true, VisibleIndividually = true });
+        await liteDbHandler.Handle(Suggestions("shoe"), CancellationToken.None);
+        //Act
+        var result = await liteDbHandler.Handle(Suggestions("shoe"), CancellationToken.None);
+        //Assert
+        CollectionAssert.AreEqual(new[] { "Red shoe" }, result.products.Select(x => x.Name).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Handle_CachedProductIdsWithShowHidden_SearchesLive()
+    {
+        //Arrange
+        await InsertProduct("Red shoe");
+        var query = () => {
+            var suggestions = Suggestions("shoe");
+            suggestions.ShowHidden = true;
+            return suggestions;
+        };
+        await handler.Handle(query(), CancellationToken.None);
+        await InsertProduct("Blue shoe");
+        //Act
+        var result = await handler.Handle(query(), CancellationToken.None);
+        //Assert
+        Assert.HasCount(2, result.products);
+    }
+
+    private static GetSearchProductsQuery Suggestions(string keywords, string storeId = "store",
+        string[]? groups = null, string languageId = "en", string? categoryId = null)
+    {
+        return new GetSearchProductsQuery {
+            Customer = new Customer(), CustomerGroupIds = groups ?? [], StoreId = storeId, LanguageId = languageId,
+            CategoryIds = categoryId == null ? null : [categoryId], Keywords = keywords, PageSize = 10,
+            VisibleIndividuallyOnly = true, CacheProductIds = true
+        };
+    }
+
+    private async Task<Product> InsertProduct(string name)
+    {
+        var product = new Product { Name = name, Published = true, VisibleIndividually = true };
+        await _repository.InsertAsync(product);
+        return product;
     }
 
     private static GetSearchProductsQuery Listing(int pageSize, int pageIndex = 0, string? categoryId = null)

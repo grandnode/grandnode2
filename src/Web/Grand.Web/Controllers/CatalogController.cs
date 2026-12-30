@@ -482,6 +482,7 @@ public class CatalogController : BasePublicController
         return View(searchModel);
     }
 
+    [EnableRateLimiting(GrandCommonStartup.SearchAutoCompleteRateLimitPolicy)]
     [HttpGet]
     public virtual async Task<IActionResult> SearchTermAutoComplete(string term, string categoryId,
         [FromServices] CatalogSettings catalogSettings)

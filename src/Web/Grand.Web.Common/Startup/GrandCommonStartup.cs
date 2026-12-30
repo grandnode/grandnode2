@@ -105,6 +105,11 @@ public class GrandCommonStartup : IStartupApplication
             options.AddPolicy(StorefrontFormRateLimitPolicy, context =>
                 FixedWindow($"{context.Connection.RemoteIpAddress}|{context.GetEndpoint()?.DisplayName}",
                     securityConfig.StorefrontFormRateLimitPermits, securityConfig.StorefrontFormRateLimitWindowMinutes));
+            //the search suggestions, asked for while a visitor types: a generous limit, many may share an address
+            options.AddPolicy(SearchAutoCompleteRateLimitPolicy, context =>
+                FixedWindow(context.Connection.RemoteIpAddress?.ToString() ?? "",
+                    securityConfig.SearchAutoCompleteRateLimitPermits,
+                    securityConfig.SearchAutoCompleteRateLimitWindowMinutes));
             //the Web API sign-in: limited by address, not by account, so nobody can lock an integration out
             options.AddPolicy(SecurityConfig.ApiLoginRateLimitPolicy, context =>
                 FixedWindow(context.Connection.RemoteIpAddress?.ToString() ?? "",
@@ -130,6 +135,11 @@ public class GrandCommonStartup : IStartupApplication
     ///     The rate limiter policy of the storefront forms that send a message or keep what the visitor sent
     /// </summary>
     public const string StorefrontFormRateLimitPolicy = "StorefrontForm";
+
+    /// <summary>
+    ///     The rate limiter policy of the search suggestions of the storefront
+    /// </summary>
+    public const string SearchAutoCompleteRateLimitPolicy = "SearchAutoComplete";
 
     /// <summary>
     ///     Configure the using of added middleware
