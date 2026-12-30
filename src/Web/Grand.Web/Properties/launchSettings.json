@@ -8,7 +8,15 @@
     }
   },
   "profiles": {
-    "GrandNode (Kestrel)": {
+    "IIS Express": {
+      "commandName": "IISExpress",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Performance__UseResponseCompression": "false"
+      }
+    },
+    "Kestrel": {
       "commandName": "Project",
       "launchBrowser": true,
       "launchUrl": "https://localhost:5001",
@@ -17,15 +25,7 @@
         "Performance__UseResponseCompression": "false"
       },
       "applicationUrl": "https://localhost:5001;http://localhost:5000"
-    },
-    "GrandNode (IIS Express)": {
-      "commandName": "IISExpress",
-      "launchBrowser": true,
-      "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "Performance__UseResponseCompression": "false"
-      }
-    },
+    },    
     "Docker": {
       "commandName": "Docker",
       "launchBrowser": true,

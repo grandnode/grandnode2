@@ -92,28 +92,29 @@ you only need the first one:
 | `src/Web/Grand.Web.Admin`, `Grand.Web.Store`, `Grand.Web.Vendor` | one panel on its own, with its own configuration (see below) | only to try an installation that hosts a panel separately from the storefront |
 | `src/Aspire/Aspire.AppHost` | two `Grand.Web` instances with MongoDB and Redis containers and the Aspire dashboard | only to test several instances sharing a cache, or to look at the telemetry; needs Docker |
 
-In the solution these projects are under `Web/Panels`. They hold the panels'
-code, which `Grand.Web` references, so that is where admin changes go; their own
-launch profiles are named `... panel only`, so the IDE's run list says what
-starting one of them does.
+In the solution `Grand.Web` is at the top level and the panels are under
+`Web/Panels`. The panel projects hold the panels' code, which `Grand.Web`
+references, so that is where admin changes go. If your IDE starts a panel or the
+Aspire host instead, set `Grand.Web` as the startup project.
 
 A standalone panel does not share anything with `Grand.Web` on disk. It reads
 `App_Data/Settings.cfg` from its own project directory, so until you copy that
 file over from `src/Web/Grand.Web/App_Data` it treats the database as not
 installed. Plugins are not copied into its output either, so it runs without
-them.
+them. The Store panel's launch profiles open the root address, where the panel
+has no page - go to `/store`.
 
 `Grand.Web` does not reference the plugins - they install themselves into its
 output directory when *they* are built. So build the solution once
 (`dotnet build GrandNode.slnx`) before the first run; after that you can start the
 web project alone.
 
-The `GrandNode (Kestrel)` profile listens on <https://localhost:5001> and
-<http://localhost:5000>; the Visual Studio `GrandNode (IIS Express)` profile uses
+The Kestrel profile listens on <https://localhost:5001> and
+<http://localhost:5000>; the Visual Studio IIS Express profile uses
 <https://localhost:44350>.
 
-> **Set `ASPNETCORE_ENVIRONMENT=Development`.** Both `GrandNode` launch profiles already do;
-> the `Docker` profile does not.
+> **Set `ASPNETCORE_ENVIRONMENT=Development`.** The `Kestrel` and `IIS Express` launch profiles
+> already do; the `Docker` profile does not.
 > If you start the application without it, the static web assets manifest is not
 > consulted, every file served from `_content/...` returns 404 and the admin
 > panel loads with no CSS and no JavaScript at all. It looks like a broken
