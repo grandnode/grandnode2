@@ -27,7 +27,6 @@ public class TaxServiceTests
     private TaxSettings _taxSettings;
     private IVatService _vatService;
 
-    private IContextAccessor? _workContext;
 
     public TaxServiceTests()
     {
@@ -41,7 +40,6 @@ public class TaxServiceTests
         };
 
         _taxSettings = new TaxSettings();
-        _workContext = null;
         _countryService = new Mock<ICountryService>().Object;
         _customerSettings = new CustomerSettings();
         _addressSettings = new AddressSettings();

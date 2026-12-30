@@ -7,7 +7,7 @@ namespace Grand.Business.Checkout.Tests.Utilities;
 [TestClass]
 public class RecurringCycleTextTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(1, RecurringCyclePeriod.Days, "RecurringPayment.Cycle.Day")]
     [DataRow(3, RecurringCyclePeriod.Days, "RecurringPayment.Cycle.Days")]
     [DataRow(1, RecurringCyclePeriod.Weeks, "RecurringPayment.Cycle.Week")]

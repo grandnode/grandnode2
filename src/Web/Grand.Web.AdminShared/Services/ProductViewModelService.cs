@@ -45,7 +45,6 @@ public class ProductViewModelService(
     IDateTimeService dateTimeService,
     IBrandService brandService,
     ICategoryService categoryService,
-    IVendorService vendorService,
     IRequestTranslationService translationService,
     IProductLayoutService productLayoutService,
     IContextAccessor contextAccessor,

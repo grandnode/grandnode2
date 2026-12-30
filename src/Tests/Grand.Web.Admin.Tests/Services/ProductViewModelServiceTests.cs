@@ -28,7 +28,6 @@ using Grand.Domain.Vendors;
 using Grand.Infrastructure;
 using Grand.Business.Core.Interfaces.Catalog.Inventory;
 using Grand.Business.Core.Interfaces.Common.Configuration;
-using Grand.Business.Core.Utilities.Catalog;
 using Grand.Infrastructure.Mapper;
 using Grand.Mapping;
 using Grand.Web.AdminShared.Interfaces;
@@ -57,7 +56,6 @@ public class ProductViewModelServiceTests
     private Mock<IStoreService> _storeServiceMock;
     private Mock<ITaxCategoryService> _taxCategoryServiceMock;
     private Mock<IRequestTranslationService> _translationServiceMock;
-    private Mock<IVendorService> _vendorServiceMock;
     private Mock<IWarehouseService> _warehouseServiceMock;
     private Mock<IStockMovementService> _stockMovementServiceMock;
     private Mock<ISettingService> _settingServiceMock;
@@ -74,7 +72,6 @@ public class ProductViewModelServiceTests
         _storeServiceMock = new Mock<IStoreService>();
         _taxCategoryServiceMock = new Mock<ITaxCategoryService>();
         _translationServiceMock = new Mock<IRequestTranslationService>();
-        _vendorServiceMock = new Mock<IVendorService>();
         _warehouseServiceMock = new Mock<IWarehouseService>();
 
         _translationServiceMock.Setup(t => t.GetResource(It.IsAny<string>())).Returns("resource");
@@ -140,7 +137,6 @@ public class ProductViewModelServiceTests
             new Mock<IDateTimeService>().Object,
             new Mock<IBrandService>().Object,
             new Mock<ICategoryService>().Object,
-            _vendorServiceMock.Object,
             _translationServiceMock.Object,
             productLayoutServiceMock.Object,
             contextAccessorMock.Object,

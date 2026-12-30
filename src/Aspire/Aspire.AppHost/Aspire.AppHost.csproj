@@ -25,6 +25,8 @@
 		<PackageReference Include="Aspire.Dashboard.Sdk.$(NETCoreSdkRuntimeIdentifier)" />
 		<PackageReference Include="Aspire.Hosting.Orchestration.$(NETCoreSdkRuntimeIdentifier)" />
 		<PackageReference Include="MessagePack" />
+		<!-- Aspire.Hosting 13.6.5 brings 18.1.0, which has CVE-2026-142212; remove once Aspire brings 18.1.2 or later -->
+		<PackageReference Include="YamlDotNet" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\..\Web\Grand.Web.Admin\Grand.Web.Admin.csproj" />

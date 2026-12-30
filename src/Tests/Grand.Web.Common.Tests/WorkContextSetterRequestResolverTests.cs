@@ -457,8 +457,8 @@ public class WorkContextSetterRequestResolverTests
         ];
         CollectionAssert.AreEqual(values.OrderBy(x => x).ToArray(), values);
         Assert.AreEqual(values.Length, values.Distinct().Count());
-        Assert.AreEqual(1000, RequestCustomerResolverOrder.AllowAnonymous);
-        Assert.AreEqual(5000, RequestCustomerResolverOrder.ApiUser);
+        Assert.AreEqual(1000, values[0]);
+        Assert.AreEqual(5000, values[^1]);
     }
 
     private class TestableSetter(
