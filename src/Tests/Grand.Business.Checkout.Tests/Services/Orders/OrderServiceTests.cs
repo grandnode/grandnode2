@@ -33,6 +33,8 @@ public class OrderServiceTests
         _orderApprovals = [];
         _orderApprovalRepositoryMock = new Mock<IRepository<OrderApproval>>();
         _orderApprovalRepositoryMock.Setup(c => c.Table).Returns(() => _orderApprovals.AsQueryable());
+        _orderRepositoryMock.Setup(c => c.GetByIdAsync(It.IsAny<string>()))
+            .Returns<string>(id => Task.FromResult(_orderRepositoryMock.Object.Table.FirstOrDefault(x => x.Id == id)));
         _service = new OrderService(_orderRepositoryMock.Object, _orderNoteRepositoryMock.Object,
             _orderApprovalRepositoryMock.Object, _mediatorMock.Object, new Mock<ILogger<OrderService>>().Object,
             _resourceLockMock.Object);
@@ -271,7 +273,8 @@ public class OrderServiceTests
 
         await _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7));
 
-        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1" && x.NotifyCustomer),
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x =>
+                x.Order != null && x.Order.Id == "1" && x.NotifyCustomer && x.OnlyIfUnpaid),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -331,6 +334,34 @@ public class OrderServiceTests
         _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "1"),
             It.IsAny<CancellationToken>()), Times.Once);
         _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order != null && x.Order.Id == "2"),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    //the list is read once, and the orders before take time to cancel
+    [TestMethod]
+    [DataRow("paid")]
+    [DataRow("processing")]
+    [DataRow("credit")]
+    public async Task CancelExpiredOrders_OrderNoLongerExpiredWhenItsTurnComes_IsSkipped(string change)
+    {
+        var second = NewExpiredOrder("2");
+        _orderRepositoryMock.Setup(c => c.Table)
+            .Returns(new List<Order> { NewExpiredOrder("1"), second }.AsQueryable());
+        _mediatorMock.Setup(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "1"),
+                It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                if (change == "paid") second.PaymentStatusId = PaymentStatus.Paid;
+                if (change == "processing") second.OrderStatusId = (int)OrderStatusSystem.Processing;
+                if (change == "credit") second.PaymentDueDateUtc = DateTime.UtcNow.AddDays(30);
+            })
+            .ReturnsAsync(true);
+
+        await _service.CancelExpiredOrders(DateTime.UtcNow.AddDays(-7));
+
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "1"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _mediatorMock.Verify(c => c.Send(It.Is<CancelOrderCommand>(x => x.Order.Id == "2"),
             It.IsAny<CancellationToken>()), Times.Never);
     }
 

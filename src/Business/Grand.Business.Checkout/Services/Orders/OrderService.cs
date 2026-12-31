@@ -10,6 +10,7 @@ using Grand.Infrastructure.Extensions;
 using Grand.Mediator;
 using Grand.SharedKernel;
 using Microsoft.Extensions.Logging;
+using System.Linq.Expressions;
 
 namespace Grand.Business.Checkout.Services.Orders;
 
@@ -327,18 +328,18 @@ public class OrderService : IOrderService
     /// <param name="cancellationToken">Checked between orders - an order is always cancelled completely</param>
     public async Task CancelExpiredOrders(DateTime expirationDateUtc, CancellationToken cancellationToken = default)
     {
-        var orders = _orderRepository.Table
-            //an order bought on credit is unpaid on purpose until its due date, not an abandoned payment
-            .Where(o => o.CreatedOnUtc < expirationDateUtc && o.PaymentStatusId == PaymentStatus.Pending &&
-                        o.PaymentDueDateUtc == null &&
-                        o.OrderStatusId == (int)OrderStatusSystem.Pending &&
-                        (o.ShippingStatusId == ShippingStatus.Pending
-                         || o.ShippingStatusId == ShippingStatus.ShippingNotRequired))
-            .ToList();
+        //an order bought on credit is unpaid on purpose until its due date, not an abandoned payment
+        Expression<Func<Order, bool>> expired = o =>
+            o.CreatedOnUtc < expirationDateUtc && o.PaymentStatusId == PaymentStatus.Pending &&
+            o.PaymentDueDateUtc == null &&
+            o.OrderStatusId == (int)OrderStatusSystem.Pending &&
+            (o.ShippingStatusId == ShippingStatus.Pending
+             || o.ShippingStatusId == ShippingStatus.ShippingNotRequired);
+        var orderIds = _orderRepository.Table.Where(expired).Select(o => o.Id).ToList();
+        var isStillExpired = expired.Compile();
 
         //an approved order was held in status Awaiting approval until the decision,
         //so its payment window starts at the approval, not at the placement
-        var orderIds = orders.Select(o => o.Id).ToList();
         var approvedRecently = orderIds.Count > 0
             ? _orderApprovalRepository.Table
                 .Where(a => a.OrderId != null && orderIds.Contains(a.OrderId) && a.Status == OrderApprovalStatus.Approved &&
@@ -347,12 +348,19 @@ public class OrderService : IOrderService
                 .ToList()
             : [];
 
-        foreach (var order in orders.Where(o => !approvedRecently.Contains(o.Id)))
+        foreach (var orderId in orderIds.Where(id => !approvedRecently.Contains(id)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await _mediator.Send(new CancelOrderCommand { Order = order, NotifyCustomer = true });
+                //cancelling the orders before this one takes time: it may have been paid or handled meanwhile
+                var order = await GetOrderById(orderId);
+                if (order == null || !isStillExpired(order))
+                    continue;
+
+                await _mediator.Send(new CancelOrderCommand {
+                    Order = order, NotifyCustomer = true, OnlyIfUnpaid = true
+                });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -361,7 +369,7 @@ public class OrderService : IOrderService
             catch (Exception e)
             {
                 //one order that cannot be cancelled must not stop the rest
-                _logger.LogError(e, "Expired order {OrderId} could not be cancelled", order.Id);
+                _logger.LogError(e, "Expired order {OrderId} could not be cancelled", orderId);
             }
         }
     }

@@ -79,6 +79,20 @@ public class ContractWithdrawalCancelCommandHandlerTests
             !n.DisplayToCustomer && n.Note!.Contains(RefundText))), Times.Once);
     }
 
+    //the cancel reads the stored order and brings the caller's copy up to date
+    [TestMethod]
+    public async Task Handle_PaidSinceTheOrderWasRead_NoteTellsTheStaffToRefund()
+    {
+        _mediator.Setup(x => x.Send(It.IsAny<CancelOrderCommand>(), It.IsAny<CancellationToken>()))
+            .Callback(() => _order.PaymentStatusId = PaymentStatus.Paid)
+            .ReturnsAsync(true);
+
+        await Handle();
+
+        _orders.Verify(x => x.InsertOrderNote(It.Is<OrderNote>(n =>
+            !n.DisplayToCustomer && n.Note!.Contains(RefundText))), Times.Once);
+    }
+
     [TestMethod]
     [DataRow(PaymentStatus.Pending)]
     [DataRow(PaymentStatus.Voided)]

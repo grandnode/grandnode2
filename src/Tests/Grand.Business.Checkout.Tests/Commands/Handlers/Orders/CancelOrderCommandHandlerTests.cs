@@ -49,11 +49,23 @@ public class CancelOrderCommandHandlerTests
         _resourceLockMock = new Mock<IResourceLock>();
         _resourceLockMock.Setup(x => x.Acquire(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Mock.Of<IAsyncDisposable>());
+        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder(It.IsAny<string>())).ReturnsAsync(new List<Shipment>());
         _handler = new CancelOrderCommandHandler(_mediatorMock.Object, _orderServiceMock.Object,
             _shipmentServiceMock.Object,
             _productServiceMock.Object, _inventoryMock.Object, _productReservationMock.Object, _auctionMock.Object,
             _discountServiceMock.Object, _paymentService.Object, _paymentTransactionService.Object,
             _resourceLockMock.Object, new Mock<ILogger<CancelOrderCommandHandler>>().Object);
+    }
+
+    private void Stored(Order order)
+    {
+        _orderServiceMock.Setup(c => c.GetOrderById(order.Id)).ReturnsAsync(order);
+    }
+
+    private void Stored(PaymentTransaction payment, Order order)
+    {
+        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        _paymentTransactionService.Setup(c => c.GetById(payment.Id)).ReturnsAsync(payment);
     }
 
     //a double click, or the scheduled task and the staff: the second caller read the order before the first one
@@ -147,6 +159,7 @@ public class CancelOrderCommandHandlerTests
                 Id = "id"
             }
         };
+        Stored(command.Order);
         _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
         await _handler.Handle(command, default);
 
@@ -162,9 +175,9 @@ public class CancelOrderCommandHandlerTests
     public async Task Handle_PaymentMethodUninstalled_CompletesTheCancellationAndAddsANote()
     {
         var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
-        var payment = new PaymentTransaction { PaymentMethodSystemName = "Payments.Uninstalled" };
-        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
-        _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
+        var payment = new PaymentTransaction { Id = "t1", PaymentMethodSystemName = "Payments.Uninstalled" };
+        Stored(order);
+        Stored(payment, order);
         _paymentService.Setup(c => c.CancelPayment(payment))
             .ThrowsAsync(new GrandException("Payment method couldn't be loaded"));
 
@@ -182,15 +195,15 @@ public class CancelOrderCommandHandlerTests
     public async Task Handle_PaymentStillPending_CancelsTheStoredTransactionUnderThePaymentLock()
     {
         var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        Stored(order);
         var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
         var stored = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
-        _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
         _paymentTransactionService.Setup(c => c.GetOrderByGuid(order.OrderGuid)).ReturnsAsync(payment);
         _paymentTransactionService.Setup(c => c.GetById("t1")).ReturnsAsync(stored);
 
         Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
 
-        _paymentService.Verify(c => c.CancelPayment(payment), Times.Once);
+        _paymentService.Verify(c => c.CancelPayment(stored), Times.Once);
         Assert.AreEqual(TransactionStatus.Canceled, stored.TransactionStatus);
         _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(stored), Times.Once);
         _resourceLockMock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "PaymentTransaction:t1"),
@@ -208,6 +221,7 @@ public class CancelOrderCommandHandlerTests
     public async Task Handle_PaymentNotPending_LeavesTheTransactionAsStored(TransactionStatus status)
     {
         var order = new Order { Id = "id", OrderGuid = Guid.NewGuid() };
+        Stored(order);
         //the caller's copy was read while still Pending
         var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
         _shipmentServiceMock.Setup(c => c.GetShipmentsByOrder("id")).ReturnsAsync(new List<Shipment>());
@@ -218,6 +232,94 @@ public class CancelOrderCommandHandlerTests
         Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order }, default));
 
         _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+    }
+
+    //money taken or held, on the order or only on its transaction so far: nobody cancels that order as unpaid
+    [TestMethod]
+    [DataRow(PaymentStatus.Paid, TransactionStatus.Paid)]
+    [DataRow(PaymentStatus.Authorized, TransactionStatus.Authorized)]
+    [DataRow(PaymentStatus.PartiallyPaid, TransactionStatus.PartialPaid)]
+    [DataRow(PaymentStatus.Paid, TransactionStatus.Pending)]
+    [DataRow(PaymentStatus.Pending, TransactionStatus.Paid)]
+    [DataRow(PaymentStatus.Pending, TransactionStatus.Authorized)]
+    [DataRow(PaymentStatus.Pending, TransactionStatus.PartialPaid)]
+    public async Task Handle_OnlyIfUnpaidAndMoneyTakenOrHeld_Refused(PaymentStatus paymentStatus,
+        TransactionStatus transactionStatus)
+    {
+        var order = UnpaidOrder();
+        var stored = UnpaidOrder();
+        stored.PaymentStatusId = paymentStatus;
+        stored.OrderGuid = order.OrderGuid;
+        Stored(stored);
+        Stored(new PaymentTransaction { Id = "t1", TransactionStatus = transactionStatus }, order);
+
+        var result = await _handler.Handle(new CancelOrderCommand { Order = order, OnlyIfUnpaid = true }, default);
+
+        AssertNothingCancelled(result);
+    }
+
+    [TestMethod]
+    [DataRow((int)OrderStatusSystem.Processing, ShippingStatus.Pending)]
+    [DataRow((int)OrderStatusSystem.Pending, ShippingStatus.Shipped)]
+    public async Task Handle_OnlyIfUnpaidAndTheOrderMovedOn_Refused(int orderStatus, ShippingStatus shippingStatus)
+    {
+        var order = UnpaidOrder();
+        var stored = UnpaidOrder();
+        stored.OrderStatusId = orderStatus;
+        stored.ShippingStatusId = shippingStatus;
+        Stored(stored);
+
+        var result = await _handler.Handle(new CancelOrderCommand { Order = order, OnlyIfUnpaid = true }, default);
+
+        AssertNothingCancelled(result);
+    }
+
+    [TestMethod]
+    public async Task Handle_OnlyIfUnpaidAndUnpaid_CancelsUnderTheOrderAndPaymentLocks()
+    {
+        var order = UnpaidOrder();
+        order.OrderItems.Add(new OrderItem { ProductId = "p1", Quantity = 2, OpenQty = 2 });
+        var payment = new PaymentTransaction { Id = "t1", TransactionStatus = TransactionStatus.Pending };
+        Stored(order);
+        Stored(payment, order);
+        Order? saved = null;
+        _mediatorMock.Setup(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()))
+            .Callback<IRequest<bool>, CancellationToken>((c, _) => saved = ((SetOrderStatusCommand)c).Order)
+            .ReturnsAsync(true);
+
+        Assert.IsTrue(await _handler.Handle(new CancelOrderCommand { Order = order, OnlyIfUnpaid = true }, default));
+
+        //one save of the order, with nothing left open: a later one would replace what was saved meanwhile
+        Assert.IsNotNull(saved);
+        Assert.AreEqual(0, saved.OrderItems.Single().OpenQty);
+        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        Assert.AreEqual(TransactionStatus.Canceled, payment.TransactionStatus);
+        _resourceLockMock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "OrderCancel:id"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _resourceLockMock.Verify(x => x.Acquire(It.Is<IEnumerable<string>>(k => k.Single() == "PaymentTransaction:t1"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private static Order UnpaidOrder()
+    {
+        return new Order {
+            Id = "id",
+            OrderGuid = Guid.NewGuid(),
+            OrderStatusId = (int)OrderStatusSystem.Pending,
+            PaymentStatusId = PaymentStatus.Pending,
+            ShippingStatusId = ShippingStatus.Pending
+        };
+    }
+
+    private void AssertNothingCancelled(bool result)
+    {
+        Assert.IsFalse(result);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<SetOrderStatusCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediatorMock.Verify(c => c.Send(It.IsAny<ReturnBackRedeemedLoyaltyPointsCommand>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+        _paymentService.Verify(c => c.CancelPayment(It.IsAny<PaymentTransaction>()), Times.Never);
+        _paymentTransactionService.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+        _discountServiceMock.Verify(c => c.CancelDiscount(It.IsAny<string>()), Times.Never);
     }
 
     //a tab opened before the order was deleted: deleting it gave everything back already

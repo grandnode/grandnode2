@@ -17,6 +17,7 @@ public class MarkAsAuthorizedCommandHandlerTests
     private MarkAsAuthorizedCommandHandler _handler;
     private Mock<IMediator> _mediatorMock;
     private Mock<IOrderService> _orderServiceMock;
+    private readonly InMemoryResourceLock _resourceLock = new();
 
     private Mock<IPaymentTransactionService> _paymentTransactionMock;
     private Mock<IPaymentTransactionHistoryService> _historyMock;
@@ -29,7 +30,7 @@ public class MarkAsAuthorizedCommandHandlerTests
         _historyMock = new Mock<IPaymentTransactionHistoryService>();
 
         _handler = new MarkAsAuthorizedCommandHandler(_orderServiceMock.Object, _paymentTransactionMock.Object,
-            _mediatorMock.Object, _historyMock.Object);
+            _mediatorMock.Object, _historyMock.Object, _resourceLock);
     }
 
     [TestMethod]
@@ -61,5 +62,23 @@ public class MarkAsAuthorizedCommandHandlerTests
         //Assert
         _historyMock.Verify(x => x.Record(transaction, It.IsAny<Order>(), PaymentTransactionEntryType.Authorization,
             100, "staff@shop.com", null, null), Times.Once);
+    }
+
+    //a cancel holds this lock from reading the order until its status is saved
+    [TestMethod]
+    public async Task Handle_WaitsForTheLockOfThePaymentTransaction()
+    {
+        var transaction = new PaymentTransaction { Id = "t1", TransactionAmount = 100 };
+        _orderServiceMock.Setup(x => x.GetOrderByGuid(It.IsAny<Guid>())).ReturnsAsync(new Order());
+        var held = await _resourceLock.Acquire(["PaymentTransaction:t1"]);
+
+        var handling = _handler.Handle(new MarkAsAuthorizedCommand { PaymentTransaction = transaction }, default);
+
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(It.IsAny<PaymentTransaction>()), Times.Never);
+        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Never);
+        await held.DisposeAsync();
+        await handling;
+        _paymentTransactionMock.Verify(c => c.UpdatePaymentTransaction(transaction), Times.Once);
+        _orderServiceMock.Verify(c => c.UpdateOrder(It.IsAny<Order>()), Times.Once);
     }
 }
