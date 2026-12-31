@@ -14,7 +14,6 @@ using Grand.Domain.Media;
 using Grand.Domain.Pages;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
-using Grand.Mediator;
 using Grand.Web.Features.Handlers.Catalog;
 using Grand.Web.Features.Models.Catalog;
 using Grand.Web.Models.Catalog;

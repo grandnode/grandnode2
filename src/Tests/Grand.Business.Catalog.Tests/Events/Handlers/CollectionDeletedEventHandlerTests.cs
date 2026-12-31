@@ -7,7 +7,6 @@ using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Events;
 using Grand.Infrastructure.Tests.Caching;
-using Grand.Mediator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -20,12 +19,10 @@ public class CollectionDeletedEventHandlerTests
     private IRepository<EntityUrl> _entityUrlRepository;
 
     private CollectionDeletedEventHandler _handler;
-    private Mock<IMediator> _mediatorMock;
     private IRepository<Product> _repository;
 
     public CollectionDeletedEventHandlerTests()
     {
-        _mediatorMock = new Mock<IMediator>();
         _repository = new MongoDBRepositoryTest<Product>();
         _entityUrlRepository = new MongoDBRepositoryTest<EntityUrl>();
         _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),

@@ -8,7 +8,6 @@ using Grand.Domain.Localization;
 using Grand.Domain.Media;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
-using Grand.Mediator;
 using Grand.Web.Features.Handlers.Catalog;
 using Grand.Web.Features.Models.Catalog;
 using Microsoft.Extensions.Caching.Memory;

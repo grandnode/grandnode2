@@ -3,7 +3,6 @@ using Grand.Domain.Customers;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
-using Grand.Mediator;
 using Grand.Web.Common.Components;
 using Grand.Web.Models.Cms;
 using Microsoft.AspNetCore.Mvc.ViewComponents;
