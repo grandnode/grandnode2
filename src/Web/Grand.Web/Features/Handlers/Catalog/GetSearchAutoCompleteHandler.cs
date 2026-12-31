@@ -110,6 +110,8 @@ public class GetSearchAutoCompleteHandler : IRequestHandler<GetSearchAutoComplet
 
         var categories = new List<string>();
         var brands = new List<string>();
+        //the term is what the visitor typed: &, # or + in it must not end or change the query string of a link
+        var term = Uri.EscapeDataString(request.Term ?? "");
 
         var storeurl = _contextAccessor.StoreContext.CurrentHost.Url.TrimEnd('/');
 
@@ -178,7 +180,7 @@ public class GetSearchAutoCompleteHandler : IRequestHandler<GetSearchAutoComplet
                 Label = brand.GetTranslation(x => x.Name, request.Language.Id),
                 Desc = "",
                 PictureUrl = "",
-                Url = $"{storeurl}/search?q={request.Term}&adv=true&brand={item}{desc}"
+                Url = $"{storeurl}/search?q={term}&adv=true&brand={item}{desc}"
             });
         }
 
@@ -200,7 +202,7 @@ public class GetSearchAutoCompleteHandler : IRequestHandler<GetSearchAutoComplet
                 Label = category.GetTranslation(x => x.Name, request.Language.Id),
                 Desc = "",
                 PictureUrl = "",
-                Url = $"{storeurl}/search?q={request.Term}&adv=true&cid={item}{desc}"
+                Url = $"{storeurl}/search?q={term}&adv=true&cid={item}{desc}"
             });
         }
 
