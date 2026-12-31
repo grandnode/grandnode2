@@ -33,7 +33,7 @@ public class CategoryServiceDbTests
         _mediatorMock = new Mock<IMediator>();
         _aclServiceMock = new AclService(new AccessControlConfig());
         _settings = new CatalogSettings();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _categoryService = new CategoryService(_cacheBase, _categoryRepository,
             _mediatorMock.Object, _aclServiceMock, new AccessControlConfig());

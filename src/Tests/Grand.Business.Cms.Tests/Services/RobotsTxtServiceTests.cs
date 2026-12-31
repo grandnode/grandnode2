@@ -32,7 +32,7 @@ public class RobotsTxtServiceTests
         _mediatorMock = new Mock<IMediator>();
         _workContextMock = new Mock<IWorkContext>();
         _storeContextMock = new Mock<IStoreContext>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _storeContextMock.Setup(c => c.CurrentStore).Returns(() => new Store { Id = "", Name = "test store" });

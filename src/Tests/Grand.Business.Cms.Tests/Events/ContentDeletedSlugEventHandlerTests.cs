@@ -24,7 +24,7 @@ public class ContentDeletedSlugEventHandlerTests
     public ContentDeletedSlugEventHandlerTests()
     {
         _entityUrlRepository = new MongoDBRepositoryTest<EntityUrl>();
-        var cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), new Mock<IMediator>().Object,
+        var cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _handler = new ContentDeletedSlugEventHandler(_entityUrlRepository, cacheBase);
     }

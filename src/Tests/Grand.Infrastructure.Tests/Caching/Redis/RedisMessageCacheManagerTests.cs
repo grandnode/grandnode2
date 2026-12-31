@@ -1,7 +1,6 @@
 using Grand.Infrastructure.Caching.Message;
 using Grand.Infrastructure.Caching.Redis;
 using Grand.Infrastructure.Configuration;
-using Grand.Mediator;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -23,7 +22,7 @@ public class RedisMessageCacheManagerTests
         _memoryCache = services.BuildServiceProvider().GetService<IMemoryCache>();
         _messageBusMock = new Mock<IMessageBus>();
         Assert.IsNotNull(_memoryCache);
-        _service = new RedisMessageCacheManager(_memoryCache, new Mock<IMediator>().Object,
+        _service = new RedisMessageCacheManager(_memoryCache,
             _messageBusMock.Object, new CacheConfig { DefaultCacheTimeMinutes = 1 });
     }
 

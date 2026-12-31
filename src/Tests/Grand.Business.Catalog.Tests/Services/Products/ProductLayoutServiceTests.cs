@@ -24,7 +24,7 @@ public class ProductLayoutServiceTests
         _repository = new MongoDBRepositoryTest<ProductLayout>();
         _mediatorMock = new Mock<IMediator>();
 
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _productLayoutService = new ProductLayoutService(_repository, _cacheBase, _mediatorMock.Object);
     }

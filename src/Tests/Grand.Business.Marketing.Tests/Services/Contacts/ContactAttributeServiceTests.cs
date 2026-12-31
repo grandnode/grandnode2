@@ -26,7 +26,7 @@ public class ContactAttributeServiceTests
         _repository = new MongoDBRepositoryTest<ContactAttribute>();
         _mediatorMock = new Mock<IMediator>();
         var accessControlConfig = new AccessControlConfig();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _contactAttributeService = new ContactAttributeService(_cacheBase, _repository, _mediatorMock.Object,
             accessControlConfig);

@@ -103,7 +103,7 @@ public class ProductImportDataObjectTests
         _productCollectionServiceMock = new Mock<IProductCollectionService>();
 
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _journal = new MongoDBRepositoryTest<InventoryJournal>();
         _inventorySettings = new InventorySettings();

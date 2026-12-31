@@ -28,7 +28,7 @@ public class ProductAttributeServiceTests
         _repository = new MongoDBRepositoryTest<Product>();
         _repositoryproductAttribute = new MongoDBRepositoryTest<ProductAttribute>();
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _journal = new MongoDBRepositoryTest<InventoryJournal>();
 

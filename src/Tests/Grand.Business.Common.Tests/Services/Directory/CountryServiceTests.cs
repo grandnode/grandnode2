@@ -25,7 +25,7 @@ public class CountryServiceTests
         _repository = new MongoDBRepositoryTest<Country>();
 
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _countryService = new CountryService(_repository, _mediatorMock.Object, _cacheBase, new AccessControlConfig());
     }

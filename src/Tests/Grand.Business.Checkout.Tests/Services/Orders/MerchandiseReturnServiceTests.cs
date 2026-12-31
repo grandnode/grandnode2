@@ -39,7 +39,7 @@ public class MerchandiseReturnServiceTests
         _mediatorMock.Setup(x => x.Send(It.IsAny<GetMerchandiseReturnQuery>(), default))
             .Returns(() => _repository.PagedAsync(_repository.Table, 0, int.MaxValue));
 
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _merchandiseReturnService = new MerchandiseReturnService(_repository, _merchandiseReturnActionRepository,

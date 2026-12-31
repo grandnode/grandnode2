@@ -1,7 +1,5 @@
 ﻿using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
-using Grand.Infrastructure.Events;
-using Grand.Mediator;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -13,7 +11,6 @@ namespace Grand.Infrastructure.Tests.Caching;
 public class MemoryCacheBaseTests
 {
     private CacheConfig _config;
-    private Mock<IMediator> _mediatorMock;
     private IMemoryCache? _memoryCache;
     private MemoryCacheBase _service;
 
@@ -26,9 +23,8 @@ public class MemoryCacheBaseTests
         var serviceProvider = services.BuildServiceProvider();
 
         _memoryCache = serviceProvider.GetService<IMemoryCache>();
-        _mediatorMock = new Mock<IMediator>();
         Assert.IsNotNull(_memoryCache);
-        _service = new MemoryCacheBase(_memoryCache, _mediatorMock.Object, _config);
+        _service = new MemoryCacheBase(_memoryCache, _config);
     }
     [TestMethod]
     public async Task GetAsyncTest()
@@ -133,27 +129,6 @@ public class MemoryCacheBaseTests
         Assert.AreEqual(cacheEntry, cacheResult);
     }
 
-    [TestMethod]
-    public async Task RemoveAsync_AwaitsTheNotification()
-    {
-        _mediatorMock
-            .Setup(x => x.Publish(It.IsAny<EntityCacheEvent>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("handler failed"));
-
-        //a fire-and-forget Publish would swallow this
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.RemoveAsync("key"));
-    }
-
-    [TestMethod]
-    public async Task RemoveByPrefix_AwaitsTheNotification()
-    {
-        _mediatorMock
-            .Setup(x => x.Publish(It.IsAny<EntityCacheEvent>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("handler failed"));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.RemoveByPrefix("key"));
-    }
-
     /// <summary>
     ///     Guards against disposing the reset token in <see cref="MemoryCacheBase.Clear" />.
     /// </summary>
@@ -203,8 +178,8 @@ public class MemoryCacheBaseTests
             .BuildServiceProvider();
         var firstCache = serviceProvider.GetRequiredService<IMemoryCache>();
         var secondCache = serviceProvider.GetRequiredService<IMemoryCache>();
-        var first = new MemoryCacheBase(firstCache, new Mock<IMediator>().Object, _config);
-        var second = new MemoryCacheBase(secondCache, new Mock<IMediator>().Object, _config);
+        var first = new MemoryCacheBase(firstCache, _config);
+        var second = new MemoryCacheBase(secondCache, _config);
 
         first.Dispose();
 
@@ -220,7 +195,7 @@ public class MemoryCacheBaseTests
             .AddMemoryCache()
             .BuildServiceProvider();
         var cacheManager = new MemoryCacheBase(serviceProvider.GetRequiredService<IMemoryCache>(),
-            new Mock<IMediator>().Object, _config);
+            _config);
 
         cacheManager.Dispose();
         cacheManager.Dispose();
@@ -230,7 +205,7 @@ public class MemoryCacheBaseTests
     public async Task GetAsync_MaxEntriesReached_KeepsAtMostMaxEntries()
     {
         var memoryCache = (MemoryCache)MemoryCacheBase.CreateMemoryCache(new CacheConfig { MaxEntries = 2 });
-        var cacheManager = new MemoryCacheBase(memoryCache, _mediatorMock.Object, _config);
+        var cacheManager = new MemoryCacheBase(memoryCache, _config);
 
         for (var i = 0; i < 5; i++)
         {
@@ -246,7 +221,7 @@ public class MemoryCacheBaseTests
     public async Task GetAsync_NoMaxEntries_KeepsEveryEntry()
     {
         var memoryCache = (MemoryCache)MemoryCacheBase.CreateMemoryCache(new CacheConfig { MaxEntries = 0 });
-        var cacheManager = new MemoryCacheBase(memoryCache, _mediatorMock.Object, _config);
+        var cacheManager = new MemoryCacheBase(memoryCache, _config);
 
         for (var i = 0; i < 5; i++)
             await cacheManager.GetAsync($"key{i}", () => Task.FromResult("value"));

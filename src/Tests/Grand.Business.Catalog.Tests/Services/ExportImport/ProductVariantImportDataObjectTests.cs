@@ -38,7 +38,7 @@ public class ProductVariantImportDataObjectTests
         _productRepository = new MongoDBRepositoryTest<Product>();
         _attributeRepository = new MongoDBRepositoryTest<ProductAttribute>();
         var mediator = new Mock<IMediator>();
-        var cache = new MemoryCacheBase(MemoryCacheTest.Get(), mediator.Object,
+        var cache = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _attributeService =
             new Mock<ProductAttributeService>(cache, _attributeRepository, _productRepository, mediator.Object,

@@ -25,7 +25,7 @@ public class GroupServiceTests
         _repository = new MongoDBRepositoryTest<CustomerGroup>();
 
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _groupService = new GroupService(_repository, _cacheBase, _mediatorMock.Object);
     }

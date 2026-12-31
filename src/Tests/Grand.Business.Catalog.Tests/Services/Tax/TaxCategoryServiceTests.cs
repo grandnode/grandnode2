@@ -24,7 +24,7 @@ public class TaxCategoryServiceTests
         _repository = new MongoDBRepositoryTest<TaxCategory>();
         _mediatorMock = new Mock<IMediator>();
 
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _taxCategoryService = new TaxCategoryService(_cacheBase, _repository, _mediatorMock.Object);
     }

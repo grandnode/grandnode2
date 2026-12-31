@@ -37,7 +37,7 @@ public class WidgetViewComponentTests
                 It.IsAny<Customer>()))
             .ReturnsAsync([widgetMock.Object]);
 
-        _cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()), new Mock<IMediator>().Object,
+        _cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
     }
 

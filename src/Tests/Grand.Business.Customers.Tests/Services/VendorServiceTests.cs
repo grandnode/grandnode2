@@ -25,7 +25,7 @@ public class VendorServiceTests
         _mediatorMock = new Mock<IMediator>();
         _repoMock = new Mock<IRepository<Vendor>>();
         _vendorReviewRepositoryMock = new Mock<IRepository<VendorReview>>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
            new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _vendorService = new VendorService(_repoMock.Object, _vendorReviewRepositoryMock.Object, _cacheBase, _mediatorMock.Object);
     }

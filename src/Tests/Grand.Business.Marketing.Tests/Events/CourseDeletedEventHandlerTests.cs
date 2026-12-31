@@ -20,7 +20,7 @@ public class CourseDeletedEventHandlerTests
     public async Task Handle_DeletesEveryUrlOfTheCourse_KeepsOthers()
     {
         var entityUrlRepository = new MongoDBRepositoryTest<EntityUrl>();
-        var cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), new Mock<IMediator>().Object,
+        var cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         var handler = new CourseDeletedEventHandler(entityUrlRepository, cacheBase);
         var course = new Course();

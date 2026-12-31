@@ -1,6 +1,5 @@
 using Grand.Infrastructure.Caching.Message;
 using Grand.Infrastructure.Configuration;
-using Grand.Mediator;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Grand.Infrastructure.Caching.Redis;
@@ -9,8 +8,8 @@ public class RedisMessageCacheManager : MemoryCacheBase, ICacheBase
 {
     private readonly IMessageBus _messageBus;
 
-    public RedisMessageCacheManager(IMemoryCache cache, IMediator mediator, IMessageBus messageBus, CacheConfig config)
-        : base(cache, mediator, config)
+    public RedisMessageCacheManager(IMemoryCache cache, IMessageBus messageBus, CacheConfig config)
+        : base(cache, config)
     {
         _messageBus = messageBus;
     }

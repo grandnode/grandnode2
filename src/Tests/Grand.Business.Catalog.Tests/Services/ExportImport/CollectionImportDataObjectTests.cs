@@ -60,7 +60,7 @@ public class CollectionImportDataObjectTests
         _languageServiceMock = new Mock<ILanguageService>();
 
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _collectionService = new CollectionService(_cacheBase, _repository,
             _mediatorMock.Object, new AclService(new AccessControlConfig()), new AccessControlConfig());

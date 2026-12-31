@@ -64,7 +64,7 @@ public class GetMenuHandlerTests
         pageServiceMock.Setup(s => s.GetAllPages(It.IsAny<CatalogAccess>()))
             .ReturnsAsync(new List<Page>());
 
-        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()), new Mock<IMediator>().Object,
+        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _accessControlConfig = new AccessControlConfig();

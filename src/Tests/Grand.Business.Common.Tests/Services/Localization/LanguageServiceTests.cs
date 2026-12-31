@@ -25,7 +25,7 @@ public class LanguageServiceTests
         _repository = new MongoDBRepositoryTest<Language>();
 
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _languageService = new LanguageService(_cacheBase, _repository, _mediatorMock.Object);
     }

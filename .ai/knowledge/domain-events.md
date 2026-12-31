@@ -71,9 +71,9 @@ Handlers are discovered by assembly scanning, including in plugins. This is the 
 4. A handler that writes the same entity type it subscribes to will re-enter itself. Guard it or restructure.
 5. A handler is not a transaction participant — MongoDB writes are already committed when it runs. There is no rollback.
 
-## Cache events
+## Cache invalidation
 
-`Events/CacheEvent.cs` and `Events/EntityCacheEvent.cs` carry cache invalidation between application instances. Handlers for these pass `publisher: false` to `ICacheBase` so the invalidation is not rebroadcast. See `.ai/knowledge/caching.md`.
+It is not a domain event: `ICacheBase` publishes no notification. Other application instances learn about a removal through the Redis message bus (`MessageEvent`). See `.ai/knowledge/caching.md`.
 
 ## Message and notification events
 
