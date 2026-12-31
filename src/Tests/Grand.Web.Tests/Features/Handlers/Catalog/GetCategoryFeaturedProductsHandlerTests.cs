@@ -51,7 +51,7 @@ public class GetCategoryFeaturedProductsHandlerTests
         var translationServiceMock = new Mock<IRequestTranslationService>();
         translationServiceMock.Setup(s => s.GetResource(It.IsAny<string>())).Returns("{0}");
 
-        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()), new Mock<IMediator>().Object,
+        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _handler = new GetCategoryFeaturedProductsHandler(categoryServiceMock.Object, _productServiceMock.Object,

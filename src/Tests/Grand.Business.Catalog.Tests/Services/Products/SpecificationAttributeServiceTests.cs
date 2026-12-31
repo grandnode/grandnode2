@@ -37,7 +37,7 @@ public class SpecificationAttributeServiceTests
                 new() { Id = "1", Published = true }, new() { Id = "2", Published = true },
                 new() { Id = "3", Published = true }
             }));
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         service = new SpecificationAttributeService(_cacheBase, _repository, _repositoryProduct, _mediatorMock.Object);
     }

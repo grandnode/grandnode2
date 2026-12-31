@@ -162,7 +162,7 @@ public class SettingServiceTests
         _repositoryMock.Setup(x => x.ToListAsync(It.IsAny<IQueryable<Setting>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IQueryable<Setting> query, CancellationToken _) => query.ToList());
 
-        var cache = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()), new Mock<IMediator>().Object,
+        var cache = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         return new SettingService(cache, _repositoryMock.Object);
     }

@@ -38,7 +38,7 @@ public class GetSearchProductsQueryHandlerTextSearchTests
     private GetSearchProductsQueryHandler Handler(bool textSearch = true)
     {
         return new GetSearchProductsQueryHandler(_repository, new Mock<ISpecificationAttributeService>().Object,
-            new MemoryCacheBase(MemoryCacheTest.Get(), Mock.Of<IMediator>(), new CacheConfig()),
+            new MemoryCacheBase(MemoryCacheTest.Get(), new CacheConfig()),
             new CatalogSettings { IgnoreFilterableSpecAttributeOption = true }, new AccessControlConfig(),
             new DatabaseConfig { UseProductTextSearch = textSearch }, _databaseContext,
             NullLogger<GetSearchProductsQueryHandler>.Instance);

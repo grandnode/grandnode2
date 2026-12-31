@@ -43,7 +43,7 @@ public class ProductServiceTests
             .ReturnsAsync(new Product());
 
         _aclServiceMock = new AclService(new AccessControlConfig());
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _journalRepository = new MongoDBRepositoryTest<InventoryJournal>();
         _serials = new MongoDBRepositoryTest<ProductSerialNumber>();

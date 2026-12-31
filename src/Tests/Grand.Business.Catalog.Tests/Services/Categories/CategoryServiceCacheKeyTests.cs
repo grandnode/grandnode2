@@ -34,7 +34,7 @@ public class CategoryServiceCacheKeyTests
     {
         _categoryRepository = new MongoDBRepositoryTest<Category>();
         var mediator = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), mediator.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _categoryService = new CategoryService(_cacheBase, _categoryRepository,
             mediator.Object, new AclService(new AccessControlConfig()), new AccessControlConfig());

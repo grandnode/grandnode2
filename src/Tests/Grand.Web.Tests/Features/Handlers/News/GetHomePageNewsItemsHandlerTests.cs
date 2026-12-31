@@ -46,7 +46,7 @@ public class GetHomePageNewsItemsHandlerTests
         contextAccessorMock.Setup(c => c.WorkContext.WorkingLanguage).Returns(new Language { Id = "lang-1" });
         contextAccessorMock.Setup(c => c.StoreContext.CurrentStore).Returns(new Domain.Stores.Store { Id = "store-1" });
 
-        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()), new Mock<IMediator>().Object,
+        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _handler = new GetHomePageNewsItemsHandler(cacheBase, contextAccessorMock.Object, _newsServiceMock.Object,

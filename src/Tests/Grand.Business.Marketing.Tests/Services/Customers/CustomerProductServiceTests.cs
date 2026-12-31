@@ -26,7 +26,7 @@ public class CustomerProductServiceTests
         _repositoryCustomerProduct = new MongoDBRepositoryTest<CustomerProduct>();
         _mediatorMock = new Mock<IMediator>();
 
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _customerProductService = new CustomerProductService(_repositoryCustomerProductPrice,
             _repositoryCustomerProduct, _cacheBase, _mediatorMock.Object);

@@ -28,7 +28,7 @@ public class CustomerTagServiceTests
         _repositoryCustomer = new MongoDBRepositoryTest<Customer>();
         _mediatorMock = new Mock<IMediator>();
 
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _customerTagService = new CustomerTagService(_repositoryCustomerTag, _repositoryCustomerTagProduct,
             _repositoryCustomer, _mediatorMock.Object, _cacheBase);

@@ -36,7 +36,7 @@ public class CategoryServiceTreeTests
         //own id, hence its own cache key, and the caching under test would never be exercised
         _customer = new Customer { Id = "customer" };
         var mediator = new Mock<IMediator>();
-        var cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), mediator.Object,
+        var cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _categoryService = new CategoryService(cacheBase, _categoryRepository,
             mediator.Object, new AclService(new AccessControlConfig()), new AccessControlConfig());

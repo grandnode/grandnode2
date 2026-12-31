@@ -24,7 +24,7 @@ public class BrandLayoutServiceTests
         _repository = new MongoDBRepositoryTest<BrandLayout>();
         _mediatorMock = new Mock<IMediator>();
 
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _brandLayoutService = new BrandLayoutService(_repository, _cacheBase, _mediatorMock.Object);
     }

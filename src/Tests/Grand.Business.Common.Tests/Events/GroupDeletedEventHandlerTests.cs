@@ -26,7 +26,7 @@ public class GroupDeletedEventHandlerTests
     {
         _repository = new MongoDBRepositoryTest<Customer>();
         _product = new MongoDBRepositoryTest<Product>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), new Mock<IMediator>().Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _handler = new GroupDeletedEventHandler(_repository, _product, _cacheBase);

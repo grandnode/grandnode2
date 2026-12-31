@@ -26,7 +26,7 @@ public class SlugServiceTests
         _repository = new MongoDBRepositoryTest<EntityUrl>();
 
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _slugService = new SlugService(_cacheBase, _repository, _mediatorMock.Object);
     }

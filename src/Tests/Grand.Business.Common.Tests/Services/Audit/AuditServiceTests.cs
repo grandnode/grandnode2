@@ -27,7 +27,7 @@ public class AuditServiceTests
         _writer = new Mock<IAuditEntryWriter>();
         _mediator = new Mock<IMediator>();
         _service = new AuditService(_repository, _writer.Object, _mediator.Object,
-            new MemoryCacheBase(MemoryCacheTest.Get(), _mediator.Object, new CacheConfig { DefaultCacheTimeMinutes = 1 }));
+            new MemoryCacheBase(MemoryCacheTest.Get(), new CacheConfig { DefaultCacheTimeMinutes = 1 }));
     }
 
     [TestInitialize]

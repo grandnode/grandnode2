@@ -24,7 +24,7 @@ public class ProductPriceHistoryServiceTests
     {
         _repository = new MongoDBRepositoryTest<ProductPriceHistory>();
         _mediatorMock = new Mock<IMediator>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _service = new ProductPriceHistoryService(_repository, _cacheBase, _mediatorMock.Object);
     }

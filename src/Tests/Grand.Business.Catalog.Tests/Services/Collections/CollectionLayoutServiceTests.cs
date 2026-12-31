@@ -24,7 +24,7 @@ public class CollectionLayoutServiceTests
         _repository = new MongoDBRepositoryTest<CollectionLayout>();
         _mediatorMock = new Mock<IMediator>();
 
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
         _collectionLayoutService = new CollectionLayoutService(_repository, _cacheBase, _mediatorMock.Object);
     }

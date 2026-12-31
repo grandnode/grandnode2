@@ -37,7 +37,7 @@ public class DiscountDeletedEventHandlerTests
         _collectionRepository = new MongoDBRepositoryTest<Collection>();
         _vendorRepository = new MongoDBRepositoryTest<Vendor>();
         _discountCouponRepository = new MongoDBRepositoryTest<DiscountCoupon>();
-        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(), _mediatorMock.Object,
+        _cacheBase = new MemoryCacheBase(MemoryCacheTest.Get(),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _handler = new DiscountDeletedEventHandler(_productRepository, _categoryRepository,

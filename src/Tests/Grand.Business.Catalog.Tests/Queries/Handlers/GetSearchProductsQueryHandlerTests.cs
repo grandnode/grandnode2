@@ -516,6 +516,6 @@ public class GetSearchProductsQueryHandlerTests
 
     private static ICacheBase Cache()
     {
-        return new MemoryCacheBase(MemoryCacheTest.Get(), Mock.Of<IMediator>(), new CacheConfig());
+        return new MemoryCacheBase(MemoryCacheTest.Get(), new CacheConfig());
     }
 }

@@ -40,7 +40,7 @@ public class GetHomepageBrandsHandlerTests
         var translationServiceMock = new Mock<IRequestTranslationService>();
         translationServiceMock.Setup(s => s.GetResource(It.IsAny<string>())).Returns("{0}");
 
-        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()), new Mock<IMediator>().Object,
+        var cacheBase = new MemoryCacheBase(new MemoryCache(new MemoryCacheOptions()),
             new CacheConfig { DefaultCacheTimeMinutes = 1 });
 
         _handler = new GetHomepageBrandsHandler(cacheBase, _brandServiceMock.Object,

@@ -1,6 +1,4 @@
 using Grand.Infrastructure.Configuration;
-using Grand.Infrastructure.Events;
-using Grand.Mediator;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Primitives;
 using System.Collections.Concurrent;
@@ -15,10 +13,9 @@ public class MemoryCacheBase : ICacheBase, IDisposable
 {
     #region Ctor
 
-    public MemoryCacheBase(IMemoryCache cache, IMediator mediator, CacheConfig cacheConfig)
+    public MemoryCacheBase(IMemoryCache cache, CacheConfig cacheConfig)
     {
         _cache = cache;
-        _mediator = mediator;
         _cacheConfig = cacheConfig;
     }
 
@@ -27,7 +24,6 @@ public class MemoryCacheBase : ICacheBase, IDisposable
     #region Fields
 
     private readonly IMemoryCache _cache;
-    private readonly IMediator _mediator;
     private readonly CacheConfig _cacheConfig;
 
     private CancellationTokenSource _resetCacheToken = new();
@@ -89,23 +85,22 @@ public class MemoryCacheBase : ICacheBase, IDisposable
         }
     }
 
-    public virtual async Task RemoveAsync(string key, bool publisher = true)
+    //publisher asks to tell the other instances; this cache knows of none, RedisMessageCacheManager overrides it
+    public virtual Task RemoveAsync(string key, bool publisher = true)
     {
         _cache.Remove(key);
         CancelPendingReads(readKey => readKey == key);
 
-        if (publisher)
-            await _mediator.Publish(new EntityCacheEvent(key, CacheEvent.RemoveKey));
+        return Task.CompletedTask;
     }
 
-    public virtual async Task RemoveByPrefix(string prefix, bool publisher = true)
+    public virtual Task RemoveByPrefix(string prefix, bool publisher = true)
     {
         var entriesToRemove = CacheEntries.Where(x => x.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
         foreach (var cacheEntries in entriesToRemove) _cache.Remove(cacheEntries.Key);
         CancelPendingReads(readKey => readKey.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
-        if (publisher)
-            await _mediator.Publish(new EntityCacheEvent(prefix, CacheEvent.RemovePrefix));
+        return Task.CompletedTask;
     }
 
     public virtual Task Clear(bool publisher = true)
