@@ -28,7 +28,7 @@ namespace Grand.Web.Tests.Features.Handlers.Catalog;
 public class GetSearchAutoCompleteHandlerTests
 {
     [TestMethod]
-    public async Task Handle_AsksForProductsWithoutTheTotal_FromTheCachedIds()
+    public async Task Handle_AsksForProductsWithoutTheTotal()
     {
         //Arrange
         GetSearchProductsQuery? sent = null;
@@ -53,7 +53,6 @@ public class GetSearchAutoCompleteHandlerTests
         //Assert
         Assert.IsNotNull(sent);
         Assert.IsTrue(sent.SkipTotalCount);
-        Assert.IsTrue(sent.CacheProductIds);
         Assert.AreEqual("en", sent.LanguageId);
     }
 }

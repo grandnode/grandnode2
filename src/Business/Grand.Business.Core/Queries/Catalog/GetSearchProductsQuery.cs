@@ -57,11 +57,4 @@ public class GetSearchProductsQuery : IRequest<(IPagedList<Product> products, IL
     ///     autocomplete. <see cref="IPagedList{T}.TotalCount" /> then covers only the pages up to this one
     /// </summary>
     public bool SkipTotalCount { get; set; }
-
-    /// <summary>
-    ///     Remembers for a short time which products matched, so that the same search does not look through every
-    ///     product again; implies <see cref="SkipTotalCount" /> and is ignored with <see cref="ShowHidden" />. Only
-    ///     the ids are kept: each request reads the products again, with its own visibility filters applied
-    /// </summary>
-    public bool CacheProductIds { get; set; }
 }

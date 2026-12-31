@@ -38,18 +38,6 @@ public static partial class CacheKey
     public static string PRODUCTS_LISTING_SUMMARY_KEY => "Grand.product.listing-{0}";
 
     /// <summary>
-    ///     Key for caching the ids of the products a search matched, cleared together with the listings
-    /// </summary>
-    /// <remarks>
-    ///     {0} : hash of every search filter - categories, store, customer groups, keywords in lower case, flags
-    ///     {1} : language ID
-    ///     {2} : sort order
-    ///     {3} : page index
-    ///     {4} : page size
-    /// </remarks>
-    public static string PRODUCTS_SEARCH_IDS_KEY => "Grand.product.listing.ids-{0}-{1}-{2}-{3}-{4}";
-
-    /// <summary>
     ///     Key pattern to clear cache
     /// </summary>
     public static string PRODUCTS_LISTING_PATTERN_KEY => "Grand.product.listing";
