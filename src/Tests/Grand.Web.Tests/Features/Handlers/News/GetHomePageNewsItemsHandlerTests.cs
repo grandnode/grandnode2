@@ -10,7 +10,6 @@ using Grand.Domain.News;
 using Grand.Infrastructure;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
-using Grand.Mediator;
 using Grand.Web.Features.Handlers.News;
 using Grand.Web.Features.Models.News;
 using Microsoft.Extensions.Caching.Memory;

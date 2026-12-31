@@ -1,6 +1,6 @@
 # Caching
 
-`ICacheBase` (`src/Core/Grand.Infrastructure/Caching/ICacheBase.cs`) is the only caching abstraction. Backed by in-memory cache, or Redis when configured — the interface is the same either way, and the Redis backing is why invalidation has a `publisher` flag.
+`ICacheBase` (`src/Core/Grand.Infrastructure/Caching/ICacheBase.cs`) is the only caching abstraction. Values are always held in the memory of the instance. With `Redis:RedisPubSubEnabled`, Redis pub/sub carries invalidations to the other instances — it stores no values, the interface is the same either way, and this is why invalidation has a `publisher` flag.
 
 ---
 

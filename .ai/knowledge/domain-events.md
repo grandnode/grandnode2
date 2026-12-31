@@ -73,7 +73,7 @@ Handlers are discovered by assembly scanning, including in plugins. This is the 
 
 ## Cache invalidation
 
-It is not a domain event: `ICacheBase` publishes no notification. Other application instances learn about a removal through the Redis message bus (`MessageEvent`). See `.ai/knowledge/caching.md`.
+It is not a domain event: `ICacheBase` publishes no notification. When `Redis:RedisPubSubEnabled` is set, other application instances learn about a removal through the Redis message bus (`MessageEvent`); without it they are not told. See `.ai/knowledge/caching.md`.
 
 ## Message and notification events
 

@@ -9,7 +9,6 @@ using Grand.Domain.Localization;
 using Grand.Domain.Customers;
 using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Tests.Caching;
-using Grand.Mediator;
 using Grand.Infrastructure.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;

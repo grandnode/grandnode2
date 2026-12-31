@@ -8,7 +8,6 @@ using Grand.Infrastructure.Caching;
 using Grand.Infrastructure.Configuration;
 using Grand.Infrastructure.Events;
 using Grand.Infrastructure.Tests.Caching;
-using Grand.Mediator;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -24,13 +23,11 @@ public class DiscountDeletedEventHandlerTests
     private IRepository<DiscountCoupon> _discountCouponRepository;
 
     private DiscountDeletedEventHandler _handler;
-    private Mock<IMediator> _mediatorMock;
     private IRepository<Product> _productRepository;
     private IRepository<Vendor> _vendorRepository;
 
     public DiscountDeletedEventHandlerTests()
     {
-        _mediatorMock = new Mock<IMediator>();
         _productRepository = new MongoDBRepositoryTest<Product>();
         _categoryRepository = new MongoDBRepositoryTest<Category>();
         _brandRepository = new MongoDBRepositoryTest<Brand>();
