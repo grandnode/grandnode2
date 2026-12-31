@@ -438,6 +438,38 @@ public class GetSearchProductsQueryHandlerTests
         Assert.AreEqual(3, bags.products.TotalCount);
     }
 
+    [TestMethod]
+    public async Task Handle_SkipTotalCount_DoesNotCount()
+    {
+        //Arrange
+        var repository = PagedRepository();
+        var cachingHandler = CachingHandler(repository.Object, Cache());
+        //Act
+        var result = await cachingHandler.Handle(
+            new GetSearchProductsQuery { Customer = new Customer(), PageSize = 1, SkipTotalCount = true },
+            CancellationToken.None);
+        //Assert
+        Assert.HasCount(1, result.products);
+        repository.Verify(x => x.CountAsync(It.IsAny<IQueryable<Product>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        repository.Verify(x => x.PagedAsync(It.IsAny<IQueryable<Product>>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Handle_Listing_StillCounts()
+    {
+        //Arrange
+        await InsertVisibleProducts(3);
+        //Act
+        var live = await handler.Handle(new GetSearchProductsQuery { Customer = new Customer(), PageSize = 2 },
+            CancellationToken.None);
+        var cached = await handler.Handle(Listing(pageSize: 2), CancellationToken.None);
+        //Assert
+        Assert.AreEqual(3, live.products.TotalCount);
+        Assert.AreEqual(3, cached.products.TotalCount);
+    }
+
     private static GetSearchProductsQuery Listing(int pageSize, int pageIndex = 0, string? categoryId = null)
     {
         return new GetSearchProductsQuery {

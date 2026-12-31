@@ -106,7 +106,9 @@ public class GetSearchAutoCompleteHandler : IRequestHandler<GetSearchAutoComplet
             SearchDescriptions = _catalogSettings.SearchByDescription,
             LanguageId = request.Language.Id,
             VisibleIndividuallyOnly = true,
-            PageSize = productNumber
+            PageSize = productNumber,
+            //asked while the visitor types and no total is shown, so the matches are not counted
+            SkipTotalCount = true
         }, cancellationToken)).products;
 
         var categories = new List<string>();

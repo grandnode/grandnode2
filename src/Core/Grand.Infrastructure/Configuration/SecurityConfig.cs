@@ -174,6 +174,17 @@ public class SecurityConfig
     public int StorefrontFormRateLimitWindowMinutes { get; set; } = 10;
 
     /// <summary>
+    ///     How many times one IP address may ask for search suggestions within the window. The search box asks at most
+    ///     once per 600 ms. Default 600; 0 = no limit
+    /// </summary>
+    public int SearchAutoCompleteRateLimitPermits { get; set; } = 600;
+
+    /// <summary>
+    ///     The window of the search suggestions limit, in minutes. Default 1
+    /// </summary>
+    public int SearchAutoCompleteRateLimitWindowMinutes { get; set; } = 1;
+
+    /// <summary>
     ///     How many times one IP address may ask the Web API for a token (/Api/Token/Create) within the window.
     ///     Default 10; 0 = no limit
     /// </summary>

@@ -111,7 +111,9 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
 
         // The page and the filterable specification option ids are independent, so both queries run at once
         return await WhenBoth(
-            token => _productRepository.PagedAsync(query, request.PageIndex, request.PageSize, token),
+            token => request.SkipTotalCount
+                ? PageWithoutTotal(request, query, token)
+                : _productRepository.PagedAsync(query, request.PageIndex, request.PageSize, token),
             token => ShouldLoadFilterableSpecifications(request)
                 ? GetFilterableSpecificationAttributeOptionIds(querySpecification, token)
                 : Task.FromResult<IList<string>>(new List<string>()),
@@ -125,9 +127,7 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
         var key = string.Format(CacheKey.PRODUCTS_LISTING_SUMMARY_KEY,
             ListingSummaryHash(request, allowedCustomerGroupsIds));
 
-        //same normalization as IRepository.PagedAsync
-        var pageSize = request.PageSize <= 0 ? 1 : request.PageSize;
-        var skip = (int)Math.Clamp((long)request.PageIndex * pageSize, 0, int.MaxValue);
+        var (pageSize, skip) = PageOf(request);
 
         var (items, summary) = await WhenBoth(
             token => _productRepository.ToListAsync(OrderByQueryable(request, query).Skip(skip).Take(pageSize), token),
@@ -146,6 +146,22 @@ public class GetSearchProductsQueryHandler : IRequestHandler<GetSearchProductsQu
 
         return (new PagedList<Product>(items, request.PageIndex, pageSize, totalCount),
             summary.FilterableSpecificationAttributeOptionIds.ToList());
+    }
+
+    //same normalization as IRepository.PagedAsync
+    private static (int PageSize, int Skip) PageOf(GetSearchProductsQuery request)
+    {
+        var pageSize = request.PageSize <= 0 ? 1 : request.PageSize;
+        return (pageSize, (int)Math.Clamp((long)request.PageIndex * pageSize, 0, int.MaxValue));
+    }
+
+    private async Task<IPagedList<Product>> PageWithoutTotal(GetSearchProductsQuery request,
+        IQueryable<Product> query, CancellationToken cancellationToken)
+    {
+        var (pageSize, skip) = PageOf(request);
+        var pageQuery = query.Skip(skip).Take(pageSize);
+        var items = await _productRepository.ToListAsync(pageQuery, cancellationToken);
+        return new PagedList<Product>(items, request.PageIndex, pageSize, skip + items.Count);
     }
 
     private async Task<ListingSummary> LoadListingSummary(GetSearchProductsQuery request, IQueryable<Product> query,

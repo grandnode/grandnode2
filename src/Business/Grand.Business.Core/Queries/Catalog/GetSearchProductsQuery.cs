@@ -51,4 +51,10 @@ public class GetSearchProductsQuery : IRequest<(IPagedList<Product> products, IL
     ///     ignored with <see cref="ShowHidden" />
     /// </summary>
     public bool CacheListingSummary { get; set; }
+
+    /// <summary>
+    ///     Reads the page without counting the matches, for callers that never use the total, such as the search
+    ///     autocomplete. <see cref="IPagedList{T}.TotalCount" /> then covers only the pages up to this one
+    /// </summary>
+    public bool SkipTotalCount { get; set; }
 }
