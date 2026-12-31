@@ -24,7 +24,7 @@ public class EmailAccountModel : BaseEntityModel
     [GrandResourceDisplayName("Admin.Configuration.EmailAccounts.Fields.Password")]
     public string? Password { get; set; }
 
-    [GrandResourceDisplayName("Admin.Configuration.EmailAccounts.Fields.UseServerCertificateValidation")]
+    [GrandResourceDisplayName("Admin.Configuration.EmailAccounts.Fields.ValidateServerCertificate")]
     public bool UseServerCertificateValidation { get; set; }
 
     [GrandResourceDisplayName("Admin.Configuration.EmailAccounts.Fields.SecureSocketOptions")]

@@ -133,8 +133,9 @@ public class EmailSender : IEmailSender
 
         //send email
         using var smtpClient = new SmtpClient();
-        smtpClient.ServerCertificateValidationCallback =
-            (_, _, _, _) => emailAccount.UseServerCertificateValidation;
+        //MailKit validates the server certificate by default; only an account with validation off replaces that check
+        if (!emailAccount.UseServerCertificateValidation)
+            smtpClient.ServerCertificateValidationCallback = (_, _, _, _) => true;
         await smtpClient.ConnectAsync(
             emailAccount.Host ?? throw new GrandException($"The email account {emailAccount.Id} has no host"),
             emailAccount.Port, (SecureSocketOptions)emailAccount.SecureSocketOptionsId, cancellationToken);

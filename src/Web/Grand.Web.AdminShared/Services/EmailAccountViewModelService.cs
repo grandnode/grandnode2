@@ -29,7 +29,8 @@ public class EmailAccountViewModelService : IEmailAccountViewModelService
     {
         var model = new EmailAccountModel {
             //default values
-            Port = 25
+            Port = 25,
+            UseServerCertificateValidation = true
         };
         await PopulateAvailableStores(model);
         return model;
