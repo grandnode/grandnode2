@@ -3363,4 +3363,7 @@
 	<Resource Name="Admin.Configuration.EmailAccounts.Fields.ValidateServerCertificate.Hint" Area="Admin">
 		<Value>When checked, the certificate of the SMTP server is validated and no email is sent if it is not valid. Uncheck only to accept any certificate, for example a self-signed one on a server you control.</Value>
 	</Resource>
+	<Resource Name="Checkout.UnexpectedError" Area="Front">
+		<Value>Something went wrong at checkout. Please try again in a moment or contact the store.</Value>
+	</Resource>
 </Language>
