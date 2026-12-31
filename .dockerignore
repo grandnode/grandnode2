@@ -23,3 +23,22 @@
 **/values.dev.yaml
 LICENSE
 README.md
+
+# Data of a local installation: an image built from a developer's checkout starts uninstalled
+**/Settings.cfg
+**/InstalledPlugins.cfg
+**/*.db
+src/Web/Grand.Web/App_Data/DataProtectionKeys/*
+src/Web/Grand.Web/App_Data/Download/*
+src/Web/Grand.Web/App_Data/TempUploads/*
+src/Web/Grand.Web/wwwroot/assets/files/exportimport/*
+src/Web/Grand.Web/wwwroot/assets/images/thumbs/*
+src/Web/Grand.Web/wwwroot/assets/images/uploaded/*
+src/Web/Grand.Web/wwwroot/sitemap*.xml
+!src/Web/Grand.Web/App_Data/*/Index.htm
+!src/Web/Grand.Web/wwwroot/assets/files/exportimport/Index.htm
+!src/Web/Grand.Web/wwwroot/assets/images/*/placeholder.txt
+
+# Local build output of plugins and modules; the Dockerfile builds them from source
+src/Web/Grand.Web/Modules
+src/Web/Grand.Web/Plugins
