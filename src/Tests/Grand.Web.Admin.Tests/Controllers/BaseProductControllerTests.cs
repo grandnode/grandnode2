@@ -476,6 +476,42 @@ public class BaseProductControllerTests : ProductControllerTestsBase<BaseProduct
         Assert.AreEqual("p2", redirect.RouteValues["id"]);
     }
 
+    [TestMethod]
+    [DataRow("vendor1", false)]
+    [DataRow(null, true)]
+    public async Task CopyProduct_PlacementsAndDiscountsAreCopiedOnlyOutsideTheVendorPanel(string? vendorId,
+        bool kept)
+    {
+        var originalProduct = new Product {
+            Id = "p1", ShowOnHomePage = true, BestSeller = true, DisplayOrder = -1000, Stores = ["store1"]
+        };
+        originalProduct.AppliedDiscounts.Add("d1");
+        originalProduct.ProductCategories.Add(new ProductCategory { CategoryId = "c1", IsFeaturedProduct = true });
+        originalProduct.ProductCollections.Add(new ProductCollection { CollectionId = "k1", IsFeaturedProduct = true });
+        _productServiceMock.Setup(p => p.GetProductById("p1", true)).ReturnsAsync(originalProduct);
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns(vendorId);
+        _scopeMock.Setup(s => s.CanView(originalProduct)).ReturnsAsync(true);
+        var copyProductServiceMock = new Mock<ICopyProductService>();
+        copyProductServiceMock.Setup(s => s.CopyProduct(originalProduct, "copy", false))
+            .ReturnsAsync(new Product { Id = "p2" });
+
+        var model = new ProductModel {
+            CopyProductModel = new CopyProductModel { Id = "p1", Name = "copy", Published = false, CopyImages = false }
+        };
+
+        await _controller.CopyProduct(model, copyProductServiceMock.Object, new Mock<IPictureService>().Object);
+
+        copyProductServiceMock.Verify(s => s.CopyProduct(originalProduct, "copy", false), Times.Once);
+        Assert.AreEqual(kept, originalProduct.ShowOnHomePage);
+        Assert.AreEqual(kept, originalProduct.BestSeller);
+        Assert.AreEqual(kept ? -1000 : 0, originalProduct.DisplayOrder);
+        Assert.AreEqual(kept ? 1 : 0, originalProduct.AppliedDiscounts.Count);
+        Assert.AreEqual(kept, originalProduct.ProductCategories.Single().IsFeaturedProduct);
+        Assert.AreEqual(kept, originalProduct.ProductCollections.Single().IsFeaturedProduct);
+        //restrictions on who sees the product stay with the copy
+        Assert.AreEqual(1, originalProduct.Stores.Count);
+    }
+
     // --- DeleteSelected ------------------------------------------------------------------------------
 
     [TestMethod]
