@@ -357,6 +357,86 @@ public class ProductViewModelServiceTests
         Assert.IsTrue(string.IsNullOrEmpty(product.SampleDownloadId));
     }
 
+    private static ProductModel ModelWithEveryRestrictedField() => new() {
+        Name = "p", Published = true, VendorId = "otherVendor", CustomerGroups = ["group"], Stores = ["store2"],
+        ShowOnHomePage = true, BestSeller = true, DisplayOrder = -1000, SelectedDiscountIds = ["d1"],
+        IsDownload = true, UnlimitedDownloads = true, MaxNumberOfDownloads = 5, DownloadExpirationDays = 3,
+        DownloadActivationTypeId = 1, HasSampleDownload = true, HasUserAgreement = true, UserAgreementText = "text",
+        UserFields = [new UserField { Key = "key", Value = "value" }], ProductTags = "tag"
+    };
+
+    private void SkuDiscountExists() =>
+        _discountServiceMock.Setup(d => d.GetDiscountsQuery(It.IsAny<DiscountType?>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new List<Discount> { new() { Id = "d1" } });
+
+    [TestMethod]
+    public async Task InsertProductModel_VendorScope_FieldsNotShownGetNewProductValues()
+    {
+        _scopeMock.Setup(s => s.DefaultVendorId).Returns("vendor1");
+        SkuDiscountExists();
+
+        var product = await _productViewModelService.InsertProductModel(ModelWithEveryRestrictedField());
+
+        Assert.AreEqual("vendor1", product.VendorId);
+        Assert.IsTrue(product.Published);
+        Assert.IsFalse(product.ShowOnHomePage);
+        Assert.IsFalse(product.BestSeller);
+        Assert.AreEqual(0, product.DisplayOrder);
+        Assert.AreEqual(0, product.AppliedDiscounts.Count);
+        Assert.AreEqual(0, product.Stores.Count);
+        Assert.IsFalse(product.LimitedToStores);
+        Assert.AreEqual(0, product.CustomerGroups.Count);
+        Assert.IsFalse(product.LimitedToGroups);
+        Assert.IsFalse(product.IsDownload);
+        Assert.IsFalse(product.UnlimitedDownloads);
+        Assert.AreEqual(0, product.MaxNumberOfDownloads);
+        Assert.IsNull(product.DownloadExpirationDays);
+        Assert.AreEqual(default, product.DownloadActivationTypeId);
+        Assert.IsFalse(product.HasSampleDownload);
+        Assert.IsFalse(product.HasUserAgreement);
+        Assert.IsNull(product.UserAgreementText);
+        Assert.AreEqual(0, product.UserFields.Count);
+        _productTagServiceMock.Verify(x => x.InsertProductTag(It.IsAny<ProductTag>()), Times.Never);
+        _productTagServiceMock.Verify(x => x.AttachProductTag(It.IsAny<ProductTag>(), It.IsAny<string>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task InsertProductModel_StoreScope_KeepsTheStoreAndIgnoresVendorAndGroups()
+    {
+        _scopeMock.Setup(s => s.DefaultStoreId).Returns("store1");
+        SkuDiscountExists();
+
+        var product = await _productViewModelService.InsertProductModel(ModelWithEveryRestrictedField());
+
+        CollectionAssert.AreEqual(new[] { "store1" }, product.Stores.ToArray());
+        Assert.IsTrue(product.LimitedToStores);
+        Assert.IsTrue(string.IsNullOrEmpty(product.VendorId));
+        Assert.AreEqual(0, product.CustomerGroups.Count);
+        //the store form shows these
+        Assert.IsTrue(product.ShowOnHomePage);
+        Assert.AreEqual(-1000, product.DisplayOrder);
+        CollectionAssert.AreEqual(new[] { "d1" }, product.AppliedDiscounts.ToArray());
+    }
+
+    [TestMethod]
+    public async Task InsertProductModel_GlobalScope_TakesEveryField()
+    {
+        SkuDiscountExists();
+
+        var product = await _productViewModelService.InsertProductModel(ModelWithEveryRestrictedField());
+
+        Assert.AreEqual("otherVendor", product.VendorId);
+        Assert.IsTrue(product.ShowOnHomePage);
+        Assert.IsTrue(product.BestSeller);
+        Assert.AreEqual(-1000, product.DisplayOrder);
+        CollectionAssert.AreEqual(new[] { "d1" }, product.AppliedDiscounts.ToArray());
+        CollectionAssert.AreEqual(new[] { "store2" }, product.Stores.ToArray());
+        CollectionAssert.AreEqual(new[] { "group" }, product.CustomerGroups.ToArray());
+        _productTagServiceMock.Verify(x => x.InsertProductTag(It.IsAny<ProductTag>()), Times.Once);
+    }
+
     [TestMethod]
     public async Task DeleteProduct_DeletesOnlyTheFilesTheProductOwns()
     {
