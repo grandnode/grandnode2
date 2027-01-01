@@ -98,8 +98,11 @@ public class CustomerController : BaseApiController
     {
         if (!await _permissionService.AuthorizeAction(PermissionSystemName.Customers, PermissionActionName.Delete, CurrentCustomer)) return Forbid();
 
-        var customer = await _mediator.Send(new GetCustomerQuery { Email = email });
+        var customer = await _customerService.GetCustomerByEmail(email);
         if (customer == null) return NotFound();
+
+        //nobody deletes their own account
+        if (customer.Id == CurrentCustomer.Id || await IsAdministratorOutOfReach(customer)) return Forbid();
 
         await _mediator.Send(new DeleteCustomerCommand { Email = email });
 
@@ -121,6 +124,8 @@ public class CustomerController : BaseApiController
         var customer = await _mediator.Send(new GetCustomerQuery { Email = email });
         if (customer == null) return NotFound();
 
+        if (await IsAdministratorOutOfReach(await _customerService.GetCustomerById(customer.Id))) return Forbid();
+
         address = await _mediator.Send(new AddCustomerAddressCommand { Customer = customer, Address = address });
         return Ok(address);
     }
@@ -139,6 +144,8 @@ public class CustomerController : BaseApiController
 
         var customer = await _mediator.Send(new GetCustomerQuery { Email = email });
         if (customer == null) return NotFound();
+
+        if (await IsAdministratorOutOfReach(await _customerService.GetCustomerById(customer.Id))) return Forbid();
 
         var updated = await _mediator.Send(new UpdateCustomerAddressCommand { Customer = customer, Address = address });
 
@@ -161,6 +168,8 @@ public class CustomerController : BaseApiController
 
         var customer = await _mediator.Send(new GetCustomerQuery { Email = email });
         if (customer == null) return NotFound();
+
+        if (await IsAdministratorOutOfReach(await _customerService.GetCustomerById(customer.Id))) return Forbid();
 
         var address = customer.Addresses.FirstOrDefault(x => x.Id == model.AddressId);
         if (address == null) return NotFound();
@@ -188,11 +197,14 @@ public class CustomerController : BaseApiController
         var customer = await _customerService.GetCustomerByEmail(email);
         if (customer == null) return NotFound();
 
-        //only administrators set the password of an administrator
-        if (await _groupService.IsAdmin(customer) && !await _groupService.IsAdmin(CurrentCustomer)) return Forbid();
+        if (await IsAdministratorOutOfReach(customer)) return Forbid();
 
         await _customerManagerService.ChangePassword(customer, _customerSettings.DefaultPasswordFormat, model.Password);
 
         return Ok(true);
     }
+
+    //only administrators manage the account of an administrator
+    private async Task<bool> IsAdministratorOutOfReach(Customer? customer) =>
+        customer != null && await _groupService.IsAdmin(customer) && !await _groupService.IsAdmin(CurrentCustomer);
 }
