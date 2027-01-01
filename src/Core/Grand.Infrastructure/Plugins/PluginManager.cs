@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -35,6 +36,8 @@ public static class PluginManager
     ///     What the installed-plugins file of an older version is renamed to once the database has the list
     /// </summary>
     internal const string TakenOverFileSuffix = ".bak";
+
+    private const string LoggerName = "PluginManager";
 
     private static readonly Lock _synLock = new();
     
@@ -87,16 +90,26 @@ public static class PluginManager
     /// </summary>
     public static async Task<IReadOnlyList<PluginPendingChange>> GetPendingChanges()
     {
-        return LoadSnapshot == null ? [] : await LoadSnapshot.Compare();
+        return LoadSnapshot == null ? [] : await LoadSnapshot.Compare(_logger);
+    }
+
+    /// <summary>
+    ///     Where to log from now on; the application replaces the startup's logging with its own once it is built
+    /// </summary>
+    [MemberNotNull(nameof(_logger))]
+    internal static void UseLogger(ILoggerFactory loggerFactory)
+    {
+        _logger = loggerFactory.CreateLogger(LoggerName);
     }
 
     /// <summary>
     ///     Load plugins
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Load(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration, IWebHostEnvironment hostEnvironment)
+    public static void Load(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration,
+        IWebHostEnvironment hostEnvironment, ILoggerFactory loggerFactory)
     {
-        Load(mvcCoreBuilder, configuration, hostEnvironment,
+        Load(mvcCoreBuilder, configuration, hostEnvironment, loggerFactory,
             (name, mainAssemblyPath, hostAssemblyNames) =>
                 new IsolatedLoadContext(name, mainAssemblyPath, hostAssemblyNames));
     }
@@ -106,7 +119,8 @@ public static class PluginManager
     ///     create collectible ones
     /// </param>
     internal static void Load(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration,
-        IWebHostEnvironment hostEnvironment, Func<string, string, ISet<string>, AssemblyLoadContext> createContext)
+        IWebHostEnvironment hostEnvironment, ILoggerFactory loggerFactory,
+        Func<string, string, ISet<string>, AssemblyLoadContext> createContext)
     {
         _config = new ExtensionsConfig();
         configuration.GetSection("Extensions").Bind(_config);
@@ -117,8 +131,7 @@ public static class PluginManager
         {
             ArgumentNullException.ThrowIfNull(mvcCoreBuilder);
 
-            _logger = mvcCoreBuilder.Services.BuildServiceProvider().GetRequiredService<ILoggerFactory>()
-                .CreateLogger("PluginManager");
+            UseLogger(loggerFactory);
 
             _pluginFolder = new DirectoryInfo(Path.Combine(hostEnvironment.ContentRootPath, CommonPath.Plugins));
             _copyFolder = new DirectoryInfo(Path.Combine(hostEnvironment.ContentRootPath, CommonPath.Plugins, "bin"));
@@ -183,7 +196,7 @@ public static class PluginManager
 
             //before anything is loaded or shadow copied: the plugin folders as found
             LoadSnapshot = PluginLoadSnapshot.Capture(_pluginFolder, scan, installedPluginSystemNames,
-                installedByConfiguration ? null : StateStore, _config.PluginSkipLoadingPattern, _logger);
+                installedByConfiguration ? null : StateStore, _config.PluginSkipLoadingPattern);
 
             var referencedPlugins = new List<PluginInfo>();
 

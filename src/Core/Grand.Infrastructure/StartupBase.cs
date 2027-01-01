@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.FeatureManagement;
 using MongoDB.Driver;
 
@@ -157,14 +158,32 @@ public static class StartupBase
     /// <param name="configuration"></param>
     private static void RegisterExtensions(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration, IWebHostEnvironment hostEnvironment)
     {
+        using var startupLogging = BuildStartupLogging(mvcCoreBuilder.Services, configuration);
+        var loggerFactory = startupLogging.GetRequiredService<ILoggerFactory>();
+
         //Load Modules
-        ModuleLoader.LoadModules(mvcCoreBuilder, configuration, hostEnvironment);
+        ModuleLoader.LoadModules(mvcCoreBuilder, configuration, hostEnvironment, loggerFactory);
 
         //Load plugins        
-        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment);
+        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment, loggerFactory);
 
         //Load CTX scripts
         RoslynCompiler.Load(mvcCoreBuilder.PartManager, configuration, hostEnvironment);
+    }
+
+    /// <summary>
+    ///     Builds the container that serves logging while modules and plugins are loaded, before the application's
+    ///     own exists: every provider configured so far (console, event log, OpenTelemetry). The caller disposes it.
+    /// </summary>
+    internal static ServiceProvider BuildStartupLogging(IServiceCollection services, IConfiguration configuration)
+    {
+        IServiceCollection startupServices = new ServiceCollection();
+        foreach (var descriptor in services)
+            startupServices.Add(descriptor);
+        //the host registers its configuration with a factory, so that the container disposes it; an instance is
+        //left alone, and the application's configuration must outlive this container
+        startupServices.AddSingleton(configuration);
+        return startupServices.BuildServiceProvider();
     }
 
     /// <summary>
@@ -334,6 +353,8 @@ public static class StartupBase
             isService?.IsService(typeof(IMongoClient)) == true)
             mongoStateStore.UseShared(application.Services.GetRequiredService<IMongoClient>);
 
+        //the logger used while loading belongs to a container that is gone
+        PluginManager.UseLogger(application.Services.GetRequiredService<ILoggerFactory>());
         PluginManager.SaveLoadResults();
 
         //find startup configurations provided by other assemblies

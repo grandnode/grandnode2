@@ -25,11 +25,9 @@ internal sealed class PluginLoadSnapshot
     private readonly HashSet<string> _installed;
     private readonly Dictionary<string, FileStamp> _otherFolders;
     private readonly Dictionary<string, LoadedFolder> _plugins;
-    private readonly ILogger? _logger;
 
     private PluginLoadSnapshot(string pluginsFolder, IPluginStateStore? stateStore, string? skipPattern,
-        HashSet<string> installed, Dictionary<string, FileStamp> otherFolders, Dictionary<string, LoadedFolder> plugins,
-        ILogger? logger)
+        HashSet<string> installed, Dictionary<string, FileStamp> otherFolders, Dictionary<string, LoadedFolder> plugins)
     {
         _pluginsFolder = pluginsFolder;
         _stateStore = stateStore;
@@ -37,7 +35,6 @@ internal sealed class PluginLoadSnapshot
         _installed = installed;
         _otherFolders = otherFolders;
         _plugins = plugins;
-        _logger = logger;
     }
 
     /// <summary>
@@ -47,10 +44,8 @@ internal sealed class PluginLoadSnapshot
     ///     The store the installed list was read from; null when it came from configuration, which a running
     ///     process cannot change
     /// </param>
-    /// <param name="logger">Told when the database cannot be read while comparing</param>
     internal static PluginLoadSnapshot Capture(DirectoryInfo pluginsFolder, PluginScanResult scan,
-        IEnumerable<string> installedSystemNames, IPluginStateStore? stateStore, string? skipPattern,
-        ILogger? logger = null)
+        IEnumerable<string> installedSystemNames, IPluginStateStore? stateStore, string? skipPattern)
     {
         var plugins = new Dictionary<string, LoadedFolder>(StringComparer.OrdinalIgnoreCase);
         foreach (var candidate in scan.Plugins)
@@ -69,22 +64,23 @@ internal sealed class PluginLoadSnapshot
             x => StampOfAssemblies(Path.Combine(pluginsFolder.FullName, x)), StringComparer.OrdinalIgnoreCase);
 
         return new PluginLoadSnapshot(pluginsFolder.FullName, stateStore, skipPattern,
-            installedSystemNames.ToHashSet(StringComparer.OrdinalIgnoreCase), otherFolders, plugins, logger);
+            installedSystemNames.ToHashSet(StringComparer.OrdinalIgnoreCase), otherFolders, plugins);
     }
 
     /// <summary>
     ///     What differs now from the load. Never throws because of one unreadable file or folder, or a database
     ///     that cannot be read: what cannot be read is not reported.
     /// </summary>
-    internal async Task<IReadOnlyList<PluginPendingChange>> Compare()
+    /// <param name="logger">Told when the database cannot be read</param>
+    internal async Task<IReadOnlyList<PluginPendingChange>> Compare(ILogger? logger = null)
     {
         var changes = new List<PluginPendingChange>();
-        await CompareInstalled(changes);
+        await CompareInstalled(changes, logger);
         CompareFolders(changes);
         return changes;
     }
 
-    private async Task CompareInstalled(List<PluginPendingChange> changes)
+    private async Task CompareInstalled(List<PluginPendingChange> changes, ILogger? logger)
     {
         if (_stateStore is not { HasDatabase: true })
             return;
@@ -97,7 +93,7 @@ internal sealed class PluginLoadSnapshot
         catch (Exception ex)
         {
             //an admin page must still render; the notice comes back with the database
-            _logger?.LogWarning(ex, "The installed plugins could not be read to compare them with the loaded ones");
+            logger?.LogWarning(ex, "The installed plugins could not be read to compare them with the loaded ones");
             return;
         }
 

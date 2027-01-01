@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -206,9 +207,10 @@ public class IsolatedLoadContextTests
             .Build();
         var hostEnvironment = new Mock<IWebHostEnvironment>();
         hostEnvironment.Setup(x => x.ContentRootPath).Returns(Path.GetDirectoryName(_fixture.PluginsFolder)!);
-        var mvcCoreBuilder = new ServiceCollection().AddLogging().AddMvcCore();
+        var mvcCoreBuilder = new ServiceCollection().AddMvcCore();
 
-        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment.Object, _fixture.CreateContext);
+        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment.Object, NullLoggerFactory.Instance,
+            _fixture.CreateContext);
         return mvcCoreBuilder;
     }
 
