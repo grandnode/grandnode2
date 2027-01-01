@@ -1,5 +1,6 @@
 ﻿using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Stores;
+using Grand.Domain.Common;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
 using Grand.Web.Common.Extensions;
@@ -47,17 +48,26 @@ public class StoreContextSetter : IStoreContextSetter
                 return storeById;
         }
 
-        // Attempt to load store by cookie value
+        var storeOfHost = await StoreOfHost(httpContext?.Request.Host.Host);
+
+        // Attempt to load store by cookie value, when the store serving the host lets the visitor select a store
         var storeCookie = httpContext?.GetStoreCookie();
-        if (!string.IsNullOrEmpty(storeCookie))
+        if (!string.IsNullOrEmpty(storeCookie) && storeCookie != storeOfHost.Id &&
+            (await _settingService.LoadSetting<CommonSettings>(storeOfHost.Id)).AllowToSelectStore)
         {
             var storeByCookie = await _storeService.GetStoreById(storeCookie);
             if (storeByCookie != null)
                 return storeByCookie;
         }
 
-        // Attempt to load store by host from request
-        var host = httpContext?.Request.Host.Host;
+        return storeOfHost;
+    }
+
+    /// <summary>
+    ///     The store serving the host of the request, or the first available store when no store lists it
+    /// </summary>
+    private async Task<Store> StoreOfHost(string? host)
+    {
         if (!string.IsNullOrEmpty(host))
         {
             var storeByHost = await _storeService.GetStoreByHost(host);
@@ -65,7 +75,6 @@ public class StoreContextSetter : IStoreContextSetter
                 return storeByHost;
         }
 
-        // Fallback: return the first available store
         return (await _storeService.GetAllStores()).FirstOrDefault() ??
                throw new Exception("No store could be loaded");
     }
