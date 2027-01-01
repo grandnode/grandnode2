@@ -7,6 +7,7 @@ using Grand.Web.Common.Security.Captcha;
 using Grand.Web.Common.Validators;
 using Grand.Web.Models.Vendors;
 using Grand.Web.Common.Localization;
+using Grand.Web.Validators.Contact;
 
 namespace Grand.Web.Validators.Vendors;
 
@@ -25,8 +26,13 @@ public class ContactVendorValidator : BaseGrandValidator<ContactVendorModel>
         RuleFor(x => x.FullName).NotEmpty()
             .WithMessage(translationService.GetResource("ContactVendor.FullName.Required"));
         if (commonSettings.SubjectFieldOnContactUsForm)
+        {
             RuleFor(x => x.Subject).NotEmpty()
                 .WithMessage(translationService.GetResource("ContactVendor.Subject.Required"));
+            RuleFor(x => x.Subject).MaximumLength(ContactUsValidator.MaxSubjectLength)
+                .WithMessage(string.Format(translationService.GetResource("ContactUs.TextboxMaximumLength"),
+                    translationService.GetResource("ContactVendor.Subject"), ContactUsValidator.MaxSubjectLength));
+        }
         RuleFor(x => x.Enquiry).NotEmpty()
             .WithMessage(translationService.GetResource("ContactVendor.Enquiry.Required"));
 

@@ -18,6 +18,11 @@ namespace Grand.Web.Validators.Contact;
 
 public class ContactUsValidator : BaseGrandValidator<ContactUsModel>
 {
+    /// <summary>
+    ///     The longest subject of a contact form, here and in the vendor's one
+    /// </summary>
+    public const int MaxSubjectLength = 200;
+
     private readonly IContactAttributeParser _contactAttributeParser;
     private readonly IContactAttributeService _contactAttributeService;
     private readonly IRequestTranslationService _translationService;
@@ -44,8 +49,13 @@ public class ContactUsValidator : BaseGrandValidator<ContactUsModel>
         RuleFor(x => x.FullName).NotEmpty()
             .WithMessage(translationService.GetResource("ContactUs.FullName.Required"));
         if (commonSettings.SubjectFieldOnContactUsForm)
+        {
             RuleFor(x => x.Subject).NotEmpty()
                 .WithMessage(translationService.GetResource("ContactUs.Subject.Required"));
+            RuleFor(x => x.Subject).MaximumLength(MaxSubjectLength)
+                .WithMessage(string.Format(translationService.GetResource("ContactUs.TextboxMaximumLength"),
+                    translationService.GetResource("ContactUs.Subject"), MaxSubjectLength));
+        }
 
         RuleFor(x => x.Enquiry).NotEmpty()
             .WithMessage(translationService.GetResource("ContactUs.Enquiry.Required"));

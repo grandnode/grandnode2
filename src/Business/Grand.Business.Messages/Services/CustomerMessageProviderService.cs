@@ -395,7 +395,7 @@ public class CustomerMessageProviderService : ICustomerMessageProviderService
             .AddCustomerTokens(customer, store, host, language);
 
         var liquidObject = await builder.BuildAsync();
-        liquidObject.ContactUs = new LiquidContactUs(senderEmail, senderName, body, attrInfo);
+        liquidObject.ContactUs = new LiquidContactUs(senderEmail, senderName, subject, body, attrInfo);
         //event notification
         await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
 
@@ -420,7 +420,7 @@ public class CustomerMessageProviderService : ICustomerMessageProviderService
         return await _messageProviderService.SendNotification(messageTemplate, emailAccount, languageId, liquidObject, toEmail, toName,
             fromEmail: fromEmail,
             fromName: fromName,
-            subject: subject,
+            subject: string.IsNullOrEmpty(subject) ? null : LiquidContactUs.SubjectTemplate,
             replyToEmailAddress: senderEmail,
             replyToName: senderName, reference: Reference.Customer, objectId: customer?.Id);
     }
