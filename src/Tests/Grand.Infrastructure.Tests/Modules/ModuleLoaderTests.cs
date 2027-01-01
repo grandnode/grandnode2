@@ -132,17 +132,9 @@ public class ModuleLoaderTests
     }
 
     [TestMethod]
-    public void LoadModules_LogsToTheLoggingProvidersOfTheServices()
+    public void LoadModules_ModuleWithoutFiles_IsLoggedWarning()
     {
-        //an enabled module without files: nothing is loaded, it is only logged
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["FeatureManagement:Grand.Module.Absent"] = "true" })
-            .Build();
-        var hostEnvironment = new Mock<IWebHostEnvironment>();
-        hostEnvironment.Setup(x => x.ContentRootPath).Returns(ContentRoot);
-        var mvcCoreBuilder = new ServiceCollection().AddLogging(x => x.AddProvider(_logs)).AddMvcCore();
-
-        ModuleLoader.LoadModules(mvcCoreBuilder, configuration, hostEnvironment.Object);
+        Load(false, "Grand.Module.Absent");
 
         Assert.IsTrue(_logs.Entries.Any(x =>
             x.Category == "ModuleManager" && x.Level == LogLevel.Warning && x.Message.Contains("Grand.Module.Absent")));
@@ -188,8 +180,8 @@ public class ModuleLoaderTests
         var mvcCoreBuilder = new ServiceCollection().AddMvcCore();
 
         using var loggerFactory = LoggerFactory.Create(x => x.AddProvider(_logs));
-        ModuleLoader.LoadModules(mvcCoreBuilder, configuration, hostEnvironment.Object, _fixture.CreateContext,
-            () => loggerFactory);
+        ModuleLoader.LoadModules(mvcCoreBuilder, configuration, hostEnvironment.Object, loggerFactory,
+            _fixture.CreateContext);
         return mvcCoreBuilder;
     }
 

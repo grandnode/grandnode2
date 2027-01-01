@@ -390,13 +390,15 @@ public class PluginManagerTests
         //without one the mock answers null, as a host that names no application
         if (applicationName != null)
             hostEnvironment.Setup(x => x.ApplicationName).Returns(applicationName);
-        var mvcCoreBuilder = new ServiceCollection().AddLogging(x =>
+        var mvcCoreBuilder = new ServiceCollection().AddMvcCore();
+        using var loggerFactory = LoggerFactory.Create(x =>
         {
             if (logs != null)
                 x.AddProvider(logs);
-        }).AddMvcCore();
+        });
 
-        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment.Object, _fixture.CreateContext);
+        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment.Object, loggerFactory,
+            _fixture.CreateContext);
     }
 
     private string ShadowFolder(string folder) => Path.Combine(_fixture.PluginsFolder, "bin", folder);

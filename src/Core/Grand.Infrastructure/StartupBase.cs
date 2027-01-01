@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.FeatureManagement;
 using MongoDB.Driver;
 
@@ -157,11 +158,16 @@ public static class StartupBase
     /// <param name="configuration"></param>
     private static void RegisterExtensions(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration, IWebHostEnvironment hostEnvironment)
     {
+        //the application's container does not exist yet: one is built for the logging of both loads, with every
+        //provider configured so far (console, event log, OpenTelemetry). It is not disposed - the OTLP exporter
+        //takes its HttpClient from it when it sends what is queued, so what was logged here would be lost
+        var loggerFactory = mvcCoreBuilder.Services.BuildServiceProvider().GetRequiredService<ILoggerFactory>();
+
         //Load Modules
-        ModuleLoader.LoadModules(mvcCoreBuilder, configuration, hostEnvironment);
+        ModuleLoader.LoadModules(mvcCoreBuilder, configuration, hostEnvironment, loggerFactory);
 
         //Load plugins        
-        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment);
+        PluginManager.Load(mvcCoreBuilder, configuration, hostEnvironment, loggerFactory);
 
         //Load CTX scripts
         RoslynCompiler.Load(mvcCoreBuilder.PartManager, configuration, hostEnvironment);

@@ -94,9 +94,10 @@ public static class PluginManager
     ///     Load plugins
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Load(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration, IWebHostEnvironment hostEnvironment)
+    public static void Load(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration,
+        IWebHostEnvironment hostEnvironment, ILoggerFactory loggerFactory)
     {
-        Load(mvcCoreBuilder, configuration, hostEnvironment,
+        Load(mvcCoreBuilder, configuration, hostEnvironment, loggerFactory,
             (name, mainAssemblyPath, hostAssemblyNames) =>
                 new IsolatedLoadContext(name, mainAssemblyPath, hostAssemblyNames));
     }
@@ -106,7 +107,8 @@ public static class PluginManager
     ///     create collectible ones
     /// </param>
     internal static void Load(IMvcCoreBuilder mvcCoreBuilder, IConfiguration configuration,
-        IWebHostEnvironment hostEnvironment, Func<string, string, ISet<string>, AssemblyLoadContext> createContext)
+        IWebHostEnvironment hostEnvironment, ILoggerFactory loggerFactory,
+        Func<string, string, ISet<string>, AssemblyLoadContext> createContext)
     {
         _config = new ExtensionsConfig();
         configuration.GetSection("Extensions").Bind(_config);
@@ -117,8 +119,7 @@ public static class PluginManager
         {
             ArgumentNullException.ThrowIfNull(mvcCoreBuilder);
 
-            _logger = mvcCoreBuilder.Services.BuildServiceProvider().GetRequiredService<ILoggerFactory>()
-                .CreateLogger("PluginManager");
+            _logger = loggerFactory.CreateLogger("PluginManager");
 
             _pluginFolder = new DirectoryInfo(Path.Combine(hostEnvironment.ContentRootPath, CommonPath.Plugins));
             _copyFolder = new DirectoryInfo(Path.Combine(hostEnvironment.ContentRootPath, CommonPath.Plugins, "bin"));
