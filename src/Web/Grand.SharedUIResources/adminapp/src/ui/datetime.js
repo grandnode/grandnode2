@@ -200,7 +200,7 @@ export class DateInput {
 
     /** Reads the field after the user typed in it, and writes the culture's own spelling back. */
     commitTyped() {
-        const parsed = parseTyped(this.element.value, this.mode, this.culture)
+        let parsed = parseTyped(this.element.value, this.mode, this.culture)
         if (parsed === undefined) {
             //not a date in this culture: the text is left for the server's validation to
             //explain rather than silently thrown away, as Kendo used to throw it away
@@ -209,6 +209,12 @@ export class DateInput {
             return this
         }
         this.element.removeAttribute('aria-invalid')
+        //the text of a time field has no day: the one the value already had stays
+        if (parsed && this.mode === 'time' && this._value) {
+            const day = new Date(this._value.getTime())
+            day.setHours(parsed.getHours(), parsed.getMinutes(), parsed.getSeconds(), 0)
+            parsed = day
+        }
         this._value = parsed
         this.element.value = parsed ? formatDate(parsed, this.pattern, this.culture) : ''
         if (parsed) {
