@@ -73,7 +73,8 @@ public static class Extensions
             {
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation();
+                    .AddRuntimeInstrumentation()
+                    .AddMeter(TelemetrySettings.GrandNodeSourceName);
 
                 if (settings.AzureMonitorConnectionString is not null)
                     metrics.AddAzureMonitorMetricExporter(o => o.ConnectionString = settings.AzureMonitorConnectionString);
@@ -82,7 +83,7 @@ public static class Extensions
             })
             .WithTracing(tracing =>
             {
-                tracing.AddSource(builder.Environment.ApplicationName)
+                tracing.AddSource(builder.Environment.ApplicationName, TelemetrySettings.GrandNodeSourceName)
                     .AddAspNetCoreInstrumentation(options =>
                     {
                         options.Filter = context =>

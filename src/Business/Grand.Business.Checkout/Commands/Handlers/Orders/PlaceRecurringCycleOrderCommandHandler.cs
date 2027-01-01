@@ -10,6 +10,7 @@ using Grand.Business.Core.Interfaces.Checkout.Payments;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Domain.Orders;
 using Grand.Domain.Payments;
+using Grand.Infrastructure.Diagnostics;
 using Grand.Mediator;
 using Grand.SharedKernel;
 using Microsoft.Extensions.Logging;
@@ -62,6 +63,7 @@ public class PlaceRecurringCycleOrderCommandHandler(
         await paymentTransactionService.InsertPaymentTransaction(paymentTransaction);
 
         await orderService.InsertOrder(order);
+        GrandDiagnostics.OrderPlaced(order.StoreId, order.PaymentMethodSystemName);
 
         // no stock check: the customer has paid, so low stock never blocks a cycle order
         foreach (var item in order.OrderItems)

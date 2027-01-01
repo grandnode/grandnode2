@@ -394,8 +394,75 @@ public class PlaceOrderCommandHandlerTests
         var handler = new ClaimTestHandler(details, calls, orders.Object, products.Object, inventory.Object,
             giftVouchers.Object, customers.Object, reservations.Object, placement.Object, claims.Object,
             translation.Object, _paymentTransactions.Object, _history.Object, _recurringPayments.Object,
-            _logger.Object, _mediator.Object, resourceLock);
+            _logger.Object, _mediator.Object, resourceLock, _paymentService = new Mock<IPaymentService>());
         return (handler, claims, orders, inventory, giftVouchers, customers, details, calls);
+    }
+
+    private Mock<IPaymentService> _paymentService = new();
+
+    //a store of its own: listeners are process-wide, and other tests place orders too
+    private static void UseStore(PlaceOrderContainer details, string storeId)
+    {
+        details.Store.Id = storeId;
+    }
+
+    private void UseGateway(ClaimTestHandler handler, Func<Task<ProcessPaymentResult>> gateway)
+    {
+        handler.UseGateway = true;
+        var provider = new Mock<IPaymentProvider>();
+        provider.SetupGet(x => x.SystemName).Returns("Payments.Card");
+        _paymentService.Setup(x => x.LoadPaymentMethodBySystemName("Payments.Card")).Returns(provider.Object);
+        _paymentService.Setup(x => x.ProcessPayment(It.IsAny<PaymentTransaction>())).Returns(gateway);
+    }
+
+    [TestMethod]
+    public async Task Handle_OrderSaved_CountsAPlacedOrder()
+    {
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        UseStore(details, "metrics-placed");
+        using var measurements = new MeasurementCapture();
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        Assert.IsNotNull(result.PlacedOrder);
+        var placed = measurements.Of("grandnode.orders.placed", "grandnode.store.id", "metrics-placed").Single();
+        Assert.AreEqual(1, placed.Value);
+        Assert.AreEqual(result.PlacedOrder.PaymentMethodSystemName, placed.Tags["grandnode.payment.method"]);
+        Assert.IsEmpty(measurements.Of("grandnode.payments.failed", "grandnode.store.id", "metrics-placed"));
+    }
+
+    [TestMethod]
+    public async Task Handle_PaymentRefused_CountsAFailedPaymentAndNoOrder()
+    {
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        UseStore(details, "metrics-refused");
+        UseGateway(handler, () => {
+            var refused = new ProcessPaymentResult();
+            refused.AddError("declined");
+            return Task.FromResult(refused);
+        });
+        using var measurements = new MeasurementCapture();
+
+        await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        var failed = measurements.Of("grandnode.payments.failed", "grandnode.store.id", "metrics-refused").Single();
+        Assert.AreEqual(1, failed.Value);
+        Assert.AreEqual("Payments.Card", failed.Tags["grandnode.payment.method"]);
+        Assert.IsEmpty(measurements.Of("grandnode.orders.placed", "grandnode.store.id", "metrics-refused"));
+    }
+
+    [TestMethod]
+    public async Task Handle_GatewayThrows_CountsAFailedPayment()
+    {
+        var (handler, _, _, _, _, _, details, _) = ClaimSetup();
+        UseStore(details, "metrics-threw");
+        UseGateway(handler, () => Task.FromException<ProcessPaymentResult>(new TimeoutException("gateway")));
+        using var measurements = new MeasurementCapture();
+
+        var result = await handler.Handle(ClaimCommand(details), CancellationToken.None);
+
+        CollectionAssert.Contains(result.Errors.ToList(), "gateway");
+        Assert.HasCount(1, measurements.Of("grandnode.payments.failed", "grandnode.store.id", "metrics-threw"));
     }
 
     private static PlaceOrderCommand ClaimCommand(PlaceOrderContainer details)
@@ -1085,10 +1152,10 @@ public class PlaceOrderCommandHandlerTests
             IPaymentTransactionService paymentTransactionService,
             IPaymentTransactionHistoryService paymentTransactionHistoryService,
             IRecurringPaymentService recurringPaymentService, ILogger<PlaceOrderCommandHandler> logger,
-            IMediator mediator, IResourceLock? resourceLock = null) : base(
+            IMediator mediator, IResourceLock? resourceLock = null, Mock<IPaymentService>? paymentService = null) : base(
             orderService, new Mock<ILanguageService>().Object, productService, inventoryManageService,
-            new Mock<IPaymentService>().Object, paymentTransactionService, paymentTransactionHistoryService,
-            logger, new Mock<IOrderCalculationService>().Object,
+            (paymentService ?? new Mock<IPaymentService>()).Object, paymentTransactionService,
+            paymentTransactionHistoryService, logger, new Mock<IOrderCalculationService>().Object,
             new Mock<IShoppingCartSubTotalService>().Object, new Mock<IShoppingCartShippingService>().Object,
             new Mock<IShoppingCartTaxService>().Object, new Mock<IPricingService>().Object,
             new Mock<IProductAttributeFormatter>().Object, giftVoucherService,
@@ -1100,8 +1167,8 @@ public class PlaceOrderCommandHandlerTests
             new Mock<IShoppingCartValidator>().Object, new Mock<IOrderApprovalService>().Object,
             orderPlacementService, checkoutClaimService, resourceLock ?? new InMemoryResourceLock(),
             recurringPaymentService, translationService, new ShippingSettings(),
-            new ShoppingCartSettings(), new PaymentSettings(), new OrderSettings(), new OidcLoginConfig(),
-            new TaxSettings())
+            new ShoppingCartSettings(), new PaymentSettings { ActivePaymentProviderSystemNames = ["Payments.Card"] },
+            new OrderSettings(), new OidcLoginConfig(), new TaxSettings())
         {
             _details = details;
             _calls = calls;
@@ -1116,6 +1183,7 @@ public class PlaceOrderCommandHandlerTests
         public ProcessPaymentResult? PaymentResult { get; set; }
         public bool UseStoredPaymentTransaction { get; set; }
         public Exception? BidsFailure { get; set; }
+        public bool UseGateway { get; set; }
 
         protected override Task UpdateBids(Order order, PlaceOrderContainer details)
         {
@@ -1139,7 +1207,7 @@ public class PlaceOrderCommandHandlerTests
             if (UseStoredPaymentTransaction)
                 return base.PreparePaymentTransaction(details);
             return Task.FromResult(new PaymentTransaction {
-                Id = "tx", StoreId = "store", OrderCode = "CODE1",
+                Id = "tx", StoreId = details.Store.Id, OrderCode = "CODE1",
                 PaymentMethodSystemName = details.PaymentMethodSystemName, Temp = true
             });
         }
@@ -1147,6 +1215,8 @@ public class PlaceOrderCommandHandlerTests
         protected override async Task<ProcessPaymentResult> ProcessPayment(PlaceOrderContainer details,
             PaymentTransaction paymentTransaction)
         {
+            if (UseGateway)
+                return await base.ProcessPayment(details, paymentTransaction);
             PaymentCalls++;
             _calls.Add("payment");
             var running = Interlocked.Increment(ref _paymentsRunning);

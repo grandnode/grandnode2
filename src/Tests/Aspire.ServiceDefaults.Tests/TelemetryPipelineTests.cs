@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Aspire.ServiceDefaults.Telemetry;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MongoDB.Driver;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
 namespace Aspire.ServiceDefaults.Tests;
@@ -142,6 +144,30 @@ public class TelemetryPipelineTests
         //the name copied from the driver; a variable, so the analyzer keeps the comparison of two constants
         var driverSource = MongoTelemetry.ActivitySourceName;
         Assert.AreEqual(TelemetrySettings.MongoDbActivitySourceName, driverSource);
+    }
+
+    [TestMethod]
+    public void GrandNodeSource_IsListenedTo()
+    {
+        var (host, _) = BuildHost([]);
+        using (host)
+        {
+            Assert.IsTrue(IsRootActivityRecorded("Grandnode"));
+        }
+    }
+
+    [TestMethod]
+    public void GrandNodeMeter_IsCollected()
+    {
+        //without an exporter there is no metric reader, so no instrument is enabled at all
+        var (host, _) = BuildHost(new() { ["Telemetry:AzureMonitor:ConnectionString"] = AzureConnectionString });
+        using (host)
+        {
+            host.Services.GetService<MeterProvider>();
+            using var meter = new Meter("Grandnode");
+            var counter = meter.CreateCounter<long>("test");
+            Assert.IsTrue(counter.Enabled);
+        }
     }
 
     [TestMethod]

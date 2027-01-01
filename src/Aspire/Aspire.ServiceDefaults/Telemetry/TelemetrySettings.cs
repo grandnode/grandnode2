@@ -29,6 +29,11 @@ public sealed record TelemetrySettings(
     bool AzureSdkTracing)
 {
     /// <summary>
+    ///     The name of GrandNode's own ActivitySource and Meter (GrandDiagnostics.Name).
+    /// </summary>
+    public const string GrandNodeSourceName = "Grandnode";
+
+    /// <summary>
     ///     The ActivitySource of the MongoDB driver (MongoDB.Driver.MongoTelemetry.ActivitySourceName).
     /// </summary>
     public const string MongoDbActivitySourceName = "MongoDB.Driver";

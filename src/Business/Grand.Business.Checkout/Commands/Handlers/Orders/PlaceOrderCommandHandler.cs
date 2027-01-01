@@ -27,6 +27,7 @@ using Grand.Domain.Payments;
 using Grand.Domain.Shipping;
 using Grand.Domain.Tax;
 using Grand.Infrastructure.Configuration;
+using Grand.Infrastructure.Diagnostics;
 using Grand.SharedKernel;
 using Grand.SharedKernel.Extensions;
 using Grand.Mediator;
@@ -312,6 +313,7 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                     //reported as failed would be placed again
                     orderInserted = true;
                     var order = result.PlacedOrder;
+                    GrandDiagnostics.OrderPlaced(order.StoreId, order.PaymentMethodSystemName);
                     await CompleteOrderDetails(details, order);
                     //the cart is cleared, so a request waiting for the same cart now finds it empty
                     await placementLock.DisposeAsync();
@@ -489,7 +491,18 @@ public class PlaceOrderCommandHandler : IRequestHandler<PlaceOrderCommand, Place
                 throw new GrandException("Payment method is not active");
 
             //standard cart
-            processPaymentResult = await _paymentService.ProcessPayment(paymentTransaction);
+            try
+            {
+                processPaymentResult = await _paymentService.ProcessPayment(paymentTransaction);
+            }
+            catch
+            {
+                GrandDiagnostics.PaymentFailed(details.Store.Id, details.PaymentMethodSystemName);
+                throw;
+            }
+
+            if (processPaymentResult is { Success: false })
+                GrandDiagnostics.PaymentFailed(details.Store.Id, details.PaymentMethodSystemName);
         }
         else
         {
