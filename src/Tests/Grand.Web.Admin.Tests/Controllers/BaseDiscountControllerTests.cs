@@ -666,7 +666,7 @@ public class BaseDiscountControllerTests
     public async Task UsageHistoryDelete_ScopeAllowsAccess_DeletesHistory()
     {
         var discount = new Discount { Id = "1" };
-        var history = new DiscountUsageHistory { Id = "h1" };
+        var history = new DiscountUsageHistory { Id = "h1", DiscountId = "1" };
         _service.Setup(x => x.GetDiscountById("1")).ReturnsAsync(discount);
         _scope.Setup(x => x.HasAccess(discount)).ReturnsAsync(true);
         _service.Setup(x => x.GetDiscountUsageHistoryById("h1")).ReturnsAsync(history);
@@ -674,6 +674,52 @@ public class BaseDiscountControllerTests
         await _sut.UsageHistoryDelete("1", "h1");
 
         _service.Verify(x => x.DeleteDiscountUsageHistory(history), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task UsageHistoryDelete_EntryOfAnotherDiscount_ReturnsAccessDeniedAndKeepsEntry()
+    {
+        var discount = new Discount { Id = "1" };
+        var history = new DiscountUsageHistory { Id = "h1", DiscountId = "2" };
+        _service.Setup(x => x.GetDiscountById("1")).ReturnsAsync(discount);
+        _scope.Setup(x => x.HasAccess(discount)).ReturnsAsync(true);
+        _service.Setup(x => x.GetDiscountUsageHistoryById("h1")).ReturnsAsync(history);
+
+        var result = await _sut.UsageHistoryDelete("1", "h1") as JsonResult;
+
+        var data = (DataSourceResult)result!.Value!;
+        Assert.AreEqual("Access denied", data.Errors);
+        _service.Verify(x => x.DeleteDiscountUsageHistory(It.IsAny<DiscountUsageHistory>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CouponCodeDelete_CouponOfTheDiscount_DeletesCoupon()
+    {
+        var discount = new Discount { Id = "1" };
+        var coupon = new DiscountCoupon { Id = "c1", DiscountId = "1" };
+        _service.Setup(x => x.GetDiscountById("1")).ReturnsAsync(discount);
+        _scope.Setup(x => x.HasAccess(discount)).ReturnsAsync(true);
+        _service.Setup(x => x.GetDiscountCodeById("c1")).ReturnsAsync(coupon);
+
+        await _sut.CouponCodeDelete("1", "c1");
+
+        _service.Verify(x => x.DeleteDiscountCoupon(coupon), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task CouponCodeDelete_CouponOfAnotherDiscount_ReturnsAccessDeniedAndKeepsCoupon()
+    {
+        var discount = new Discount { Id = "1" };
+        var coupon = new DiscountCoupon { Id = "c1", DiscountId = "2" };
+        _service.Setup(x => x.GetDiscountById("1")).ReturnsAsync(discount);
+        _scope.Setup(x => x.HasAccess(discount)).ReturnsAsync(true);
+        _service.Setup(x => x.GetDiscountCodeById("c1")).ReturnsAsync(coupon);
+
+        var result = await _sut.CouponCodeDelete("1", "c1") as JsonResult;
+
+        var data = (DataSourceResult)result!.Value!;
+        Assert.AreEqual("Access denied", data.Errors);
+        _service.Verify(x => x.DeleteDiscountCoupon(It.IsAny<DiscountCoupon>()), Times.Never);
     }
 }
 

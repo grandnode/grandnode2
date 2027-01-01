@@ -275,6 +275,9 @@ public abstract class BaseDiscountController(
         var coupon = await discountService.GetDiscountCodeById(id);
         if (coupon == null)
             throw new Exception("No coupon code found with the specified id");
+        //the access check covers this discount only, so only its coupon codes are deleted
+        if (coupon.DiscountId != discount.Id)
+            return new JsonResult(new DataSourceResult { Errors = "Access denied" });
         if (ModelState.IsValid)
         {
             if (!coupon.Used)
@@ -702,6 +705,9 @@ public abstract class BaseDiscountController(
         var duh = await discountService.GetDiscountUsageHistoryById(id);
         if (duh != null)
         {
+            //as CouponCodeDelete: only an entry of the discount that was access-checked
+            if (duh.DiscountId != discount.Id)
+                return new JsonResult(new DataSourceResult { Errors = "Access denied" });
             if (ModelState.IsValid)
                 await discountService.DeleteDiscountUsageHistory(duh);
             else
