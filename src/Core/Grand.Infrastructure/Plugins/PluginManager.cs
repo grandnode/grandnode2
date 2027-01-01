@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -36,8 +35,6 @@ public static class PluginManager
     ///     What the installed-plugins file of an older version is renamed to once the database has the list
     /// </summary>
     internal const string TakenOverFileSuffix = ".bak";
-
-    private const string LoggerName = "PluginManager";
 
     private static readonly Lock _synLock = new();
     
@@ -90,16 +87,7 @@ public static class PluginManager
     /// </summary>
     public static async Task<IReadOnlyList<PluginPendingChange>> GetPendingChanges()
     {
-        return LoadSnapshot == null ? [] : await LoadSnapshot.Compare(_logger);
-    }
-
-    /// <summary>
-    ///     Where to log from now on; the application replaces the startup's logging with its own once it is built
-    /// </summary>
-    [MemberNotNull(nameof(_logger))]
-    internal static void UseLogger(ILoggerFactory loggerFactory)
-    {
-        _logger = loggerFactory.CreateLogger(LoggerName);
+        return LoadSnapshot == null ? [] : await LoadSnapshot.Compare();
     }
 
     /// <summary>
@@ -131,7 +119,7 @@ public static class PluginManager
         {
             ArgumentNullException.ThrowIfNull(mvcCoreBuilder);
 
-            UseLogger(loggerFactory);
+            _logger = loggerFactory.CreateLogger("PluginManager");
 
             _pluginFolder = new DirectoryInfo(Path.Combine(hostEnvironment.ContentRootPath, CommonPath.Plugins));
             _copyFolder = new DirectoryInfo(Path.Combine(hostEnvironment.ContentRootPath, CommonPath.Plugins, "bin"));
@@ -196,7 +184,7 @@ public static class PluginManager
 
             //before anything is loaded or shadow copied: the plugin folders as found
             LoadSnapshot = PluginLoadSnapshot.Capture(_pluginFolder, scan, installedPluginSystemNames,
-                installedByConfiguration ? null : StateStore, _config.PluginSkipLoadingPattern);
+                installedByConfiguration ? null : StateStore, _config.PluginSkipLoadingPattern, _logger);
 
             var referencedPlugins = new List<PluginInfo>();
 
