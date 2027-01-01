@@ -335,7 +335,11 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                         context.AddFailure("You can't edit own data from admin panel");
 
                     //an empty email is for the required rule above to judge: guests have none
-                    if (customer != null && !string.IsNullOrWhiteSpace(x.Email) && customer.Email != x.Email.ToLower())
+                    //an unchanged one still has to be free in a store the customer is moved to
+                    var movesToAnotherStore = customerConfig.RegisterCustomersPerStore && customer != null &&
+                                              (customer.StoreId ?? "") != (x.StoreId ?? "");
+                    if (customer != null && !string.IsNullOrWhiteSpace(x.Email) &&
+                        (customer.Email != x.Email.ToLower() || movesToAnotherStore))
                     {
                         if (!CommonHelper.IsValidEmail(x.Email))
                             context.AddFailure(
