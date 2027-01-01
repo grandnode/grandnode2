@@ -220,7 +220,7 @@ public class VendorMessageProviderService : IVendorMessageProviderService
         builder.AddStoreTokens(store, language, emailAccount)
             .AddCustomerTokens(customer, store, host, language);
         var liquidObject = await builder.BuildAsync();
-        liquidObject.ContactUs = new LiquidContactUs(senderEmail, senderName, body, "");
+        liquidObject.ContactUs = new LiquidContactUs(senderEmail, senderName, subject, body, "");
         //event notification
         await _mediator.MessageTokensAdded(messageTemplate, liquidObject);
 
@@ -244,7 +244,7 @@ public class VendorMessageProviderService : IVendorMessageProviderService
         return await _messageProviderService.SendNotification(messageTemplate, emailAccount, languageId, liquidObject, toEmail, toName,
             fromEmail: fromEmail,
             fromName: fromName,
-            subject: subject,
+            subject: string.IsNullOrEmpty(subject) ? null : LiquidContactUs.SubjectTemplate,
             replyToEmailAddress: senderEmail,
             replyToName: senderName,
             reference: Reference.Vendor, objectId: vendor.Id);

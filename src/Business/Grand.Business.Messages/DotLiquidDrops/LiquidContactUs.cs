@@ -5,10 +5,18 @@ namespace Grand.Business.Messages.DotLiquidDrops;
 
 public class LiquidContactUs : Drop
 {
-    public LiquidContactUs(string senderEmail, string senderName, string body, string attributeDescription)
+    /// <summary>
+    ///     Subject line of an enquiry with its own subject. The visitor's text is the value of the token, never the
+    ///     template source
+    /// </summary>
+    public const string SubjectTemplate = "{{ContactUs.Subject}}";
+
+    public LiquidContactUs(string senderEmail, string senderName, string subject, string body,
+        string attributeDescription)
     {
         SenderEmail = WebUtility.HtmlEncode(senderEmail);
         SenderName = WebUtility.HtmlEncode(senderName);
+        Subject = WebUtility.HtmlEncode(subject);
         Body = body;
         AttributeDescription = attributeDescription;
 
@@ -18,6 +26,8 @@ public class LiquidContactUs : Drop
     public string SenderEmail { get; }
 
     public string SenderName { get; }
+
+    public string Subject { get; }
 
     public string Body { get; }
 
