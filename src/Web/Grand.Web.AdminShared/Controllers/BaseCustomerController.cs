@@ -2,7 +2,6 @@ using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Directory;
 using Grand.Business.Core.Interfaces.Customers;
 using Grand.Business.Core.Interfaces.Messages;
-using Grand.Business.Core.Utilities.Customers;
 using Grand.Domain.Catalog;
 using Grand.Domain.Common;
 using Grand.Domain.Customers;
@@ -192,11 +191,8 @@ public abstract class BaseCustomerController(
             var customer = await customerViewModelService.InsertCustomerModel(model);
 
             if (!string.IsNullOrWhiteSpace(model.Password))
-            {
-                var changePassRequest = new ChangePasswordRequest(model.Email,
-                    customerSettings.DefaultPasswordFormat, model.Password);
-                await customerManagerService.ChangePassword(changePassRequest, customer.StoreId);
-            }
+                await customerManagerService.ChangePassword(customer, customerSettings.DefaultPasswordFormat,
+                    model.Password);
 
             Success(translationService.GetResource("Admin.Customers.Customers.Added"));
             return continueEditing ? RedirectToAction("Edit", new { id = customer.Id }) : RedirectToAction("List");
@@ -240,11 +236,8 @@ public abstract class BaseCustomerController(
                 customer = await customerViewModelService.UpdateCustomerModel(customer, model);
 
                 if (!string.IsNullOrWhiteSpace(model.Password))
-                {
-                    var changePassRequest = new ChangePasswordRequest(model.Email,
-                        customerSettings.DefaultPasswordFormat, model.Password);
-                    await customerManagerService.ChangePassword(changePassRequest, customer.StoreId);
-                }
+                    await customerManagerService.ChangePassword(customer, customerSettings.DefaultPasswordFormat,
+                        model.Password);
 
                 Success(translationService.GetResource("Admin.Customers.Customers.Updated"));
                 if (continueEditing)

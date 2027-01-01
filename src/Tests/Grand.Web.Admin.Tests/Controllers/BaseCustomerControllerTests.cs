@@ -1,3 +1,4 @@
+using Grand.Business.Core.Utilities.Customers;
 using Grand.Domain.Customers;
 using Grand.Infrastructure;
 using Grand.Web.AdminShared.Controllers;
@@ -357,5 +358,43 @@ public class BaseCustomerControllerTests : CustomerControllerTestsBase<BaseCusto
 
         await Assert.ThrowsAsync<ArgumentException>(() => Controller.ExternalAuthenticationDelete("link-1", "c1", links.Object));
         links.Verify(l => l.Remove(It.IsAny<Customer>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task CreatePost_WithPassword_SetsItOnTheInsertedCustomer()
+    {
+        NoCustomerAttributes();
+        var inserted = new Customer { Id = "new", StoreId = "store-1" };
+        CustomerViewModelServiceMock.Setup(v => v.InsertCustomerModel(It.IsAny<CustomerModel>()))
+            .ReturnsAsync(inserted);
+
+        await Controller.Create(new CustomerModel { Email = "a@example.com", Password = "secret" }, false);
+
+        VerifyPasswordSetOn(inserted);
+    }
+
+    [TestMethod]
+    public async Task EditPost_WithPassword_SetsItOnTheSavedCustomer()
+    {
+        NoCustomerAttributes();
+        var customer = SetupAuthorizedCustomer("c1");
+        CustomerViewModelServiceMock.Setup(v => v.UpdateCustomerModel(customer, It.IsAny<CustomerModel>()))
+            .ReturnsAsync(customer);
+
+        await Controller.Edit(new CustomerModel { Id = "c1", Email = "a@example.com", Password = "secret" }, false);
+
+        VerifyPasswordSetOn(customer);
+    }
+
+    private void NoCustomerAttributes() =>
+        CustomerAttributeServiceMock.Setup(a => a.GetAllCustomerAttributes()).ReturnsAsync(new List<CustomerAttribute>());
+
+    private void VerifyPasswordSetOn(Customer customer)
+    {
+        CustomerManagerServiceMock.Verify(
+            m => m.ChangePassword(customer, new CustomerSettings().DefaultPasswordFormat, "secret"), Times.Once);
+        //never resolved a second time by e-mail, which could land on another account
+        CustomerManagerServiceMock.Verify(
+            m => m.ChangePassword(It.IsAny<ChangePasswordRequest>(), It.IsAny<string>()), Times.Never);
     }
 }

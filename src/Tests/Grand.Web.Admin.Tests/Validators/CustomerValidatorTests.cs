@@ -19,12 +19,15 @@ namespace Grand.Web.Admin.Tests.Validators;
 public class CustomerValidatorTests
 {
     private const string CurrentStoreId = "store-current";
+    private const string StaffStoreId = "store-staff";
     private const string RequiredMessage = "Admin.Customers.Customers.Fields.Store.Required";
     private const string MustBeCurrentStoreMessage = "Admin.Customers.Customers.Fields.Store.MustBeCurrentStore";
     private const string EmailRequiredMessage = "Admin.Customers.Customers.Fields.Email.Required";
 
     private Mock<ICustomerService> _customerServiceMock;
+    private readonly CustomerSettings _customerSettings = new();
     private Mock<IGroupService> _groupServiceMock;
+    private Mock<IAdminDataScope<Customer>> _scopeMock;
     private CustomerValidator _validator;
 
     public CustomerValidatorTests()
@@ -40,12 +43,15 @@ public class CustomerValidatorTests
             .ReturnsAsync(new PagedList<CustomerGroup>());
 
         var workContextMock = new Mock<IWorkContext>();
-        workContextMock.Setup(w => w.CurrentCustomer).Returns(new Customer());
+        workContextMock.Setup(w => w.CurrentCustomer).Returns(new Customer { StaffStoreId = StaffStoreId });
         var storeContextMock = new Mock<IStoreContext>();
         storeContextMock.Setup(s => s.CurrentStore).Returns(new Store { Id = CurrentStoreId });
         var contextAccessorMock = new Mock<IContextAccessor>();
         contextAccessorMock.Setup(c => c.WorkContext).Returns(workContextMock.Object);
         contextAccessorMock.Setup(c => c.StoreContext).Returns(storeContextMock.Object);
+
+        //the Admin panel has no default store; see StorePanel() for the Store panel
+        _scopeMock = new Mock<IAdminDataScope<Customer>>();
 
         _validator = new CustomerValidator(
             new List<IValidatorConsumer<CustomerModel>>(),
@@ -54,9 +60,9 @@ public class CustomerValidatorTests
             contextAccessorMock.Object,
             _customerServiceMock.Object,
             _groupServiceMock.Object,
-            new CustomerSettings(),
+            _customerSettings,
             new CustomerConfig(),
-            new Mock<IAdminDataScope<Customer>>().Object);
+            _scopeMock.Object);
     }
 
     private static CustomerModel BuildModel(string storeId) =>
@@ -165,13 +171,87 @@ public class CustomerValidatorTests
     }
 
     [TestMethod]
-    public async Task StoreManager_CurrentStore_Passes()
+    public async Task StoreManager_OwnStore_Passes_WhateverStoreIsBeingBrowsed()
+    {
+        _groupServiceMock.Setup(g => g.IsStoreManager(It.IsAny<Customer>())).ReturnsAsync(true);
+
+        var result = await _validator.ValidateAsync(BuildModel(StaffStoreId));
+
+        Assert.IsFalse(result.Errors.Any(e => e.ErrorMessage == MustBeCurrentStoreMessage));
+    }
+
+    [TestMethod]
+    public async Task StoreManager_BrowsedStoreThatIsNotHisOwn_Fails()
     {
         _groupServiceMock.Setup(g => g.IsStoreManager(It.IsAny<Customer>())).ReturnsAsync(true);
 
         var result = await _validator.ValidateAsync(BuildModel(CurrentStoreId));
 
-        Assert.IsFalse(result.Errors.Any(e => e.ErrorMessage == MustBeCurrentStoreMessage));
+        Assert.IsTrue(result.Errors.Any(e => e.ErrorMessage == MustBeCurrentStoreMessage));
+    }
+
+    private void StorePanel() =>
+        _scopeMock.Setup(s => s.GetDefaultStoreIdAsync()).ReturnsAsync(StaffStoreId);
+
+    [TestMethod]
+    public async Task StorePanel_Create_ChecksEmailInTheStoreTheCustomerIsSavedTo()
+    {
+        StorePanel();
+        _customerServiceMock.Setup(c => c.GetCustomerByEmail("taken@example.com", StaffStoreId))
+            .ReturnsAsync(new Customer { Id = "customer-2" });
+
+        var result = await _validator.ValidateAsync(
+            new CustomerModel { Email = "taken@example.com", StoreId = "store-other" });
+
+        Assert.IsTrue(result.Errors.Any(e => e.ErrorMessage == "Email is already registered"));
+        _customerServiceMock.Verify(c => c.GetCustomerByEmail("taken@example.com", "store-other"), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task StorePanel_Edit_ChecksEmailInTheStoreTheCustomerIsSavedTo()
+    {
+        StorePanel();
+        _customerServiceMock.Setup(c => c.GetCustomerById("customer-1"))
+            .ReturnsAsync(new Customer { Id = "customer-1", Email = "customer@example.com" });
+        _customerServiceMock.Setup(c => c.GetCustomerByEmail("taken@example.com", StaffStoreId))
+            .ReturnsAsync(new Customer { Id = "customer-2" });
+
+        var result = await _validator.ValidateAsync(
+            new CustomerModel { Id = "customer-1", Email = "taken@example.com", StoreId = "store-other" });
+
+        Assert.IsTrue(result.Errors.Any(e => e.ErrorMessage == "Account.EmailUsernameErrors.EmailAlreadyExists"));
+        _customerServiceMock.Verify(c => c.GetCustomerByEmail("taken@example.com", "store-other"), Times.Never);
+    }
+
+    [TestMethod]
+    [DataRow(null, "Username is already registered")]
+    [DataRow("customer-1", "The username is already in use")]
+    public async Task StorePanel_ChecksUsernameInTheStoreTheCustomerIsSavedTo(string id, string expected)
+    {
+        StorePanel();
+        _customerSettings.UsernamesEnabled = true;
+        _customerServiceMock.Setup(c => c.GetCustomerById("customer-1"))
+            .ReturnsAsync(new Customer { Id = "customer-1", Email = "customer@example.com" });
+        _customerServiceMock.Setup(c => c.GetCustomerByUsername("taken", StaffStoreId))
+            .ReturnsAsync(new Customer { Id = "customer-2" });
+
+        var result = await _validator.ValidateAsync(new CustomerModel {
+            Id = id, Email = "customer@example.com", Username = "taken", StoreId = "store-other"
+        });
+
+        Assert.IsTrue(result.Errors.Any(e => e.ErrorMessage == expected));
+    }
+
+    [TestMethod]
+    public async Task AdminPanel_Create_ChecksEmailInTheSelectedStore()
+    {
+        _customerServiceMock.Setup(c => c.GetCustomerByEmail("taken@example.com", "store-other"))
+            .ReturnsAsync(new Customer { Id = "customer-2" });
+
+        var result = await _validator.ValidateAsync(
+            new CustomerModel { Email = "taken@example.com", StoreId = "store-other" });
+
+        Assert.IsTrue(result.Errors.Any(e => e.ErrorMessage == "Email is already registered"));
     }
 
     [TestMethod]
