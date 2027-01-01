@@ -189,8 +189,10 @@ public class StripeCheckoutService : IStripeCheckoutService
         Event stripeEvent;
         try
         {
-            stripeEvent = EventUtility.ConstructEvent(json, stripeSignature,
-                _stripeCheckoutPaymentSettings.WebhookEndpointSecret);
+            var secret = _stripeCheckoutPaymentSettings.WebhookEndpointSecret;
+            if (string.IsNullOrWhiteSpace(secret))
+                throw new InvalidOperationException("The webhook secret is not set for the store of this request");
+            stripeEvent = EventUtility.ConstructEvent(json, stripeSignature, secret);
         }
         catch (Exception e)
         {
@@ -210,16 +212,16 @@ public class StripeCheckoutService : IStripeCheckoutService
                     await CreatePaymentTransaction(stripeEvent.Id, stripeEvent.Data.Object as PaymentIntent);
                     return true;
                 case EventTypes.CheckoutSessionCompleted:
-                    await RecordSubscriptionStarted(stripeEvent.Data.Object as Session);
+                    await RecordSubscriptionStarted(stripeEvent.Id, stripeEvent.Data.Object as Session);
                     return true;
                 case EventTypes.InvoicePaid:
-                    await RecordInvoicePaid(stripeEvent.Data.Object as Invoice);
+                    await RecordInvoicePaid(stripeEvent.Id, stripeEvent.Data.Object as Invoice);
                     return true;
                 case EventTypes.InvoicePaymentFailed:
-                    await RecordInvoiceFailed(stripeEvent.Data.Object as Invoice);
+                    await RecordInvoiceFailed(stripeEvent.Id, stripeEvent.Data.Object as Invoice);
                     return true;
                 case EventTypes.CustomerSubscriptionDeleted:
-                    await RecordSubscriptionEnded(stripeEvent.Data.Object as Subscription);
+                    await RecordSubscriptionEnded(stripeEvent.Id, stripeEvent.Data.Object as Subscription);
                     return true;
             }
         }
@@ -234,11 +236,36 @@ public class StripeCheckoutService : IStripeCheckoutService
         return false;
     }
 
-    private async Task RecordSubscriptionStarted(Session? session)
+    /// <summary>
+    ///     An event names its order or recurring payment by id, whichever store it belongs to: it is taken only when that
+    ///     store's webhook secret is the one the event was verified with, as it is for stores sharing one endpoint.
+    /// </summary>
+    private async Task<bool> IsSignedForStore(string eventId, string? storeId)
+    {
+        var settings = await _settingService.LoadSetting<StripeCheckoutPaymentSettings>(storeId);
+        if (settings.WebhookEndpointSecret == _stripeCheckoutPaymentSettings.WebhookEndpointSecret)
+            return true;
+
+        //the webhook answers 200 either way, so an endpoint of another store on the same Stripe account keeps working
+        _logger.LogError("Stripe event {EventId}: it is not signed with the webhook secret of store {StoreId}, " +
+                         "whose payment it names; nothing was recorded", eventId, storeId);
+        return false;
+    }
+
+    private async Task<bool> IsRecurringPaymentSignedForStore(string eventId, string recurringPaymentId)
+    {
+        var recurringPayment = await _recurringPaymentService.GetRecurringPaymentById(recurringPaymentId);
+        return recurringPayment != null && await IsSignedForStore(eventId, recurringPayment.StoreId);
+    }
+
+    private async Task RecordSubscriptionStarted(string eventId, Session? session)
     {
         //a one-off payment has no subscription; its payment intent marks the order paid
         if (session is not { Mode: "subscription" } || string.IsNullOrEmpty(session.SubscriptionId) ||
             session.Metadata == null || !session.Metadata.TryGetValue(RecurringPaymentIdKey, out var recurringPaymentId))
+            return;
+
+        if (!await IsRecurringPaymentSignedForStore(eventId, recurringPaymentId))
             return;
 
         await _mediator.Send(new RecordRecurringPaymentReferenceCommand {
@@ -246,7 +273,7 @@ public class StripeCheckoutService : IStripeCheckoutService
         });
     }
 
-    private async Task RecordInvoicePaid(Invoice? invoice)
+    private async Task RecordInvoicePaid(string eventId, Invoice? invoice)
     {
         if (!IsRecurringCycle(invoice, out var subscription, out var recurringPaymentId))
             return;
@@ -254,7 +281,10 @@ public class StripeCheckoutService : IStripeCheckoutService
         //in the smallest unit of the currency, as the price was created
         var amount = StripeAmount.FromMinorUnits(invoice.AmountPaid, invoice.Currency);
         if (invoice.BillingReason == SubscriptionCreate)
-            await MarkInitialOrderPaid(invoice, subscription.Metadata, amount);
+            await MarkInitialOrderPaid(eventId, invoice, subscription.Metadata, amount);
+
+        if (!await IsRecurringPaymentSignedForStore(eventId, recurringPaymentId))
+            return;
 
         await _mediator.Send(new RecordRecurringPaymentCycleCommand {
             RecurringPaymentId = recurringPaymentId,
@@ -267,7 +297,8 @@ public class StripeCheckoutService : IStripeCheckoutService
         });
     }
 
-    private async Task MarkInitialOrderPaid(Invoice invoice, Dictionary<string, string> metadata, double amount)
+    private async Task MarkInitialOrderPaid(string eventId, Invoice invoice, Dictionary<string, string> metadata,
+        double amount)
     {
         if (metadata?.TryGetValue(OrderGuidKey, out var value) != true || !Guid.TryParse(value, out var orderGuid))
         {
@@ -276,6 +307,9 @@ public class StripeCheckoutService : IStripeCheckoutService
         }
 
         var paymentTransaction = await _paymentTransactionService.GetOrderByGuid(orderGuid);
+        if (paymentTransaction != null && !await IsSignedForStore(eventId, paymentTransaction.StoreId))
+            return;
+
         if (paymentTransaction == null ||
             !invoice.Currency.Equals(paymentTransaction.CurrencyCode, StringComparison.InvariantCultureIgnoreCase))
         {
@@ -317,9 +351,12 @@ public class StripeCheckoutService : IStripeCheckoutService
         return payments.Data.FirstOrDefault()?.Payment?.PaymentIntentId;
     }
 
-    private async Task RecordInvoiceFailed(Invoice? invoice)
+    private async Task RecordInvoiceFailed(string eventId, Invoice? invoice)
     {
         if (!IsRecurringCycle(invoice, out var subscription, out var recurringPaymentId))
+            return;
+
+        if (!await IsRecurringPaymentSignedForStore(eventId, recurringPaymentId))
             return;
 
         await _mediator.Send(new RecordRecurringPaymentFailureCommand {
@@ -330,10 +367,13 @@ public class StripeCheckoutService : IStripeCheckoutService
         });
     }
 
-    private async Task RecordSubscriptionEnded(Subscription? subscription)
+    private async Task RecordSubscriptionEnded(string eventId, Subscription? subscription)
     {
         if (subscription?.Metadata == null ||
             !subscription.Metadata.TryGetValue(RecurringPaymentIdKey, out var recurringPaymentId))
+            return;
+
+        if (!await IsRecurringPaymentSignedForStore(eventId, recurringPaymentId))
             return;
 
         await _mediator.Send(new RecordRecurringPaymentEndedCommand {
@@ -391,6 +431,9 @@ public class StripeCheckoutService : IStripeCheckoutService
             && Guid.TryParse(order_guid, out var orderGuid))
         {
             var paymentTransaction = await _paymentTransactionService.GetOrderByGuid(orderGuid);
+            if (paymentTransaction != null && !await IsSignedForStore(eventId, paymentTransaction.StoreId))
+                return;
+
             if (paymentTransaction == null ||
                 !paymentIntent.Currency.Equals(paymentTransaction.CurrencyCode,
                     StringComparison.InvariantCultureIgnoreCase))

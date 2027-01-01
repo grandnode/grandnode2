@@ -34,27 +34,29 @@ public class StripeCheckoutServiceTests
     private Mock<IRecurringPaymentService> _recurringPaymentService;
     private TestStripeCheckoutService _service;
     private Mock<ISettingService> _settingService;
+    //the injected settings are the current store's, never the transaction's
+    private readonly StripeCheckoutPaymentSettings _settings = new() {
+        ApiKey = "sk_current", WebhookEndpointSecret = WebhookSecret, Line = "Order {0}"
+    };
 
     public StripeCheckoutServiceTests()
     {
         _handler = new FakeStripeHandler();
         _settingService = new Mock<ISettingService>();
         _settingService.Setup(s => s.LoadSetting<StripeCheckoutPaymentSettings>("s2"))
-            .ReturnsAsync(new StripeCheckoutPaymentSettings { ApiKey = "sk_s2" });
+            .ReturnsAsync(new StripeCheckoutPaymentSettings { ApiKey = "sk_s2", WebhookEndpointSecret = WebhookSecret });
         _logger = new Mock<ILogger<StripeCheckoutService>>();
         _mediator = new Mock<IMediator>();
         _orderService = new Mock<IOrderService>();
         _paymentTransactionService = new Mock<IPaymentTransactionService>();
         _recurringPaymentService = new Mock<IRecurringPaymentService>();
+        _recurringPaymentService.Setup(x => x.GetRecurringPaymentById("rp1"))
+            .ReturnsAsync(new RecurringPayment { Id = "rp1", StoreId = "s2" });
         var storeContext = new Mock<IStoreContext>();
         storeContext.Setup(x => x.CurrentHost).Returns(new DomainHost { Url = "https://shop.test/" });
         var contextAccessor = new Mock<IContextAccessor>();
         contextAccessor.Setup(x => x.StoreContext).Returns(storeContext.Object);
-        _service = new TestStripeCheckoutService(_handler, contextAccessor.Object,
-            //the injected settings are the current store's, never the transaction's
-            new StripeCheckoutPaymentSettings {
-                ApiKey = "sk_current", WebhookEndpointSecret = WebhookSecret, Line = "Order {0}"
-            },
+        _service = new TestStripeCheckoutService(_handler, contextAccessor.Object, _settings,
             _logger.Object, _mediator.Object, _orderService.Object,
             _paymentTransactionService.Object, _recurringPaymentService.Object, _settingService.Object);
     }
@@ -491,10 +493,10 @@ public class StripeCheckoutServiceTests
         Assert.AreEqual(0, _handler.Requests.Count);
     }
 
-    private static string SignatureFor(string json)
+    private static string SignatureFor(string json, string secret = WebhookSecret)
     {
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(WebhookSecret));
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
         var signature = Convert.ToHexStringLower(hmac.ComputeHash(Encoding.UTF8.GetBytes($"{timestamp}.{json}")));
         return $"t={timestamp},v1={signature}";
     }
@@ -871,6 +873,114 @@ public class StripeCheckoutServiceTests
         //a warning without the stack: anyone can post to the webhook, and a wrong secret must still show
         _logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), null,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    //the store of the payment uses another webhook secret than the one the event was verified with
+    private void OtherSecretForStoreOfThePayment(string? secret = "whsec_other")
+    {
+        _settingService.Setup(s => s.LoadSetting<StripeCheckoutPaymentSettings>("s2"))
+            .ReturnsAsync(new StripeCheckoutPaymentSettings { ApiKey = "sk_s2", WebhookEndpointSecret = secret });
+    }
+
+    [TestMethod]
+    [DataRow("whsec_other")]
+    [DataRow("")]
+    [DataRow(null)]
+    public async Task WebHook_PaymentIntentOfAStoreWithAnotherSecret_RecordsNothing(string? storeSecret)
+    {
+        var transaction = SetupInitialPayment();
+        transaction.AuthorizationTransactionId = null;
+        OtherSecretForStoreOfThePayment(storeSecret);
+
+        //answered as handled: sending the event again cannot change the result
+        Assert.IsTrue(await Deliver("payment_intent.succeeded", PaymentIntentOfTheOrder));
+
+        Assert.IsNull(transaction.AuthorizationTransactionId);
+        _mediator.VerifyNoOtherCalls();
+        VerifyErrorLogged(Times.Once(), "evt_1", "s2");
+    }
+
+    [TestMethod]
+    [DataRow("subscription_create")]
+    [DataRow("subscription_cycle")]
+    public async Task WebHook_InvoicePaidForAStoreWithAnotherSecret_RecordsNothing(string billingReason)
+    {
+        SetupInitialPayment();
+        OtherSecretForStoreOfThePayment();
+
+        Assert.IsTrue(await Deliver("invoice.paid", InvoiceJson(billingReason)));
+
+        _mediator.VerifyNoOtherCalls();
+        Assert.AreEqual(0, _handler.Requests.Count);
+    }
+
+    //the order and the recurring payment are named separately, so each one is checked
+    [TestMethod]
+    public async Task WebHook_InvoicePaidNamingTheOrderOfAStoreWithAnotherSecret_LeavesTheOrderUnpaid()
+    {
+        var transaction = SetupInitialPayment();
+        transaction.StoreId = "s3";
+        _settingService.Setup(s => s.LoadSetting<StripeCheckoutPaymentSettings>("s3"))
+            .ReturnsAsync(new StripeCheckoutPaymentSettings { WebhookEndpointSecret = "whsec_other" });
+
+        Assert.IsTrue(await Deliver("invoice.paid", InvoiceJson("subscription_create")));
+
+        _mediator.Verify(x => x.Send(It.IsAny<MarkAsPaidCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mediator.Verify(x => x.Send(It.IsAny<RecordRecurringPaymentCycleCommand>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        VerifyErrorLogged(Times.Once(), "evt_1", "s3");
+    }
+
+    [TestMethod]
+    public async Task WebHook_InvoicePaymentFailedForAStoreWithAnotherSecret_RecordsNothing()
+    {
+        OtherSecretForStoreOfThePayment();
+
+        Assert.IsTrue(await Deliver("invoice.payment_failed", InvoiceJson("subscription_cycle")));
+
+        _mediator.VerifyNoOtherCalls();
+        VerifyErrorLogged(Times.Once(), "evt_1", "s2");
+    }
+
+    [TestMethod]
+    public async Task WebHook_SubscriptionDeletedForAStoreWithAnotherSecret_RecordsNothing()
+    {
+        OtherSecretForStoreOfThePayment();
+
+        Assert.IsTrue(await Deliver("customer.subscription.deleted",
+            $$$"""{"id":"sub_1","object":"subscription","status":"canceled","metadata":{{{SubscriptionMetadata}}}}"""));
+
+        _mediator.VerifyNoOtherCalls();
+        VerifyErrorLogged(Times.Once(), "evt_1", "s2");
+    }
+
+    [TestMethod]
+    public async Task WebHook_SubscriptionCheckoutCompletedForAStoreWithAnotherSecret_RecordsNothing()
+    {
+        OtherSecretForStoreOfThePayment();
+
+        Assert.IsTrue(await Deliver("checkout.session.completed",
+            $$$"""{"id":"cs_1","object":"checkout.session","mode":"subscription","subscription":"sub_1","metadata":{{{SubscriptionMetadata}}}}"""));
+
+        _mediator.VerifyNoOtherCalls();
+        VerifyErrorLogged(Times.Once(), "evt_1", "s2");
+    }
+
+    //with an empty key anyone can compute the signature
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("  ")]
+    [DataRow(null)]
+    public async Task WebHook_NoWebhookSecret_IsRefused(string? secret)
+    {
+        _settings.WebhookEndpointSecret = secret;
+        var json = $$$"""{"id":"evt_1","object":"event","api_version":"{{{StripeConfiguration.ApiVersion}}}","type":"payment_intent.succeeded","data":{"object":{{{PaymentIntentOfTheOrder}}}}}""";
+
+        await Assert.ThrowsAsync<Exception>(() =>
+            _service.WebHookProcessPayment(SignatureFor(json, secret ?? ""), json));
+
+        _paymentTransactionService.VerifyNoOtherCalls();
+        _mediator.VerifyNoOtherCalls();
     }
 
     [TestMethod]
