@@ -100,12 +100,21 @@ describe('date input', () => {
     })
 
     it('posts HH:mm for a time editor and keeps the day', () => {
-        const { element, widget } = build('time', '2026-09-16T08:07:00', en, '08:07')
+        const seed = '2026-09-16T08:07:00'
+        const { element, widget } = build('time', seed, en, '08:07')
         widget.openPanel()
         //23:30 is the 47th half hour
         widget.panel.querySelector('[data-grand-time="1410"]').click()
         expect(element.value).toBe('23:30')
-        expect(widget.value().getFullYear()).toBe(2026)
+        expect(widget.value()).toEqual(new Date(new Date(seed).setHours(23, 30)))
+    })
+
+    it('keeps the day when a time is typed', () => {
+        const seed = '2026-09-16T08:07:00'
+        const { element, widget } = build('time', seed, en, '08:07')
+        element.value = '10:15'
+        element.dispatchEvent(new window.Event('change'))
+        expect(widget.value()).toEqual(new Date(new Date(seed).setHours(10, 15)))
     })
 
     it('clears the posted value from the Clear button', () => {
