@@ -20,7 +20,8 @@ public class CustomerProductViewModelService(
     IStoreService storeService,
     IVendorService vendorService,
     IRequestTranslationService translationService,
-    IEnumTranslationService enumTranslationService)
+    IEnumTranslationService enumTranslationService,
+    IAdminDataScope<Product> productScope)
     : ICustomerProductViewModelService
 {
     public virtual async Task<(IEnumerable<CustomerModel.ProductPriceModel> productPriceModels, int totalCount)>
@@ -100,7 +101,8 @@ public class CustomerProductViewModelService(
         foreach (var id in model.SelectedProductIds)
         {
             var product = await productService.GetProductById(id);
-            if (product != null)
+            // the popup's search is scoped to the panel, the posted ids are not
+            if (product != null && await productScope.CanView(product))
             {
                 if (!personalized)
                 {

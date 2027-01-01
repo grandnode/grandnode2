@@ -55,6 +55,8 @@ public abstract class BaseCustomerProductController(
     [HttpPost]
     public async Task<IActionResult> ProductAddPopupList(DataSourceRequest command, CustomerModel.AddProductModel model)
     {
+        if (Scope.DefaultStoreId is not null) model.SearchStoreId = Scope.DefaultStoreId;
+
         var products = await customerProductViewModelService.PrepareProductModel(model, command.Page, command.PageSize);
         var gridModel = new DataSourceResult { Data = products.products.ToList(), Total = products.totalCount };
         return Json(gridModel);
