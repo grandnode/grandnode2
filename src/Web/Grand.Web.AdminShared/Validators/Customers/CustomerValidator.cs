@@ -45,7 +45,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
         //a store manager can only assign a customer to his own store
         RuleFor(x => x.StoreId).MustAsync(async (storeId, _) =>
                 !await groupService.IsStoreManager(contextAccessor.WorkContext.CurrentCustomer) ||
-                storeId == contextAccessor.StoreContext.CurrentStore.Id)
+                storeId == contextAccessor.WorkContext.CurrentCustomer.StaffStoreId)
             .WithMessage(
                 translationService.GetResource("Admin.Customers.Customers.Fields.Store.MustBeCurrentStore"));
 
@@ -124,6 +124,11 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
             if (string.IsNullOrWhiteSpace(x.Username) && customerSettings.UsernamesEnabled)
                 context.AddFailure("The username cannot be empty");
         });
+
+        //the store the record is saved to: a panel with a default store (Store) replaces the posted value with it,
+        //so e-mail and username have to be free there
+        async Task<string?> TargetStoreId(CustomerModel model) =>
+            await scope.GetDefaultStoreIdAsync() ?? model.StoreId;
 
         async Task<bool> StaysGuestWithoutEmail(CustomerModel model)
         {
@@ -273,7 +278,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                             context.AddFailure(
                                 translationService.GetResource("Account.EmailUsernameErrors.EmailTooLong"));
 
-                        var customerByEmail = await customerService.GetCustomerByEmail(x.Email, x.StoreId);
+                        var customerByEmail = await customerService.GetCustomerByEmail(x.Email, await TargetStoreId(x));
                         if (customerByEmail != null)
                             context.AddFailure("Email is already registered");
                     }
@@ -282,7 +287,8 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
 
                     if (!string.IsNullOrWhiteSpace(x.Username) && customerSettings.UsernamesEnabled)
                     {
-                        var customerByUsername = await customerService.GetCustomerByUsername(x.Username, x.StoreId);
+                        var customerByUsername =
+                            await customerService.GetCustomerByUsername(x.Username, await TargetStoreId(x));
                         if (customerByUsername != null)
                             context.AddFailure("Username is already registered");
 
@@ -339,7 +345,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                             context.AddFailure(
                                 translationService.GetResource("Account.EmailUsernameErrors.EmailTooLong"));
 
-                        var customer2 = await customerService.GetCustomerByEmail(x.Email, x.StoreId);
+                        var customer2 = await customerService.GetCustomerByEmail(x.Email, await TargetStoreId(x));
                         if (customer2 != null && customer.Id != customer2.Id)
                             context.AddFailure(
                                 translationService.GetResource("Account.EmailUsernameErrors.EmailAlreadyExists"));
@@ -350,7 +356,7 @@ public class CustomerValidator : BaseGrandValidator<CustomerModel>
                         if (x.Username.Length > 100)
                             context.AddFailure("Username is too long");
 
-                        var user2 = await customerService.GetCustomerByUsername(x.Username, x.StoreId);
+                        var user2 = await customerService.GetCustomerByUsername(x.Username, await TargetStoreId(x));
                         if (user2 != null && customer.Id != user2.Id)
                             context.AddFailure("The username is already in use");
                     }
