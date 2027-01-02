@@ -44,7 +44,4 @@ RUN mkdir -p /app/media && chown -R app:app /app/App_Data /app/wwwroot /app/Plug
 
 USER app
 
-# An image is replaced as a whole, so plugins are loaded from their own folders, without a copy in Plugins/bin
-ENV Extensions__PluginShadowCopy=false
-
 ENTRYPOINT ["dotnet", "Grand.Web.dll"]
