@@ -16,6 +16,9 @@ public class EmailSender : IEmailSender
     private readonly IDownloadService _downloadService;
     private readonly IMimeMappingService _mimeMappingService;
 
+    //set between KeepConnectionsOpen and its disposal
+    private OpenConnections? _openConnections;
+
     public EmailSender(IDownloadService downloadService, IMimeMappingService mimeMappingService)
     {
         _downloadService = downloadService;
@@ -132,21 +135,140 @@ public class EmailSender : IEmailSender
         message.Body = builder.ToMessageBody();
 
         //send email
-        using var smtpClient = new SmtpClient();
-        //MailKit validates the server certificate by default; only an account with validation off replaces that check
-        if (!emailAccount.UseServerCertificateValidation)
-            smtpClient.ServerCertificateValidationCallback = (_, _, _, _) => true;
-        await smtpClient.ConnectAsync(
-            emailAccount.Host ?? throw new GrandException($"The email account {emailAccount.Id} has no host"),
-            emailAccount.Port, (SecureSocketOptions)emailAccount.SecureSocketOptionsId, cancellationToken);
-        await smtpClient.AuthenticateAsync(
-            emailAccount.Username ?? throw new GrandException($"The email account {emailAccount.Id} has no user name"),
-            emailAccount.Password ?? throw new GrandException($"The email account {emailAccount.Id} has no password"),
-            cancellationToken);
+        if (_openConnections != null)
+        {
+            await SendOverOpenConnection(_openConnections, emailAccount, message, cancellationToken);
+            return;
+        }
+
+        using var smtpClient = await Connect(emailAccount, cancellationToken);
+        await Send(smtpClient, message);
+        //not cancellable: the message is sent by now, and a cancelled QUIT would report it as not sent
+        await smtpClient.DisconnectAsync(true, CancellationToken.None);
+    }
+
+    /// <inheritdoc />
+    public virtual IAsyncDisposable? KeepConnectionsOpen()
+    {
+        //already open: whoever opened them closes them
+        return _openConnections != null ? null : _openConnections = new OpenConnections(this);
+    }
+
+    private static async Task SendOverOpenConnection(OpenConnections openConnections, EmailAccount emailAccount,
+        MimeMessage message, CancellationToken cancellationToken)
+    {
+        //by everything that goes into connecting, so an account changed in the meantime connects anew
+        var settings = new SmtpSettings(emailAccount.Host, emailAccount.Port, emailAccount.SecureSocketOptionsId,
+            emailAccount.Username, emailAccount.Password, emailAccount.UseServerCertificateValidation);
+
+        //a connection is put back only after it has sent, so one that failed is not used again
+        if (openConnections.Clients.Remove(settings, out var smtpClient))
+            try
+            {
+                await Send(smtpClient, message);
+                openConnections.Clients.Add(settings, smtpClient);
+                return;
+            }
+            //a server may close an idle connection, or take only so many emails over one. While it has accepted
+            //no recipient it has nothing of this email, so a new connection can send it without a risk of
+            //sending it twice. A server that stopped answering is not waited for a second time
+            catch (Exception exc) when (!smtpClient.RecipientAccepted && exc is not TimeoutException)
+            {
+                smtpClient.Dispose();
+            }
+            catch
+            {
+                smtpClient.Dispose();
+                throw;
+            }
+
+        smtpClient = await Connect(emailAccount, cancellationToken);
+        try
+        {
+            await Send(smtpClient, message);
+        }
+        catch
+        {
+            smtpClient.Dispose();
+            throw;
+        }
+
+        openConnections.Clients.Add(settings, smtpClient);
+    }
+
+    private static async Task<Connection> Connect(EmailAccount emailAccount, CancellationToken cancellationToken)
+    {
+        var smtpClient = new Connection();
+        try
+        {
+            //MailKit validates the server certificate by default; only an account with validation off replaces that check
+            if (!emailAccount.UseServerCertificateValidation)
+                smtpClient.ServerCertificateValidationCallback = (_, _, _, _) => true;
+            await smtpClient.ConnectAsync(
+                emailAccount.Host ?? throw new GrandException($"The email account {emailAccount.Id} has no host"),
+                emailAccount.Port, (SecureSocketOptions)emailAccount.SecureSocketOptionsId, cancellationToken);
+            await smtpClient.AuthenticateAsync(
+                emailAccount.Username ??
+                throw new GrandException($"The email account {emailAccount.Id} has no user name"),
+                emailAccount.Password ??
+                throw new GrandException($"The email account {emailAccount.Id} has no password"),
+                cancellationToken);
+            return smtpClient;
+        }
+        catch
+        {
+            smtpClient.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task Send(Connection smtpClient, MimeMessage message)
+    {
+        smtpClient.RecipientAccepted = false;
         //not cancellable: the server may accept the message before its reply arrives, and a cancelled
         //send would then be reported as not sent - and the message sent again on the next try
         await smtpClient.SendAsync(message, CancellationToken.None);
-        //not cancellable: the message is sent by now, and a cancelled QUIT would report it as not sent
-        await smtpClient.DisconnectAsync(true, CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     An SMTP client that tells whether the server accepted a recipient of the last email; the content of an
+    ///     email is sent only after that
+    /// </summary>
+    private sealed class Connection : SmtpClient
+    {
+        public bool RecipientAccepted { get; set; }
+
+        protected override void OnRecipientAccepted(MimeMessage message, MailboxAddress mailbox,
+            SmtpResponse response)
+        {
+            RecipientAccepted = true;
+            base.OnRecipientAccepted(message, mailbox, response);
+        }
+    }
+
+    //what goes into opening a connection
+    private readonly record struct SmtpSettings(string? Host, int Port, int SecureSocketOptionsId, string? Username,
+        string? Password, bool UseServerCertificateValidation);
+
+    private sealed class OpenConnections(EmailSender sender) : IAsyncDisposable
+    {
+        public Dictionary<SmtpSettings, Connection> Clients { get; } = new();
+
+        public async ValueTask DisposeAsync()
+        {
+            sender._openConnections = null;
+            foreach (var smtpClient in Clients.Values)
+                using (smtpClient)
+                    try
+                    {
+                        await smtpClient.DisconnectAsync(true, CancellationToken.None);
+                    }
+                    catch (Exception)
+                    {
+                        //the emails are sent by now - a server that does not answer the goodbye changes nothing
+                    }
+
+            Clients.Clear();
+        }
     }
 }

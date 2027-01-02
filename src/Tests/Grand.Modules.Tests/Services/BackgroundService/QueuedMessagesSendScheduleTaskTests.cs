@@ -208,6 +208,29 @@ public class QueuedMessagesSendScheduleTaskTests
     }
 
     [TestMethod]
+    public async Task Execute_SendsTheEmailsOfTheRunOverOpenConnections()
+    {
+        var first = new QueuedEmail { Id = "1", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example" };
+        var second = new QueuedEmail { Id = "2", EmailAccountId = "id", From = "store@shop.example", To = "customer@shop.example" };
+        SetupQueue(first, second);
+        var calls = new List<string>();
+        var connections = new Mock<IAsyncDisposable>();
+        connections.Setup(c => c.DisposeAsync()).Callback(() => calls.Add("close")).Returns(ValueTask.CompletedTask);
+        _emailSenderMock.Setup(c => c.KeepConnectionsOpen()).Callback(() => calls.Add("open")).Returns(connections.Object);
+        _emailSenderMock.Setup(c => c.SendEmail(It.IsAny<EmailAccount>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<EmailAttachment>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => calls.Add("send"))
+            .Returns(Task.CompletedTask);
+
+        await _task.Execute(CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { "open", "send", "send", "close" }, calls);
+    }
+
+    [TestMethod]
     public async Task Execute_LoadsOnlyMailsWithTriesLeftThatAreDue()
     {
         SetupQueue();

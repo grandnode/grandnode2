@@ -40,6 +40,8 @@ public class QueuedMessagesSendScheduleTask : IScheduleTask
     {
         var queuedEmails = await _queuedEmailService.SearchEmails(null, null, null, null, null, true, true, _maxSendTries,
             false, -1, null, 0, 500);
+        //connecting and signing in takes longer than sending, so the run does it once for each account
+        await using var connections = _emailSender.KeepConnectionsOpen();
         foreach (var queuedEmail in queuedEmails)
         {
             cancellationToken.ThrowIfCancellationRequested();
