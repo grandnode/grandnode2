@@ -39,4 +39,12 @@ public interface IEmailSender
         string? attachmentFilePath = null, string? attachmentFileName = null,
         IEnumerable<string>? attachedDownloads = null, IEnumerable<EmailAttachment>? attachedFiles = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Lets the emails sent through this instance share their SMTP connections until the returned object is
+    ///     disposed, so a batch does not connect and sign in again for every email. The emails of the batch must be
+    ///     sent one at a time.
+    /// </summary>
+    /// <returns>Closes the connections when disposed; null when there is nothing to close</returns>
+    IAsyncDisposable? KeepConnectionsOpen() => null;
 }
