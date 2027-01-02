@@ -22,7 +22,9 @@ public interface ICacheBase
 
 `GetAsync` is read-through: the `acquire` delegate runs only on a miss. Never call the repository and then `SetAsync` separately.
 
-There is no synchronous read-through: a caller that cannot await uses `TryGet` and, on a miss, reads without caching. The one such caller is the container resolving injected `ISettings`; `ISettingService.LoadStoreSettings` fills their cache entry ahead, when the store context is set, and the background task loop does it for the global settings before it resolves a task. On a miss the settings are read once for the scope, not cached.
+There is no synchronous read-through: a caller that cannot await uses `TryGet` and, on a miss, reads without caching — as the container resolving injected `ISettings` does; `ISettingService.LoadStoreSettings` fills their cache entry ahead, when the store context is set, and the background task loop does it for the global settings before it resolves a task. On a miss the settings are read once for the scope, not cached.
+
+The exception is `TranslationService.GetResource`, which cannot read without caching: it caches a `Lazy` of the language's dictionary, so that storing it does no I/O, and the first read of the `Lazy` loads the language once for all callers. The service removes the language's key itself after a write, because an XML import writes without entity events.
 
 `publisher: true` (the default) broadcasts the invalidation to other instances through the Redis message bus. Pass `false` **only** when handling an invalidation message that already arrived from another instance — otherwise you create an invalidation loop.
 

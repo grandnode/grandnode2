@@ -1,10 +1,11 @@
 ﻿using Grand.Business.Core.Interfaces.Common.Localization;
 using Grand.Data;
 using Grand.Domain.Localization;
+using Grand.Infrastructure.Caching;
+using Grand.Infrastructure.Caching.Constants;
 using Grand.Infrastructure.Extensions;
 using Grand.SharedKernel.Extensions;
 using Grand.Mediator;
-using System.Collections.Concurrent;
 using System.Xml;
 
 namespace Grand.Business.Common.Services.Localization;
@@ -21,22 +22,26 @@ public class TranslationService : ITranslationService
     /// </summary>
     /// <param name="trRepository">Translate resource repository</param>
     /// <param name="mediator">Mediator</param>
+    /// <param name="cacheBase">Cache manager</param>
     public TranslationService(
         IRepository<TranslationResource> trRepository,
-        IMediator mediator)
+        IMediator mediator,
+        ICacheBase cacheBase)
     {
         _translationRepository = trRepository;
         _mediator = mediator;
+        _cacheBase = cacheBase;
     }
 
     #endregion
 
     #region Fields
 
-    private static readonly ConcurrentDictionary<string, IDictionary<string, string>> _cachedResources = new();
+    private static readonly object CacheLock = new();
 
     private readonly IRepository<TranslationResource> _translationRepository;
     private readonly IMediator _mediator;
+    private readonly ICacheBase _cacheBase;
 
     #endregion
 
@@ -89,7 +94,8 @@ public class TranslationService : ITranslationService
         translateResource.Name = translateResource.Name?.ToLowerInvariant();
         await _translationRepository.InsertAsync(translateResource);
 
-        await RefreshCachedResources(translateResource.LanguageId);
+        //cache
+        await RemoveCachedResources(translateResource.LanguageId);
 
         //event notification
         await _mediator.EntityInserted(translateResource);
@@ -107,7 +113,7 @@ public class TranslationService : ITranslationService
         await _translationRepository.UpdateAsync(translateResource);
 
         //cache
-        await RefreshCachedResources(translateResource.LanguageId);
+        await RemoveCachedResources(translateResource.LanguageId);
 
         //event notification
         await _mediator.EntityUpdated(translateResource);
@@ -125,7 +131,7 @@ public class TranslationService : ITranslationService
         await _translationRepository.DeleteAsync(translateResource);
 
         //cache
-        await RefreshCachedResources(translateResource.LanguageId);
+        await RemoveCachedResources(translateResource.LanguageId);
 
         //event notification
         await _mediator.EntityDeleted(translateResource);
@@ -150,7 +156,7 @@ public class TranslationService : ITranslationService
         name ??= string.Empty;
         name = name.Trim().ToLowerInvariant();
 
-        var result = GetOrAddToStaticCache(languageId, name);
+        GetLanguageResources(languageId).TryGetValue(name, out var result);
 
         if (!string.IsNullOrEmpty(result))
             return result;
@@ -242,7 +248,7 @@ public class TranslationService : ITranslationService
                 });
             }
         }
-        await RefreshCachedResources(language.Id);
+        await RemoveCachedResources(language.Id);
     }
 
     /// <summary>
@@ -273,33 +279,41 @@ public class TranslationService : ITranslationService
                 CreatedBy = "System"
             });
         }
-        await RefreshCachedResources(language.Id);
+        await RemoveCachedResources(language.Id);
     }
 
-    private string? GetOrAddToStaticCache(string languageId, string name)
+    private Dictionary<string, string> GetLanguageResources(string languageId)
     {
-        if (_cachedResources.TryGetValue(languageId, out var languageResources))
+        var key = string.Format(CacheKey.TRANSLATERESOURCES_ALL_KEY, languageId);
+        if (!_cacheBase.TryGet<Lazy<Dictionary<string, string>>>(key, out var resources))
         {
-            languageResources.TryGetValue(name, out var cachedResult);
-            return cachedResult;
+            //there is no synchronous read-through, so the cached value is a Lazy: storing it reads nothing, and
+            //under the lock GetAsync is never contended and completes synchronously. The first read of the Lazy
+            //loads the language, and the callers that arrive meanwhile wait for that one load
+            lock (CacheLock)
+                resources = _cacheBase.GetAsync(key, () => Task.FromResult(
+                        new Lazy<Dictionary<string, string>>(() => CreateLanguageResourcesDictionary(languageId))))
+                    .GetAwaiter().GetResult();
         }
 
-        var value = CreateLanguageResourcesDictionary(languageId);
-        _cachedResources.TryAdd(languageId, value);
-        value.TryGetValue(name, out var result);
-        return result;
+        try
+        {
+            return resources.Value;
+        }
+        catch
+        {
+            //a Lazy keeps its exception, so it must not stay cached; the other instances have nothing to remove
+            _ = _cacheBase.RemoveAsync(key, false);
+            throw;
+        }
     }
 
-    private Task RefreshCachedResources(string? languageId)
+    private Task RemoveCachedResources(string? languageId)
     {
         //a resource without a language belongs to no cached dictionary
-        if (languageId == null)
-            return Task.CompletedTask;
-
-        if (_cachedResources.ContainsKey(languageId)) _cachedResources.TryRemove(languageId, out _);
-        _cachedResources.TryAdd(languageId, CreateLanguageResourcesDictionary(languageId));
-
-        return Task.CompletedTask;
+        return languageId == null
+            ? Task.CompletedTask
+            : _cacheBase.RemoveAsync(string.Format(CacheKey.TRANSLATERESOURCES_ALL_KEY, languageId));
     }
 
     private Dictionary<string, string> CreateLanguageResourcesDictionary(string languageId)
