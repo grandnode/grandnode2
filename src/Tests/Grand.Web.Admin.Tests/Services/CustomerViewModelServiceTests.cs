@@ -774,4 +774,93 @@ public class CustomerViewModelServiceTests
         Assert.IsNull(model.OutstandingAmount);
         _companyCreditServiceMock.Verify(c => c.GetOutstandingAmount(It.IsAny<string>()), Times.Never);
     }
+
+    #region Newsletter subscriptions
+
+    private const string SubscriberEmail = "reader@example.com";
+
+    private void SetupTwoStores()
+    {
+        var first = new Grand.Domain.Stores.Store { Id = "store-a" };
+        var second = new Grand.Domain.Stores.Store { Id = "store-b" };
+        _storeServiceMock.Setup(s => s.GetAllStores())
+            .ReturnsAsync(new List<Grand.Domain.Stores.Store> { first, second });
+        _storeServiceMock.Setup(s => s.GetStoreById("store-a")).ReturnsAsync(first);
+    }
+
+    private void SetupSubscription(string storeId) =>
+        _newsLetterSubscriptionServiceMock
+            .Setup(s => s.GetNewsLetterSubscriptionByEmailAndStoreId(SubscriberEmail, storeId))
+            .ReturnsAsync(new NewsLetterSubscription { Email = SubscriberEmail, StoreId = storeId, Active = true });
+
+    private void VerifySubscribed(string storeId, Times times) =>
+        _newsLetterSubscriptionServiceMock.Verify(s => s.InsertNewsLetterSubscription(
+            It.Is<NewsLetterSubscription>(x => x.StoreId == storeId)), times);
+
+    private void VerifyUnsubscribed(string storeId, Times times) =>
+        _newsLetterSubscriptionServiceMock.Verify(s => s.DeleteNewsLetterSubscription(
+            It.Is<NewsLetterSubscription>(x => x.StoreId == storeId)), times);
+
+    [TestMethod]
+    public async Task UpdateCustomerModel_StoreStaff_UnsubscribesOnlyInTheirStore()
+    {
+        _currentCustomer.StaffStoreId = "store-a";
+        SetupTwoStores();
+        SetupSubscription("store-a");
+        SetupSubscription("store-b");
+
+        await _customerViewModelService.UpdateCustomerModel(new Customer { Id = "c1" },
+            new CustomerModel { Id = "c1", Email = SubscriberEmail });
+
+        VerifyUnsubscribed("store-a", Times.Once());
+        VerifyUnsubscribed("store-b", Times.Never());
+    }
+
+    [TestMethod]
+    public async Task UpdateCustomerModel_StoreStaff_SubscribesOnlyInTheirStore()
+    {
+        _currentCustomer.StaffStoreId = "store-a";
+        SetupTwoStores();
+
+        await _customerViewModelService.UpdateCustomerModel(new Customer { Id = "c1" },
+            new CustomerModel {
+                Id = "c1", Email = SubscriberEmail,
+                SelectedNewsletterSubscriptionStoreIds = ["store-a", "store-b"]
+            });
+
+        VerifySubscribed("store-a", Times.Once());
+        VerifySubscribed("store-b", Times.Never());
+    }
+
+    [TestMethod]
+    public async Task InsertCustomerModel_StoreStaff_ChangesOnlyTheirStore()
+    {
+        _currentCustomer.StaffStoreId = "store-a";
+        SetupTwoStores();
+        SetupSubscription("store-b");
+
+        await _customerViewModelService.InsertCustomerModel(new CustomerModel {
+            Email = SubscriberEmail, SelectedNewsletterSubscriptionStoreIds = ["store-a"]
+        });
+
+        VerifySubscribed("store-a", Times.Once());
+        VerifyUnsubscribed("store-b", Times.Never());
+    }
+
+    [TestMethod]
+    public async Task UpdateCustomerModel_NotTiedToAStore_ManagesEveryStore()
+    {
+        SetupTwoStores();
+        SetupSubscription("store-b");
+
+        await _customerViewModelService.UpdateCustomerModel(new Customer { Id = "c1" },
+            new CustomerModel {
+                Id = "c1", Email = SubscriberEmail, SelectedNewsletterSubscriptionStoreIds = ["store-a"]
+            });
+
+        VerifySubscribed("store-a", Times.Once());
+        VerifyUnsubscribed("store-b", Times.Once());
+    }
+
+    #endregion
 }

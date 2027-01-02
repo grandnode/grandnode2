@@ -183,12 +183,7 @@ public class CustomerViewModelService : ICustomerViewModelService
 
     public virtual async Task PrepareCustomerModel(CustomerModel model, Customer? customer, bool excludeProperties)
     {
-        var hasStaffStore = !string.IsNullOrEmpty(_contextAccessor.WorkContext.CurrentCustomer.StaffStoreId);
-        IList<Store> allStores = hasStaffStore
-            ? await _storeService.GetStoreById(_contextAccessor.WorkContext.CurrentCustomer.StaffStoreId) is { } staffStore
-                ? [staffStore]
-                : []
-            : await _storeService.GetAllStores();
+        var allStores = await GetManagedStores();
         if (customer != null)
         {
             model.Id = customer.Id;
@@ -534,8 +529,7 @@ public class CustomerViewModelService : ICustomerViewModelService
         //newsletter subscriptions
         if (!string.IsNullOrEmpty(customer.Email))
         {
-            var allStores = await _storeService.GetAllStores();
-            foreach (var store in allStores)
+            foreach (var store in await GetManagedStores())
             {
                 var newsletterSubscription = await _newsLetterSubscriptionService
                     .GetNewsLetterSubscriptionByEmailAndStoreId(customer.Email, store.Id);
@@ -671,8 +665,7 @@ public class CustomerViewModelService : ICustomerViewModelService
         //newsletter subscriptions
         if (!string.IsNullOrEmpty(customer.Email))
         {
-            var allStores = await _storeService.GetAllStores();
-            foreach (var store in allStores)
+            foreach (var store in await GetManagedStores())
             {
                 var newsletterSubscription = await _newsLetterSubscriptionService
                     .GetNewsLetterSubscriptionByEmailAndStoreId(customer.Email, store.Id);
@@ -760,6 +753,16 @@ public class CustomerViewModelService : ICustomerViewModelService
     }
 
     #region Utilities
+
+    //the stores the customer form offers, and so the only ones a save may change: staff tied to a store get that one
+    private async Task<IList<Store>> GetManagedStores()
+    {
+        var staffStoreId = _contextAccessor.WorkContext.CurrentCustomer.StaffStoreId;
+        if (string.IsNullOrEmpty(staffStoreId))
+            return await _storeService.GetAllStores();
+
+        return await _storeService.GetStoreById(staffStoreId) is { } staffStore ? [staffStore] : [];
+    }
 
     protected virtual string[] ParseCustomerTags(string? customerTags)
     {
