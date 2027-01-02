@@ -10,7 +10,8 @@ namespace Grand.Web.AdminShared.Services;
 public class ProductCollectionViewModelService(
     IProductService productService,
     ICollectionService collectionService,
-    IProductCollectionService productCollectionService)
+    IProductCollectionService productCollectionService,
+    IAdminDataScope<Product> scope)
     : IProductCollectionViewModelService
 {
     public virtual async Task<IList<ProductModel.ProductCollectionModel>> PrepareProductCollectionModel(Product product)
@@ -40,7 +41,8 @@ public class ProductCollectionViewModelService(
             var productCollection = new ProductCollection {
                 CollectionId = collectionId,
                 DisplayOrder = model.DisplayOrder,
-                IsFeaturedProduct = model.IsFeaturedProduct
+                //the vendor grid has no featured column
+                IsFeaturedProduct = scope.DefaultVendorId is null && model.IsFeaturedProduct
             };
             await productCollectionService.InsertProductCollection(productCollection, product.Id);
         }
@@ -60,9 +62,12 @@ public class ProductCollectionViewModelService(
         if (product.ProductCollections.Any(x => x.Id != model.Id && x.CollectionId == model.CollectionId))
             throw new ArgumentException("This collection is already mapped with this product");
 
+        //the vendor grid has no featured column: the stored choice stays with the collection it was made for
+        productCollection.IsFeaturedProduct = scope.DefaultVendorId is null
+            ? model.IsFeaturedProduct
+            : productCollection.IsFeaturedProduct && productCollection.CollectionId == model.CollectionId;
         productCollection.CollectionId = model.CollectionId;
         productCollection.DisplayOrder = model.DisplayOrder;
-        productCollection.IsFeaturedProduct = model.IsFeaturedProduct;
 
         await productCollectionService.UpdateProductCollection(productCollection, product.Id);
     }

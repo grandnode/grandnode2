@@ -739,6 +739,11 @@ public class ProductViewModelService(
 
     public virtual async Task<Product> InsertProductModel(ProductModel model)
     {
+        //nothing is stored yet: a field the panel does not show gets a new product's value
+        var newProduct = new Product();
+        if (scope.DefaultStoreId is not null) newProduct.Stores.Add(scope.DefaultStoreId);
+        KeepFieldsNotShown(newProduct, model);
+
         //product
         var product = model.ToEntity(dateTimeService);
         //files are uploaded once the product is saved
@@ -778,8 +783,9 @@ public class ProductViewModelService(
         //search engine name
         await seNameService.SaveSeName(product);
 
-        //tags
-        await SaveProductTags(product, ParseProductTags(model.ProductTags));
+        //tags, which the vendor form does not show
+        if (scope.DefaultVendorId is null)
+            await SaveProductTags(product, ParseProductTags(model.ProductTags));
 
         //warehouses
         await SaveProductWarehouseInventory(product, model.ProductWarehouseInventoryModels);
@@ -791,8 +797,9 @@ public class ProductViewModelService(
 
     /// <summary>
     ///     Puts the stored values into the fields the panel's product form does not show, whatever was posted for
-    ///     them. The main panel shows every field; the store and vendor forms leave out the ones below. Tags are not
-    ///     here: UpdateProductModel leaves them alone where the form has none.
+    ///     them; for a product being created they are a new product's values. The main panel shows every field; the
+    ///     store and vendor forms leave out the ones below. Tags are not here: they are not saved where the form has
+    ///     none.
     /// </summary>
     private void KeepFieldsNotShown(Product product, ProductModel model)
     {

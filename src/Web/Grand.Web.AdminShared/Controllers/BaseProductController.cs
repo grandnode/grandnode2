@@ -269,6 +269,9 @@ public abstract class BaseProductController(
                 originalProduct.Stores.Add(scope.DefaultStoreId);
             }
 
+            //the original is not saved: what is cleared here is only left out of the copy
+            if (scope.DefaultVendorId is not null) ClearPlacementsAndDiscounts(originalProduct);
+
             var newProduct = await copyProductService.CopyProduct(originalProduct, copyModel.Name, copyModel.Published);
             if (copyModel.CopyImages) await CopyImages(originalProduct, newProduct, pictureService);
 
@@ -280,6 +283,20 @@ public abstract class BaseProductController(
             Error(exc.Message);
             return RedirectToAction("Edit", new { id = copyModel.Id });
         }
+    }
+
+    /// <summary>
+    ///     The placements and discounts the vendor form does not show: a vendor's copy starts without them, as a
+    ///     product the vendor creates does
+    /// </summary>
+    private static void ClearPlacementsAndDiscounts(Product product)
+    {
+        product.ShowOnHomePage = false;
+        product.BestSeller = false;
+        product.DisplayOrder = 0;
+        product.AppliedDiscounts.Clear();
+        foreach (var productCategory in product.ProductCategories) productCategory.IsFeaturedProduct = false;
+        foreach (var productCollection in product.ProductCollections) productCollection.IsFeaturedProduct = false;
     }
 
     private async Task CopyImages(Product originalProduct, Product newProduct, IPictureService pictureService)

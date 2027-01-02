@@ -10,7 +10,8 @@ namespace Grand.Web.AdminShared.Services;
 public class ProductCategoryViewModelService(
     IProductService productService,
     ICategoryService categoryService,
-    IProductCategoryService productCategoryService)
+    IProductCategoryService productCategoryService,
+    IAdminDataScope<Product> scope)
     : IProductCategoryViewModelService
 {
     public virtual async Task<IList<ProductModel.ProductCategoryModel>> PrepareProductCategoryModel(Product product)
@@ -44,7 +45,8 @@ public class ProductCategoryViewModelService(
             var productCategory = new ProductCategory {
                 CategoryId = model.CategoryId,
                 DisplayOrder = model.DisplayOrder,
-                IsFeaturedProduct = model.IsFeaturedProduct
+                //the vendor grid has no featured column
+                IsFeaturedProduct = scope.DefaultVendorId is null && model.IsFeaturedProduct
             };
             await productCategoryService.InsertProductCategory(productCategory, product.Id);
         }
@@ -64,9 +66,12 @@ public class ProductCategoryViewModelService(
         if (product.ProductCategories.Any(x => x.Id != model.Id && x.CategoryId == model.CategoryId))
             throw new ArgumentException("This category is already mapped with this product");
 
+        //the vendor grid has no featured column: the stored choice stays with the category it was made for
+        productCategory.IsFeaturedProduct = scope.DefaultVendorId is null
+            ? model.IsFeaturedProduct
+            : productCategory.IsFeaturedProduct && productCategory.CategoryId == model.CategoryId;
         productCategory.CategoryId = model.CategoryId;
         productCategory.DisplayOrder = model.DisplayOrder;
-        productCategory.IsFeaturedProduct = model.IsFeaturedProduct;
         await productCategoryService.UpdateProductCategory(productCategory, product.Id);
     }
 
