@@ -165,6 +165,21 @@ public class BrainTreePaymentProviderTests
     }
 
     [TestMethod]
+    public async Task ProcessPayment_TellsTheGatewayToRequire3DSecure()
+    {
+        TransactionRequest? request = null;
+        _gateway.Setup(g => g.SaleAsync(It.IsAny<TransactionRequest>()))
+            .Callback((TransactionRequest r) => request = r)
+            .ReturnsAsync(Mock.Of<Result<Transaction>>(r => r.IsSuccess()));
+
+        await ProcessPayment(PreparePayment());
+
+        var document = new XmlDocument();
+        document.LoadXml(request!.ToXml());
+        Assert.AreEqual("true", document.SelectSingleNode("//options/three-d-secure/required")?.InnerText);
+    }
+
+    [TestMethod]
     public async Task ProcessPayment_OutcomeUnknown_AsksToContactTheStoreAndFlagsTheTransaction()
     {
         _gateway.Setup(g => g.SaleAsync(It.IsAny<TransactionRequest>())).ThrowsAsync(new TaskCanceledException("timeout"));

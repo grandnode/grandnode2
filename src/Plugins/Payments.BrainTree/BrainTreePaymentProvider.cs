@@ -138,7 +138,10 @@ public class BrainTreePaymentProvider : IPaymentProvider
 
         //transaction options request
         var transactionOptionsRequest = new TransactionOptionsRequest {
-            SubmitForSettlement = true
+            SubmitForSettlement = true,
+            //the checkout always runs 3D Secure, so the gateway refuses a nonce that did not go through it,
+            //before a transaction is made; by default it asks that only of the nonces that did
+            ThreeDSecure = new TransactionOptionsThreeDSecureRequest { Required = true }
         };
         transactionRequest.Options = transactionOptionsRequest;
 
