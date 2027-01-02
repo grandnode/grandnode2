@@ -134,11 +134,12 @@ public static class PluginManager
             var installedPluginSystemNames = configuredPluginSystemNames ?? ReadInstalledPlugins(RequiredStateStore,
                 RecordsPluginState ? PluginPaths.Instance.InstalledPluginsFile : null, _logger);
 
-            _logger.LogInformation("Creating shadow copy folder and querying for dlls");
+            _logger.LogInformation("Querying the plugin folders for dlls");
             Directory.CreateDirectory(_pluginFolder.FullName);
-            Directory.CreateDirectory(_copyFolder.FullName);
+            //without shadow copy nothing is written under Plugins, which may then be read-only
             if (_config.PluginShadowCopy)
             {
+                Directory.CreateDirectory(_copyFolder.FullName);
                 //the copies of plugin folders that are gone (removed or renamed); every other plugin's copy is
                 //kept, so its unchanged files are not copied again
                 foreach (var copy in _copyFolder.GetDirectories())
