@@ -3,6 +3,7 @@ using Grand.Business.Core.Interfaces.Checkout.Orders;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Domain.Orders;
 using Grand.Web.Common.Localization;
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace DiscountRules.Standard.Providers;
@@ -11,6 +12,11 @@ public class HadSpentAmountDiscountRule : IDiscountRule
 {
     private readonly IOrderService _orderService;
     private readonly IRequestTranslationService _translationService;
+
+    //a product list checks the rule for each of its products, all at once; the rule is scoped,
+    //so the orders of a customer are read once per request. Lazy: the products continue on several threads
+    private readonly ConcurrentDictionary<(string StoreId, string CustomerId), Lazy<Task<double>>>
+        _spentAmounts = new();
 
     public HadSpentAmountDiscountRule(IOrderService orderService, IRequestTranslationService translationService)
     {
@@ -43,16 +49,22 @@ public class HadSpentAmountDiscountRule : IDiscountRule
             return result;
         }
 
-        var orders = await _orderService.SearchOrders(request.Store.Id,
-            customerId: request.Customer.Id,
-            os: (int)OrderStatusSystem.Complete);
-        var spentAmount = orders.Sum(o => o.OrderTotal);
+        var spentAmount = await _spentAmounts.GetOrAdd((request.Store.Id, request.Customer.Id),
+            key => new Lazy<Task<double>>(() => GetSpentAmount(key.StoreId, key.CustomerId))).Value;
         if (spentAmount > spentAmountRequirement)
             result.IsValid = true;
         else
             result.UserError =
                 _translationService.GetResource("Plugins.DiscountRules.Standard.HadSpentAmount.NotEnough");
         return result;
+    }
+
+    private async Task<double> GetSpentAmount(string storeId, string customerId)
+    {
+        var orders = await _orderService.SearchOrders(storeId,
+            customerId: customerId,
+            os: (int)OrderStatusSystem.Complete);
+        return orders.Sum(o => o.OrderTotal);
     }
 
     /// <summary>

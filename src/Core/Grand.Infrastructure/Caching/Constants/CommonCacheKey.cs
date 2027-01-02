@@ -67,6 +67,12 @@ public static partial class CacheKey
     public static string DISCOUNTS_USED_TIMES_KEY => "Grand.discount.usedtimes-{0}";
 
     /// <summary>
+    ///     Key of a marker that lives until the discount cache is cleared; what was read for a discount
+    ///     and kept within one request is valid only as long as the marker is the same
+    /// </summary>
+    public static string DISCOUNTS_VERSION_KEY => "Grand.discount.version";
+
+    /// <summary>
     ///     Key pattern to clear cache
     /// </summary>
     public static string DISCOUNTS_PATTERN_KEY => "Grand.discount.";

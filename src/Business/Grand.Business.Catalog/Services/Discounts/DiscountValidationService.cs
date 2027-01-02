@@ -1,4 +1,5 @@
-﻿using Grand.Business.Core.Interfaces.Catalog.Discounts;
+﻿using System.Collections.Concurrent;
+using Grand.Business.Core.Interfaces.Catalog.Discounts;
 using Grand.Business.Core.Utilities.Catalog;
 using Grand.Data;
 using Grand.Domain.Customers;
@@ -21,6 +22,16 @@ public class DiscountValidationService : IDiscountValidationService
     private readonly IRepository<DiscountUsageHistory> _discountUsageHistoryRepository;
     private readonly IDiscountProviderLoader _discountProviderLoader;
     private readonly ICacheBase _cacheBase;
+
+    //a product list validates the same discount for each of its products, all at once; the service is scoped,
+    //so these reads are made once per request and shared. The version drops them when a use or a coupon changes.
+    //Lazy: the products continue on several threads, and only one of them may start the read
+    private readonly ConcurrentDictionary<(object Version, string DiscountId, string CustomerId), Lazy<Task<int>>>
+        _usedTimesByCustomer = new();
+
+    private readonly
+        ConcurrentDictionary<(object Version, string CouponCode, string DiscountId, bool? Used), Lazy<Task<bool>>>
+        _couponCodes = new();
 
     public DiscountValidationService(
         IDiscountProviderLoader discountProviderLoader,
@@ -179,7 +190,8 @@ public class DiscountValidationService : IDiscountValidationService
                 break;
             case DiscountLimitationType.NTimesPerUser:
             {
-                var usedTimes = await GetUsedTimes(discount.Id, customer.Id);
+                var usedTimes = await _usedTimesByCustomer.GetOrAdd((await DiscountsVersion(), discount.Id, customer.Id),
+                    key => new Lazy<Task<int>>(() => GetUsedTimes(key.DiscountId, key.CustomerId))).Value;
                 if (usedTimes >= discount.LimitationTimes)
                 {
                     result.UserErrorResource = "ShoppingCart.Discount.CannotBeUsedAnymore";
@@ -227,6 +239,14 @@ public class DiscountValidationService : IDiscountValidationService
     }
 
     /// <summary>
+    ///     An object that is replaced by a new one whenever the discount cache is cleared
+    /// </summary>
+    private Task<object> DiscountsVersion()
+    {
+        return _cacheBase.GetAsync(CacheKey.DISCOUNTS_VERSION_KEY, () => Task.FromResult(new object()));
+    }
+
+    /// <summary>
     ///     Counts the usage history of a discount, of one customer when customerId is set
     /// </summary>
     private Task<int> GetUsedTimes(string discountId, string? customerId)
@@ -250,12 +270,18 @@ public class DiscountValidationService : IDiscountValidationService
         if (string.IsNullOrWhiteSpace(couponCode))
             return false;
 
+        return await _couponCodes.GetOrAdd((await DiscountsVersion(), couponCode, discountId, used),
+            key => new Lazy<Task<bool>>(() => ReadCouponCode(key.CouponCode, key.DiscountId, key.Used))).Value;
+    }
+
+    private Task<bool> ReadCouponCode(string couponCode, string discountId, bool? used)
+    {
         var query = _discountCouponRepository.Table.Where(x => x.CouponCode == couponCode
                                                                && x.DiscountId == discountId);
 
         if (used.HasValue)
             query = query.Where(x => x.Used == used.Value);
 
-        return await _discountCouponRepository.AnyAsync(query);
+        return _discountCouponRepository.AnyAsync(query);
     }
 }
