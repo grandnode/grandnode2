@@ -2,6 +2,7 @@ using Grand.Business.Core.Interfaces.Authentication;
 using Grand.Business.Core.Interfaces.Common.Configuration;
 using Grand.Business.Core.Interfaces.Common.Stores;
 using Grand.Business.Core.Utilities.Authentication;
+using Grand.Domain.Common;
 using Grand.Domain.Customers;
 using Grand.Domain.Stores;
 using Grand.Infrastructure;
@@ -61,7 +62,7 @@ public class OidcStoreContextPipelineTests
             {
                 s.AddSingleton(_resolver.Object);
                 s.AddSingleton(OidcTestHost.StoreService(HostStore, CookieStore));
-                s.AddSingleton(Mock.Of<ISettingService>());
+                s.AddSingleton(StoreSelectionAllowed());
                 s.AddScoped<IStoreContextSetter, StoreContextSetter>();
                 s.AddSingleton(_workContextSetter.Object);
                 s.AddSingleton<IContextAccessor, ContextAccessor>();
@@ -80,6 +81,14 @@ public class OidcStoreContextPipelineTests
                 app.UseMiddleware<OidcAuthenticationMiddleware>();
                 app.UseMiddleware<ContextMiddleware>();
             });
+    }
+
+    private static ISettingService StoreSelectionAllowed()
+    {
+        var settings = new Mock<ISettingService>();
+        settings.Setup(x => x.LoadSetting<CommonSettings>(It.IsAny<string>()))
+            .ReturnsAsync(new CommonSettings { AllowToSelectStore = true });
+        return settings.Object;
     }
 
     private static string StoreOfTheWorkContext(HttpContext context) =>
