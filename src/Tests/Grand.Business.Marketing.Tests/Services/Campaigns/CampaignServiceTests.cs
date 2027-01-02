@@ -256,4 +256,105 @@ public class CampaignServiceTests
                 r.QueuedEmailId == queuedEmail.Id)),
             Times.Once);
     }
+
+    [TestMethod]
+    public async Task SendCampaign_ToSubscriptions_FindsTheAccountByIdThenByEmail()
+    {
+        //Arrange
+        await _customerRepository.InsertAsync(new Customer { Id = "byId", Email = "other@test.com", Active = true });
+        await _customerRepository.InsertAsync(new Customer { Id = "byEmail", Email = "guest@test.com", Active = true });
+        await _customerRepository.InsertAsync(new Customer { Id = "moved", Email = "gone@test.com", Active = true });
+        await _customerRepository.InsertAsync(new Customer { Id = "inactive", Email = "inactive@test.com" });
+        await _customerRepository.InsertAsync(new Customer { Id = "deleted", Email = "deleted@test.com", Active = true, Deleted = true });
+        var recipients = SetupRecipients();
+
+        //Act
+        var sent = await Send([
+            new NewsLetterSubscription { Email = "first@test.com", CustomerId = "byId" },
+            new NewsLetterSubscription { Email = "Guest@Test.com" },
+            new NewsLetterSubscription { Email = "nobody@test.com" },
+            new NewsLetterSubscription { Email = "gone@test.com", CustomerId = "missing" },
+            new NewsLetterSubscription { Email = "x@test.com", CustomerId = "inactive" },
+            new NewsLetterSubscription { Email = "deleted@test.com" }
+        ]);
+
+        //Assert
+        Assert.AreEqual(4, sent);
+        CollectionAssert.AreEqual(new[] { "byId", "byEmail", null, "moved" },
+            recipients.Select(x => x.Customer?.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "first@test.com", "Guest@Test.com", "nobody@test.com", "gone@test.com" },
+            _campaignHistoryRepository.Table.ToList().Select(x => x.Email).ToArray());
+    }
+
+    [TestMethod]
+    public async Task SendCampaign_EmailOfSeveralAccounts_TakesTheAccountASingleLookupFinds()
+    {
+        //Arrange - the same e-mail registered in two stores
+        await _customerRepository.InsertAsync(new Customer { Email = "both@test.com", StoreId = "2", Active = true });
+        await _customerRepository.InsertAsync(new Customer { Email = "both@test.com", StoreId = "1", Active = true });
+        var expected = _customerRepository.Table.FirstOrDefault(x => x.Email == "both@test.com");
+        var recipients = SetupRecipients();
+
+        //Act
+        await Send([new NewsLetterSubscription { Email = "both@test.com" }]);
+
+        //Assert
+        Assert.AreEqual(expected!.Id, recipients.Single().Customer?.Id);
+    }
+
+    [TestMethod]
+    public async Task SendCampaign_LongList_ReadsTheAccountsInBatches()
+    {
+        //Arrange
+        var subscriptions = new List<NewsLetterSubscription>();
+        for (var i = 0; i < 1100; i++)
+        {
+            var customer = new Customer { Email = $"{i}@test.com", Active = true };
+            await _customerRepository.InsertAsync(customer);
+            //every other subscription has no account identifier, so its account is found by e-mail
+            subscriptions.Add(new NewsLetterSubscription
+                { Email = customer.Email, CustomerId = i % 2 == 0 ? customer.Id : "" });
+        }
+
+        var customerRepository = new Mock<IRepository<Customer>>();
+        customerRepository.Setup(x => x.Table).Returns(() => _customerRepository.Table);
+        customerRepository
+            .Setup(x => x.ToListAsync(It.IsAny<IQueryable<Customer>>(), It.IsAny<CancellationToken>()))
+            .Returns<IQueryable<Customer>, CancellationToken>(_customerRepository.ToListAsync);
+        var recipients = SetupRecipients();
+        var campaignService = new CampaignService(_campaignRepository, _campaignHistoryRepository,
+            _newsLetterSubscriptionRepository, customerRepository.Object,
+            _emailSenderMock.Object, _queuedEmailServiceMock.Object, _storeServiceMock.Object, _mediatorMock.Object,
+            _languageServiceMock.Object, _campaignMessageRendererMock.Object);
+
+        //Act
+        var sent = await campaignService.SendCampaign(new Campaign { StoreId = "1" }, new EmailAccount(),
+            subscriptions, new Currency(), TaxDisplayType.IncludingTax, new DomainHost { Url = "https://localhost/" });
+
+        //Assert
+        Assert.AreEqual(1100, sent);
+        CollectionAssert.AreEqual(subscriptions.Select(x => x.Email).ToArray(),
+            recipients.Select(x => x.Customer?.Email).ToArray());
+        customerRepository.Verify(x => x.GetByIdAsync(It.IsAny<string>()), Times.Never);
+        //three batches, each read once by identifier and once by e-mail
+        customerRepository.Verify(
+            x => x.ToListAsync(It.IsAny<IQueryable<Customer>>(), It.IsAny<CancellationToken>()), Times.Exactly(6));
+    }
+
+    private List<CampaignRecipient> SetupRecipients()
+    {
+        _languageServiceMock.Setup(x => x.GetLanguageById(It.IsAny<string>())).ReturnsAsync(new Language());
+        _storeServiceMock.Setup(x => x.GetStoreById(It.IsAny<string>())).ReturnsAsync(new Store());
+        var recipients = new List<CampaignRecipient>();
+        _campaignMessageRendererMock.Setup(x => x.Render(It.IsAny<Campaign>(), It.IsAny<CampaignRecipient>()))
+            .Callback<Campaign, CampaignRecipient>((_, recipient) => recipients.Add(recipient))
+            .ReturnsAsync(new CampaignMessage("subject", "body"));
+        return recipients;
+    }
+
+    private Task<int> Send(List<NewsLetterSubscription> subscriptions)
+    {
+        return _campaignService.SendCampaign(new Campaign { StoreId = "1" }, new EmailAccount(), subscriptions,
+            new Currency(), TaxDisplayType.IncludingTax, new DomainHost { Url = "https://localhost/" });
+    }
 }

@@ -30,6 +30,9 @@ public class CampaignService(
     ICampaignMessageRenderer campaignMessageRenderer)
     : ICampaignService
 {
+    //how many recipients have their accounts read at once
+    private const int RecipientBatchSize = 500;
+
     /// <summary>
     ///     Inserts a campaign
     /// </summary>
@@ -249,15 +252,8 @@ public class CampaignService(
                     (await storeService.GetAllStores()).FirstOrDefault() ??
                     throw new GrandException("No store is configured to send the campaign from");
 
-        foreach (var subscription in subscriptions)
+        await foreach (var (subscription, customer) in WithCustomers(subscriptions))
         {
-            Customer? customer = null;
-
-            if (!string.IsNullOrEmpty(subscription.CustomerId))
-                customer = await customerRepository.GetByIdAsync(subscription.CustomerId);
-            if (subscription.Email != null)
-                customer ??= customerRepository.Table.FirstOrDefault(x => x.Email == subscription.Email.ToLowerInvariant());
-
             //ignore deleted or inactive customers when sending newsletter campaigns
             if (customer != null && (!customer.Active || customer.Deleted))
                 continue;
@@ -290,6 +286,48 @@ public class CampaignService(
         }
 
         return totalEmailsSent;
+    }
+
+    /// <summary>
+    ///     Pairs each subscription with the account it names, otherwise with an account of its e-mail; the accounts are
+    ///     read for a batch of subscriptions at once
+    /// </summary>
+    private async IAsyncEnumerable<(NewsLetterSubscription, Customer?)> WithCustomers(
+        IEnumerable<NewsLetterSubscription> subscriptions)
+    {
+        foreach (var batch in subscriptions.Chunk(RecipientBatchSize))
+        {
+            var ids = batch.Select(x => x.CustomerId).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList();
+            var idQuery = customerRepository.Table.Where(x => ids.Contains(x.Id));
+            var customersById = (await customerRepository.ToListAsync(idQuery)).ToDictionary(x => x.Id);
+
+            var emails = batch.Where(x => x.Email != null && !customersById.ContainsKey(x.CustomerId ?? ""))
+                .Select(x => x.Email.ToLowerInvariant()).Distinct().ToList();
+            var emailQuery = customerRepository.Table.Where(x => emails.Contains(x.Email!));
+            //the database may compare e-mails regardless of case
+            var customersByEmail = (await customerRepository.ToListAsync(emailQuery))
+                .ToLookup(x => x.Email!, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var subscription in batch)
+            {
+                if (!customersById.TryGetValue(subscription.CustomerId ?? "", out var customer) &&
+                    subscription.Email != null)
+                {
+                    var email = subscription.Email.ToLowerInvariant();
+                    var matches = customersByEmail[email].Take(2).ToList();
+                    if (matches.Count == 1)
+                        customer = matches[0];
+                    else if (matches.Count > 1)
+                    {
+                        //accounts of several stores can share an e-mail: the database picks, as for a single lookup
+                        var query = customerRepository.Table.Where(x => x.Email == email);
+                        customer = await customerRepository.FirstOrDefaultAsync(query);
+                    }
+                }
+
+                yield return (subscription, customer);
+            }
+        }
     }
 
     /// <summary>
