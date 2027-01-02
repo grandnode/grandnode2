@@ -11,7 +11,9 @@ public abstract class ResourceLockBase(TimeSpan? lease = null, TimeSpan? wait = 
     protected const string OwnerField = "Owner";
     protected const string ExpiresUtcTicksField = "ExpiresUtcTicks";
 
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
+    //the pause between two tries doubles from the first to the longest one
+    private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromMilliseconds(5);
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMilliseconds(50);
 
     private readonly TimeSpan _lease = lease ?? TimeSpan.FromSeconds(30);
     private readonly TimeSpan _wait = wait ?? TimeSpan.FromSeconds(10);
@@ -29,6 +31,7 @@ public abstract class ResourceLockBase(TimeSpan? lease = null, TimeSpan? wait = 
             //one order for every caller, so two callers wanting the same keys never wait on each other
             foreach (var key in keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
+                var delay = FirstRetryDelay;
                 while (!await TryInsert(key, owner, (DateTime.UtcNow + _lease).Ticks))
                 {
                     //a holder whose process died never lets go: once its lease ended, the key is tried again at once
@@ -38,7 +41,8 @@ public abstract class ResourceLockBase(TimeSpan? lease = null, TimeSpan? wait = 
                     if (DateTime.UtcNow >= deadline)
                         throw new ResourceLockTimeoutException(key);
 
-                    await Task.Delay(RetryDelay, cancellationToken);
+                    await Task.Delay(Spread(delay), cancellationToken);
+                    delay = delay * 2 < MaxRetryDelay ? delay * 2 : MaxRetryDelay;
                 }
 
                 taken.Add(key);
@@ -69,6 +73,15 @@ public abstract class ResourceLockBase(TimeSpan? lease = null, TimeSpan? wait = 
     ///     someone else
     /// </summary>
     protected abstract Task Delete(string key, string owner);
+
+    /// <summary>
+    ///     A random pause of half to one and a half of <paramref name="delay" />. Waiters that started together would
+    ///     otherwise try again together: one takes the key, and it then stands free until they all try again
+    /// </summary>
+    private static TimeSpan Spread(TimeSpan delay)
+    {
+        return delay * (0.5 + Random.Shared.NextDouble());
+    }
 
     private async Task Release(IEnumerable<string> keys, string owner)
     {

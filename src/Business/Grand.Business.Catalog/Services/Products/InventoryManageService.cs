@@ -215,14 +215,22 @@ public class InventoryManageService : IInventoryManageService
         if (quantityToChange == 0)
             return;
 
-        await using var _ = await _resourceLock.Acquire(ProductKeys(product, attributes));
+        var changedProducts = new HashSet<string>();
+        try
+        {
+            await using var _ = await _resourceLock.Acquire(ProductKeys(product, attributes));
 
-        //the passed product may come from a cache: only its id counts
-        var storedProduct = await _productRepository.GetByIdAsync(product.Id);
-        if (storedProduct == null)
-            return;
+            //the passed product may come from a cache: only its id counts
+            var storedProduct = await _productRepository.GetByIdAsync(product.Id);
+            if (storedProduct == null)
+                return;
 
-        await AdjustReservedCore(storedProduct, quantityToChange, attributes, warehouseId);
+            await AdjustReservedCore(storedProduct, quantityToChange, attributes, warehouseId, changedProducts);
+        }
+        finally
+        {
+            await AnnounceChanged(changedProducts);
+        }
     }
 
     public virtual async Task<bool> TryReserve(Product product, int quantity, IList<CustomAttribute> attributes,
@@ -230,14 +238,22 @@ public class InventoryManageService : IInventoryManageService
     {
         ArgumentNullException.ThrowIfNull(product);
 
-        await using var _ = await _resourceLock.Acquire(ProductKeys(product, attributes));
+        var changedProducts = new HashSet<string>();
+        try
+        {
+            await using var _ = await _resourceLock.Acquire(ProductKeys(product, attributes));
 
-        var storedProduct = await _productRepository.GetByIdAsync(product.Id);
-        if (storedProduct == null || !await IsAvailable(storedProduct, quantity, attributes, warehouseId))
-            return false;
+            var storedProduct = await _productRepository.GetByIdAsync(product.Id);
+            if (storedProduct == null || !await IsAvailable(storedProduct, quantity, attributes, warehouseId))
+                return false;
 
-        await AdjustReservedCore(storedProduct, -quantity, attributes, warehouseId);
-        return true;
+            await AdjustReservedCore(storedProduct, -quantity, attributes, warehouseId, changedProducts);
+            return true;
+        }
+        finally
+        {
+            await AnnounceChanged(changedProducts);
+        }
     }
 
     public virtual async Task CancelReservation(Product product, int quantity, IList<CustomAttribute> attributes,
@@ -248,21 +264,40 @@ public class InventoryManageService : IInventoryManageService
         if (quantity == 0)
             return;
 
-        await using var _ = await _resourceLock.Acquire(ProductKeys(product, attributes));
+        var changedProducts = new HashSet<string>();
+        try
+        {
+            await using var _ = await _resourceLock.Acquire(ProductKeys(product, attributes));
 
-        var storedProduct = await _productRepository.GetByIdAsync(product.Id);
-        if (storedProduct == null)
-            return;
+            var storedProduct = await _productRepository.GetByIdAsync(product.Id);
+            if (storedProduct == null)
+                return;
 
-        await AdjustReservedCore(storedProduct, quantity, attributes, warehouseId, true);
+            await AdjustReservedCore(storedProduct, quantity, attributes, warehouseId, changedProducts, true);
+        }
+        finally
+        {
+            await AnnounceChanged(changedProducts);
+        }
+    }
+
+    /// <summary>
+    ///     Clears the cached copies of the products a reservation wrote. Called once the stock lock is released: the
+    ///     clearing scans every cache key, and the next holder of the lock reads the product from the database
+    /// </summary>
+    private async Task AnnounceChanged(IEnumerable<string> productIds)
+    {
+        foreach (var productId in productIds)
+            await _mediator.Publish(new ProductChangedEvent(productId));
     }
 
     /// <summary>
     ///     Adjusts the reserved inventory of a product read under the lock; never takes the lock itself
     /// </summary>
+    /// <param name="changedProducts">Collects the ids of the products written, for <see cref="AnnounceChanged" /></param>
     /// <param name="restoreLowStock">The reservation is given back for an order that was never placed</param>
     private async Task AdjustReservedCore(Product product, int quantityToChange, IList<CustomAttribute>? attributes,
-        string? warehouseId, bool restoreLowStock = false)
+        string? warehouseId, ISet<string> changedProducts, bool restoreLowStock = false)
     {
         if (quantityToChange == 0)
             return;
@@ -270,6 +305,9 @@ public class InventoryManageService : IInventoryManageService
         if (product.ManageInventoryMethodId == ManageInventoryMethod.ManageStock)
         {
             var prevStockQuantity = _stockQuantityService.GetTotalStockQuantity(product, warehouseId: warehouseId);
+
+            //noted before the write, so it is announced also when a later step fails
+            changedProducts.Add(product.Id);
 
             //update stock quantity
             if (quantityToChange < 0)
@@ -282,7 +320,7 @@ public class InventoryManageService : IInventoryManageService
                 product.StockQuantity = product.ProductWarehouseInventory.Sum(x => x.StockQuantity);
                 product.ReservedQuantity = product.ProductWarehouseInventory.Sum(x => x.ReservedQuantity);
 
-                await UpdateStockProduct(product);
+                await SaveReservedStock(product);
             }
 
             //check if minimum quantity is reached
@@ -310,6 +348,8 @@ public class InventoryManageService : IInventoryManageService
             var combination = product.FindProductAttributeCombination(attributes);
             if (combination != null)
             {
+                changedProducts.Add(product.Id);
+
                 if (quantityToChange < 0)
                     await ReserveInventoryCombination(product, combination, quantityToChange, warehouseId);
                 else
@@ -329,7 +369,7 @@ public class InventoryManageService : IInventoryManageService
                         ManageInventoryMethodId: ManageInventoryMethod.ManageStock
                         or ManageInventoryMethod.ManageStockByAttributes
                     }) await AdjustReservedCore(p1, quantityToChange * item.Quantity, attributes, warehouseId,
-                    restoreLowStock);
+                    changedProducts, restoreLowStock);
             }
 
         //bundled products
@@ -341,7 +381,7 @@ public class InventoryManageService : IInventoryManageService
             var associatedProduct = await _productRepository.GetByIdAsync(attributeValue.AssociatedProductId);
             if (associatedProduct != null)
                 await AdjustReservedCore(associatedProduct, quantityToChange * attributeValue.Quantity, null,
-                    warehouseId, restoreLowStock);
+                    warehouseId, changedProducts, restoreLowStock);
         }
 
         //event notification
@@ -366,7 +406,7 @@ public class InventoryManageService : IInventoryManageService
         if (!product.UseMultipleWarehouses)
         {
             product.ReservedQuantity += qty;
-            await UpdateStockProduct(product);
+            await SaveReservedStock(product);
         }
         else
         {
@@ -380,8 +420,6 @@ public class InventoryManageService : IInventoryManageService
 
             await _productRepository.UpdateCollectionFieldItem(product.Id, x => x.ProductWarehouseInventory, z => z.Id == pwi.Id, pwi);
         }
-
-        await _mediator.Publish(new ProductChangedEvent(product.Id));
 
         //event notification
         await _mediator.EntityUpdated(product);
@@ -438,8 +476,6 @@ public class InventoryManageService : IInventoryManageService
                 UpdateBuilder<Product>.Create().Set(x => x.ReservedQuantity, product.ReservedQuantity));
         }
 
-        await _mediator.Publish(new ProductChangedEvent(product.Id));
-
         //event notification
         await _mediator.EntityUpdated(product);
     }
@@ -462,7 +498,7 @@ public class InventoryManageService : IInventoryManageService
         if (!product.UseMultipleWarehouses)
         {
             product.ReservedQuantity -= qty;
-            await UpdateStockProduct(product);
+            await SaveReservedStock(product);
         }
         else
         {
@@ -479,8 +515,6 @@ public class InventoryManageService : IInventoryManageService
 
             await _productRepository.UpdateCollectionFieldItem(product.Id, x => x.ProductWarehouseInventory, z => z.Id == pwi.Id, pwi);
         }
-
-        await _mediator.Publish(new ProductChangedEvent(product.Id));
 
         //event notification
         await _mediator.EntityUpdated(product);
@@ -527,8 +561,6 @@ public class InventoryManageService : IInventoryManageService
 
             await _productRepository.UpdateCollectionFieldItem(product.Id, x => x.ProductAttributeCombinations, z => z.Id == combination.Id, combination);
         }
-
-        await _mediator.Publish(new ProductChangedEvent(product.Id));
 
         //event notification
         await _mediator.EntityUpdated(product);
@@ -659,6 +691,34 @@ public class InventoryManageService : IInventoryManageService
     {
         ArgumentNullException.ThrowIfNull(product);
 
+        await WriteStockProduct(product);
+
+        await _mediator.Publish(new ProductChangedEvent(product.Id));
+
+        //event notification
+        if (mediator)
+            await _mediator.Publish(new UpdateStockEvent(product));
+
+        //event notification
+        await _mediator.EntityUpdated(product);
+    }
+
+    /// <summary>
+    ///     <see cref="UpdateStockProduct" /> for a reservation: the cache is cleared after the lock is released
+    /// </summary>
+    private async Task SaveReservedStock(Product product)
+    {
+        await WriteStockProduct(product);
+
+        //event notification
+        await _mediator.Publish(new UpdateStockEvent(product));
+
+        //event notification
+        await _mediator.EntityUpdated(product);
+    }
+
+    private async Task WriteStockProduct(Product product)
+    {
         if (product.ReservedQuantity < 0)
             product.ReservedQuantity = 0;
 
@@ -671,16 +731,6 @@ public class InventoryManageService : IInventoryManageService
                     (product.MinStockQuantity > 0 &&
                      product.MinStockQuantity >= product.StockQuantity - product.ReservedQuantity) ||
                     product.StockQuantity - product.ReservedQuantity <= 0));
-
-
-        await _mediator.Publish(new ProductChangedEvent(product.Id));
-
-        //event notification
-        if (mediator)
-            await _mediator.Publish(new UpdateStockEvent(product));
-
-        //event notification
-        await _mediator.EntityUpdated(product);
     }
 
     #endregion

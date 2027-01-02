@@ -45,8 +45,13 @@ public class InventoryManageServiceTests
         _mediatorMock = new Mock<IMediator>();
         _settings = new CatalogSettings();
         _stockQuantityService = new StockQuantityService();
-        _inventoryManageService = new InventoryManageService(_repository, _repositoryInventoryJournal,
-            _stockQuantityService, _mediatorMock.Object, _settings, new MongoResourceLockTest(),
+        _inventoryManageService = CreateService(new MongoResourceLockTest());
+    }
+
+    private InventoryManageService CreateService(IResourceLock resourceLock)
+    {
+        return new InventoryManageService(_repository, _repositoryInventoryJournal,
+            _stockQuantityService, _mediatorMock.Object, _settings, resourceLock,
             new StockSideEffects(_repository, new Mock<IOutOfStockSubscriptionService>().Object,
                 _mediatorMock.Object, _settings, new MongoResourceLockTest(), NullLogger<StockSideEffects>.Instance),
             StockTestFixture.Ledger(_repository, _repositoryInventoryJournal, mediator: _mediatorMock.Object),
@@ -525,5 +530,92 @@ public class InventoryManageServiceTests
         Assert.IsNotNull(product);
         Assert.AreEqual(10, product.ReservedQuantity);
         Assert.AreEqual(10, product.StockQuantity);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Reservation_AnnouncesTheProductOnceAfterTheLockIsReleased(bool multipleWarehouses)
+    {
+        var product = new Product {
+            ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 5,
+            UseMultipleWarehouses = multipleWarehouses
+        };
+        if (multipleWarehouses)
+            product.ProductWarehouseInventory.Add(new ProductWarehouseInventory
+                { WarehouseId = "w1", StockQuantity = 5 });
+        await _repository.InsertAsync(product);
+        var announced = new List<(string ProductId, bool Locked)>();
+        var service = CreateServiceRecordingAnnouncements(announced);
+
+        Assert.IsTrue(await service.TryReserve(product, 1, new List<CustomAttribute>(), "w1"));
+        await service.CancelReservation(product, 1, new List<CustomAttribute>(), "w1");
+        await service.AdjustReserved(product, -1, null, "w1");
+
+        CollectionAssert.AreEqual(new[] { (product.Id, false), (product.Id, false), (product.Id, false) }, announced);
+    }
+
+    [TestMethod]
+    public async Task TryReserve_Bundle_AnnouncesEveryWrittenProductAfterTheLockIsReleased()
+    {
+        var first = new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 5 };
+        var second = new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock, StockQuantity = 5 };
+        await _repository.InsertAsync(first);
+        await _repository.InsertAsync(second);
+        var bundle = new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStockByBundleProducts };
+        bundle.BundleProducts.Add(new BundleProduct { ProductId = first.Id, Quantity = 1 });
+        bundle.BundleProducts.Add(new BundleProduct { ProductId = second.Id, Quantity = 1 });
+        await _repository.InsertAsync(bundle);
+        var announced = new List<(string ProductId, bool Locked)>();
+        var service = CreateServiceRecordingAnnouncements(announced);
+
+        Assert.IsTrue(await service.TryReserve(bundle, 1, new List<CustomAttribute>(), ""));
+
+        CollectionAssert.AreEquivalent(new[] { (first.Id, false), (second.Id, false) }, announced);
+    }
+
+    [TestMethod]
+    public async Task TryReserve_NothingWritten_AnnouncesNothing()
+    {
+        var untracked = new Product { ManageInventoryMethodId = ManageInventoryMethod.DontManageStock };
+        var soldOut = new Product { ManageInventoryMethodId = ManageInventoryMethod.ManageStock };
+        await _repository.InsertAsync(untracked);
+        await _repository.InsertAsync(soldOut);
+        var announced = new List<(string ProductId, bool Locked)>();
+        var service = CreateServiceRecordingAnnouncements(announced);
+
+        Assert.IsTrue(await service.TryReserve(untracked, 1, new List<CustomAttribute>(), ""));
+        Assert.IsFalse(await service.TryReserve(soldOut, 1, new List<CustomAttribute>(), ""));
+
+        Assert.IsEmpty(announced);
+    }
+
+    private InventoryManageService CreateServiceRecordingAnnouncements(List<(string, bool)> announced)
+    {
+        var resourceLock = new ObservedLock(new MongoResourceLockTest());
+        _mediatorMock.Setup(m => m.Publish(It.IsAny<ProductChangedEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<ProductChangedEvent, CancellationToken>((e, _) =>
+                announced.Add((e.ProductId, resourceLock.Held)));
+        return CreateService(resourceLock);
+    }
+
+    private sealed class ObservedLock(IResourceLock inner) : IResourceLock, IAsyncDisposable
+    {
+        private IAsyncDisposable? _handle;
+
+        public bool Held => _handle != null;
+
+        public async Task<IAsyncDisposable> Acquire(IEnumerable<string> keys,
+            CancellationToken cancellationToken = default)
+        {
+            _handle = await inner.Acquire(keys, cancellationToken);
+            return this;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _handle!.DisposeAsync();
+            _handle = null;
+        }
     }
 }
