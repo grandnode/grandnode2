@@ -414,23 +414,30 @@ public class PictureService : IPictureService
         var pictureKey = string.Format(CacheKey.PICTURE_BY_ID, pictureId);
         return await _cacheBase.GetAsync(pictureKey, async () =>
         {
+            //everything but the binary, projected to an anonymous type: for new Picture { ... } the MongoDB driver
+            //builds and compiles a class map of the entity on every call, which costs far more than the read
             var query = _pictureRepository.Table
                 .Where(p => p.Id == pictureId)
-                .Select(p =>
-                    new Picture {
-                        Id = p.Id,
-                        AltAttribute = p.AltAttribute,
-                        IsNew = p.IsNew,
-                        MimeType = p.MimeType,
-                        SeoFilename = p.SeoFilename,
-                        TitleAttribute = p.TitleAttribute,
-                        Reference = p.Reference,
-                        ObjectId = p.ObjectId,
-                        Locales = p.Locales,
-                        Style = p.Style,
-                        ExtraField = p.ExtraField
-                    });
-            return await _pictureRepository.FirstOrDefaultAsync(query);
+                .Select(p => new {
+                    p.Id, p.AltAttribute, p.IsNew, p.MimeType, p.SeoFilename, p.TitleAttribute, p.Reference,
+                    p.ObjectId, p.Locales, p.Style, p.ExtraField
+                });
+            var picture = await _pictureRepository.FirstOrDefaultAsync(query);
+            return picture == null
+                ? null
+                : new Picture {
+                    Id = picture.Id,
+                    AltAttribute = picture.AltAttribute,
+                    IsNew = picture.IsNew,
+                    MimeType = picture.MimeType,
+                    SeoFilename = picture.SeoFilename,
+                    TitleAttribute = picture.TitleAttribute,
+                    Reference = picture.Reference,
+                    ObjectId = picture.ObjectId,
+                    Locales = picture.Locales ?? [],
+                    Style = picture.Style,
+                    ExtraField = picture.ExtraField
+                };
         });
     }
 
