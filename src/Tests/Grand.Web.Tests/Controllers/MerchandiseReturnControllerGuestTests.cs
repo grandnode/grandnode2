@@ -91,7 +91,7 @@ public class MerchandiseReturnControllerGuestTests
         _httpContext = new DefaultHttpContext {
             RequestServices = new ServiceCollection().AddSingleton(_provider).AddSingleton(customers.Object)
                 .AddSingleton(_orderSettings)
-                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig()))
+                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()))
                 .BuildServiceProvider()
         };
         Grant(_order1);
@@ -112,7 +112,7 @@ public class MerchandiseReturnControllerGuestTests
     {
         var accessor = new Mock<IHttpContextAccessor>();
         accessor.Setup(a => a.HttpContext).Returns(context);
-        return new GuestOrderGrantService(accessor.Object, _provider, new CookieOptionsFactory(new SecurityConfig()),
+        return new GuestOrderGrantService(accessor.Object, _provider, new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()),
             _orderSettings, _httpContext.RequestServices.GetRequiredService<ICustomerService>(), _groups.Object);
     }
 

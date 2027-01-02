@@ -67,7 +67,7 @@ public class SendGuestOrderLinkCommandHandlerTests
             .Returns(Task.CompletedTask);
 
         _grant = new GuestOrderGrantService(new Mock<IHttpContextAccessor>().Object, new EphemeralDataProtectionProvider(),
-            new CookieOptionsFactory(new SecurityConfig()), new OrderSettings(), customers.Object, _groups.Object);
+            new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()), new OrderSettings(), customers.Object, _groups.Object);
         _handler = new SendGuestOrderLinkCommandHandler(orders.Object, _grant, _messages.Object, cache.Object,
             NullLogger<SendGuestOrderLinkCommandHandler>.Instance);
     }

@@ -15,6 +15,7 @@ using Grand.Web.Common.View;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Razor;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -255,6 +256,12 @@ public static class ServiceCollectionExtensions
 
         //use session-based temp data provider
         if (appConfig.UseSessionStateTempDataProvider) mvcBuilder.AddSessionStateTempDataProvider();
+
+        //the cookie-based temp data provider follows the same Secure rule as the session cookie
+        services.Configure<CookieTempDataProviderOptions>(options =>
+            options.Cookie.SecurePolicy = securityConfig.CookieSecurePolicyAlways
+                ? CookieSecurePolicy.Always
+                : CookieSecurePolicy.SameAsRequest);
 
         //Add fluentValidation
         var typeSearcher = new TypeSearcher();

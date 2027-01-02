@@ -73,7 +73,7 @@ public class DownloadControllerMerchandiseReturnNoteGuestTests
                 .AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())
                 .AddSingleton(customers.Object)
                 .AddSingleton(_orderSettings)
-                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig()))
+                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()))
                 .BuildServiceProvider()
         };
         Grant(_order);
@@ -92,7 +92,7 @@ public class DownloadControllerMerchandiseReturnNoteGuestTests
         var services = _httpContext.RequestServices;
         return new GuestOrderGrantService(accessor.Object,
             services.GetRequiredService<IDataProtectionProvider>(),
-            new CookieOptionsFactory(new SecurityConfig()),
+            new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()),
             _orderSettings,
             services.GetRequiredService<ICustomerService>(),
             _groupService.Object);

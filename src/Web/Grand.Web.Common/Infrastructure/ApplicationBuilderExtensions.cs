@@ -265,11 +265,7 @@ public static class ApplicationBuilderExtensions
                 builder.AddFrameSrc().From("*");
                 builder.AddMediaSrc().From("*");
                 builder.AddImgSrc().From("*").Data();
-                //no page of the application embeds plugin content or changes its base address
-                builder.AddObjectSrc().Self();
-                builder.AddBaseUri().Self();
-                //scripts stay open: Vue compiles templates at runtime, and widgets and payment providers
-                //add inline scripts and load their own from other hosts
+                builder.AddObjectSrc().From("*");
                 builder.AddScriptSrc().From("*").UnsafeInline().UnsafeEval();
                 builder.AddStyleSrc().From("*").UnsafeEval().UnsafeInline();
             })

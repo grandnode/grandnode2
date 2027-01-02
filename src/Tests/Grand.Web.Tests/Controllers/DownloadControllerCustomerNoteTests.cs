@@ -50,7 +50,7 @@ public class DownloadControllerCustomerNoteTests
             new Mock<IOrderService>().Object, new Mock<IMerchandiseReturnService>().Object, context.Object,
             new Mock<IRequestTranslationService>().Object, new CustomerSettings(), groupService.Object,
             new GuestOrderGrantService(new Mock<IHttpContextAccessor>().Object, new EphemeralDataProtectionProvider(),
-                new CookieOptionsFactory(new SecurityConfig()), new OrderSettings(),
+                new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()), new OrderSettings(),
                 new Mock<ICustomerService>().Object, groupService.Object)) {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

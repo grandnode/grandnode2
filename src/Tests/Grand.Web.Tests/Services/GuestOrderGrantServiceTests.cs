@@ -50,7 +50,7 @@ public class GuestOrderGrantServiceTests
     {
         var accessor = new Mock<IHttpContextAccessor>();
         accessor.Setup(a => a.HttpContext).Returns(context ?? Context());
-        return new GuestOrderGrantService(accessor.Object, _provider, new CookieOptionsFactory(_securityConfig),
+        return new GuestOrderGrantService(accessor.Object, _provider, new CookieOptionsFactory(_securityConfig, new HttpContextAccessor()),
             new OrderSettings(), _customers.Object, _groups.Object);
     }
 

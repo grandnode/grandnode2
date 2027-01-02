@@ -120,7 +120,7 @@ public class MerchandiseReturnControllerWithdrawalTests
             new Mock<IDownloadService>().Object, new AddressSettings(), _orderSettings,
             new Mock<IMerchandiseReturnWorkflowService>().Object,
             new GuestOrderGrantService(httpContextAccessor.Object, new EphemeralDataProtectionProvider(),
-                new CookieOptionsFactory(new SecurityConfig()), _orderSettings,
+                new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()), _orderSettings,
                 new Mock<ICustomerService>().Object, groupService.Object),
             new Mock<ICountryService>().Object);
         _controller.ControllerContext = new ControllerContext { HttpContext = httpContext };

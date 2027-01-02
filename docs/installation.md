@@ -53,9 +53,6 @@ them on:
 Redirect `http` to `https` in the proxy. Where the application itself receives the plain HTTP requests, set
 `Security__UseHttpsRedirection=true`.
 
-Outside the Development environment the application logs a warning at startup while secure cookies, HSTS or the
-security headers are off. A store that is meant to be served over plain HTTP can ignore it.
-
 ## Running more than one instance
 
 Give every instance the connection string with the `ConnectionStrings:Mongodb` setting

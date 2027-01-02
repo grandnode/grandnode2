@@ -79,13 +79,13 @@ public class MerchandiseReturnControllerTests
             _orders.Object, context.Object, groupService.Object, translation.Object, _mediator.Object,
             _labels.Object, _downloads.Object, new AddressSettings(), _orderSettings, _workflow.Object,
             new GuestOrderGrantService(new Mock<IHttpContextAccessor>().Object, new EphemeralDataProtectionProvider(),
-                new CookieOptionsFactory(new SecurityConfig()), _orderSettings,
+                new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()), _orderSettings,
                 new Mock<ICustomerService>().Object, groupService.Object),
             new Mock<ICountryService>().Object);
 
         var httpContext = new DefaultHttpContext {
             RequestServices = new ServiceCollection()
-                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig()))
+                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()))
                 .BuildServiceProvider()
         };
         _controller.ControllerContext = new ControllerContext { HttpContext = httpContext };

@@ -6,7 +6,8 @@ namespace Grand.Web.Common.Security.Authentication;
 /// <summary>
 /// Factory for creating secure cookie options
 /// </summary>
-public class CookieOptionsFactory(SecurityConfig securityConfig) : ICookieOptionsFactory
+public class CookieOptionsFactory(SecurityConfig securityConfig, IHttpContextAccessor httpContextAccessor)
+    : ICookieOptionsFactory
 {
     public string? CookiePrefix => securityConfig.CookiePrefix;
 
@@ -22,7 +23,8 @@ public class CookieOptionsFactory(SecurityConfig securityConfig) : ICookieOption
         var options = new CookieOptions {
             HttpOnly = true,
             Expires = cookieExpiresDate,
-            Secure = securityConfig.CookieSecurePolicyAlways,
+            //the same rule as the authentication and session cookies: Secure whenever the request is HTTPS
+            Secure = securityConfig.CookieSecurePolicyAlways || httpContextAccessor.HttpContext?.Request.IsHttps == true,
             SameSite = securityConfig.CookieSameSite,
         };
 

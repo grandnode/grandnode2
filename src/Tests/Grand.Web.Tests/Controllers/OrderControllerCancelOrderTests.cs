@@ -56,7 +56,7 @@ public class OrderControllerCancelOrderTests
         var accessor = new Mock<IHttpContextAccessor>();
         accessor.Setup(a => a.HttpContext).Returns(new DefaultHttpContext());
         var guestOrderGrantService = new GuestOrderGrantService(accessor.Object, new EphemeralDataProtectionProvider(),
-            new CookieOptionsFactory(new SecurityConfig()), orderSettings, new Mock<ICustomerService>().Object,
+            new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()), orderSettings, new Mock<ICustomerService>().Object,
             groupService.Object);
         var controller = new OrderController(orders.Object, context.Object, new Mock<IPaymentService>().Object,
             new Mock<IPaymentTransactionService>().Object, new Mock<IRequestTranslationService>().Object,
