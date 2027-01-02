@@ -6,6 +6,7 @@ using Grand.Domain;
 using Grand.Domain.Catalog;
 using Grand.Domain.Customers;
 using Grand.Domain.Vendors;
+using Grand.Web.AdminShared.Interfaces;
 using Grand.Web.AdminShared.Models.Customers;
 using Grand.Web.AdminShared.Services;
 using Grand.Web.Common.Localization;
@@ -24,6 +25,7 @@ public class CustomerProductViewModelServiceTests
     private Mock<IStoreService> _storeServiceMock;
     private Mock<IVendorService> _vendorServiceMock;
     private Mock<IEnumTranslationService> _enumTranslationServiceMock;
+    private Mock<IAdminDataScope<Product>> _productScopeMock;
     private CustomerProductViewModelService _customerProductViewModelService;
 
     public CustomerProductViewModelServiceTests()
@@ -35,6 +37,8 @@ public class CustomerProductViewModelServiceTests
         _enumTranslationServiceMock = new Mock<IEnumTranslationService>();
         var translationServiceMock = new Mock<IRequestTranslationService>();
         translationServiceMock.Setup(t => t.GetResource(It.IsAny<string>())).Returns<string>(k => k);
+        _productScopeMock = new Mock<IAdminDataScope<Product>>();
+        _productScopeMock.Setup(s => s.CanView(It.IsAny<Product>())).ReturnsAsync(true);
 
         _customerProductViewModelService = new CustomerProductViewModelService(
             _customerProductServiceMock.Object,
@@ -42,7 +46,26 @@ public class CustomerProductViewModelServiceTests
             _storeServiceMock.Object,
             _vendorServiceMock.Object,
             translationServiceMock.Object,
-            _enumTranslationServiceMock.Object);
+            _enumTranslationServiceMock.Object,
+            _productScopeMock.Object);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task InsertCustomerAddProductModel_ProductOutsideTheScope_IsNotAdded(bool personalized)
+    {
+        var product = new Product { Id = "p1", Price = 5 };
+        _productServiceMock.Setup(p => p.GetProductById("p1", false)).ReturnsAsync(product);
+        _productScopeMock.Setup(s => s.CanView(product)).ReturnsAsync(false);
+
+        await _customerProductViewModelService.InsertCustomerAddProductModel("c1", personalized,
+            new CustomerModel.AddProductModel { SelectedProductIds = ["p1"] });
+
+        _customerProductServiceMock.Verify(
+            c => c.InsertCustomerProduct(It.IsAny<CustomerProduct>()), Times.Never);
+        _customerProductServiceMock.Verify(
+            c => c.InsertCustomerProductPrice(It.IsAny<CustomerProductPrice>()), Times.Never);
     }
 
     [TestMethod]

@@ -3,6 +3,7 @@ using Grand.Business.Core.Interfaces.Marketing.Customers;
 using Grand.Domain.Customers;
 using Grand.Web.AdminShared.Controllers;
 using Grand.Web.AdminShared.Interfaces;
+using Grand.Web.AdminShared.Models.Catalog;
 using Grand.Web.AdminShared.Models.Customers;
 using Grand.Web.Common.DataSource;
 using Microsoft.AspNetCore.Mvc;
@@ -141,6 +142,35 @@ public class BaseCustomerProductControllerTests
 
         Assert.IsInstanceOfType(result, typeof(JsonResult));
         CustomerProductViewModelServiceMock.Verify(v => v.PreparePersonalizedProducts("c1", 1, 10), Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(" ")]
+    [DataRow("store-2")]
+    public async Task ProductAddPopupList_StoreScope_SearchesTheOwnStoreOnly(string? requestedStoreId)
+    {
+        ScopeMock.Setup(s => s.DefaultStoreId).Returns("store-1");
+        var model = new CustomerModel.AddProductModel { SearchStoreId = requestedStoreId };
+        CustomerProductViewModelServiceMock.Setup(v => v.PrepareProductModel(model, 1, 10))
+            .ReturnsAsync((new List<ProductModel>(), 0));
+
+        await Controller.ProductAddPopupList(new DataSourceRequest { Page = 1, PageSize = 10 }, model);
+
+        CustomerProductViewModelServiceMock.Verify(v => v.PrepareProductModel(
+            It.Is<CustomerModel.AddProductModel>(m => m.SearchStoreId == "store-1"), 1, 10), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ProductAddPopupList_GlobalScope_KeepsTheChosenStore()
+    {
+        var model = new CustomerModel.AddProductModel { SearchStoreId = "store-2" };
+        CustomerProductViewModelServiceMock.Setup(v => v.PrepareProductModel(model, 1, 10))
+            .ReturnsAsync((new List<ProductModel>(), 0));
+
+        await Controller.ProductAddPopupList(new DataSourceRequest { Page = 1, PageSize = 10 }, model);
+
+        Assert.AreEqual("store-2", model.SearchStoreId);
     }
 
     /// <summary>Admin has no store of its own, but a sales manager still sees only their own customers</summary>
