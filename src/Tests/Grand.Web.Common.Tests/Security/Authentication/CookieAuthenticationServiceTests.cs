@@ -45,7 +45,7 @@ public class CookieAuthenticationServiceTests
             CookieClaimsIssuer = "grandnode",
             CookiePrefix = ".Grand."
         };
-        _cookieOptionsFactory = new CookieOptionsFactory(_config);
+        _cookieOptionsFactory = new CookieOptionsFactory(_config, new HttpContextAccessor());
         _oidcSessionService = new Mock<IOidcSessionService>();
         _signInPolicy = new Mock<IExternalSignInPolicy>();
         _linkService = new Mock<IOidcLinkService>();

@@ -67,12 +67,12 @@ public class DownloadControllerMerchandiseReturnNoteTests
             returns.Object, context.Object, new Mock<IRequestTranslationService>().Object, new CustomerSettings(),
             _groupService.Object,
             new GuestOrderGrantService(new Mock<IHttpContextAccessor>().Object, new EphemeralDataProtectionProvider(),
-                new CookieOptionsFactory(new SecurityConfig()), new OrderSettings(),
+                new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()), new OrderSettings(),
                 new Mock<ICustomerService>().Object, _groupService.Object)) {
             ControllerContext = new ControllerContext {
                 HttpContext = new DefaultHttpContext {
                     RequestServices = new ServiceCollection()
-                        .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig()))
+                        .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()))
                         .BuildServiceProvider()
                 }
             }

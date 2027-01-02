@@ -60,7 +60,7 @@ public class OrderControllerWithdrawApprovalTests
         var accessor = new Mock<IHttpContextAccessor>();
         accessor.Setup(a => a.HttpContext).Returns(httpContext);
         var guestOrderGrantService = new GuestOrderGrantService(accessor.Object, new EphemeralDataProtectionProvider(),
-            new CookieOptionsFactory(new SecurityConfig()), orderSettings, customers.Object, groupService.Object);
+            new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()), orderSettings, customers.Object, groupService.Object);
 
         _controller = new OrderController(_orders.Object, context.Object, new Mock<IPaymentService>().Object,
             new Mock<IPaymentTransactionService>().Object, _translation.Object, groupService.Object, _mediator.Object,
@@ -73,7 +73,7 @@ public class OrderControllerWithdrawApprovalTests
         //the grant machinery the order access checks fall through to
         httpContext.RequestServices = new ServiceCollection()
             .AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())
-            .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig()))
+            .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()))
             .AddSingleton(orderSettings)
             .AddSingleton(customers.Object)
             .AddSingleton(loggerFactory.Object)

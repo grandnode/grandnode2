@@ -110,7 +110,7 @@ public class DownloadControllerOrderGuestTests
                 .AddSingleton(customers.Object)
                 .AddSingleton(groups.Object)
                 .AddSingleton(orderSettings)
-                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig()))
+                .AddSingleton<ICookieOptionsFactory>(new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()))
                 .BuildServiceProvider()
         };
         var granting = new DefaultHttpContext { RequestServices = _httpContext.RequestServices };
@@ -134,7 +134,7 @@ public class DownloadControllerOrderGuestTests
         var services = _httpContext.RequestServices;
         return new GuestOrderGrantService(accessor.Object,
             services.GetRequiredService<IDataProtectionProvider>(),
-            new CookieOptionsFactory(new SecurityConfig()),
+            new CookieOptionsFactory(new SecurityConfig(), new HttpContextAccessor()),
             services.GetRequiredService<OrderSettings>(),
             services.GetRequiredService<ICustomerService>(),
             services.GetRequiredService<IGroupService>());

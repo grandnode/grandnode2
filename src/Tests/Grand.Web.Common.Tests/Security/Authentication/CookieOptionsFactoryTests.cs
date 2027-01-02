@@ -17,7 +17,7 @@ public class CookieOptionsFactoryTests
             CookieAuthExpires = 24,
             CookieSecurePolicyAlways = true,
         };
-        _cookieOptionsFactory = new CookieOptionsFactory(_securityConfig);
+        _cookieOptionsFactory = new CookieOptionsFactory(_securityConfig, new HttpContextAccessor());
     }
 
     [TestMethod]
@@ -59,7 +59,7 @@ public class CookieOptionsFactoryTests
     {
         // Arrange
         _securityConfig.CookieSecurePolicyAlways = true;
-        var factory = new CookieOptionsFactory(_securityConfig);
+        var factory = new CookieOptionsFactory(_securityConfig, new HttpContextAccessor());
 
         // Act
         var options = factory.Create();
@@ -73,7 +73,7 @@ public class CookieOptionsFactoryTests
     {
         // Arrange
         _securityConfig.CookieSecurePolicyAlways = false;
-        var factory = new CookieOptionsFactory(_securityConfig);
+        var factory = new CookieOptionsFactory(_securityConfig, new HttpContextAccessor());
 
         // Act
         var options = factory.Create();
@@ -87,12 +87,25 @@ public class CookieOptionsFactoryTests
     {
         // Arrange
         _securityConfig.CookieSameSite = SameSiteMode.Strict;
-        var factory = new CookieOptionsFactory(_securityConfig);
+        var factory = new CookieOptionsFactory(_securityConfig, new HttpContextAccessor());
 
         // Act
         var options = factory.Create();
 
         // Assert
         Assert.AreEqual(SameSiteMode.Strict, options.SameSite);
+    }
+
+    [TestMethod]
+    [DataRow("https", true)]
+    [DataRow("http", false)]
+    public void Create_WhenSecureIsNotForced_FollowsTheRequest(string scheme, bool secure)
+    {
+        _securityConfig.CookieSecurePolicyAlways = false;
+        var context = new DefaultHttpContext();
+        context.Request.Scheme = scheme;
+        var factory = new CookieOptionsFactory(_securityConfig, new HttpContextAccessor { HttpContext = context });
+
+        Assert.AreEqual(secure, factory.Create().Secure);
     }
 }

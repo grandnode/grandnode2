@@ -28,6 +28,31 @@ To run a specific stable version, pull its tag, where `x.xx` is a GrandNode rele
 docker pull grandnode/grandnode2:x.xx
 ```
 
+### Serving the store over HTTPS
+
+The image listens on plain HTTP, and the settings that depend on HTTPS are off, so that the command above works
+without a certificate. On a server, terminate TLS in a proxy or load balancer in front of the application and turn
+them on:
+
+```bash
+-e Security__UseForwardedHeaders=true \
+-e Security__ForwardedHeadersKnownNetworks__0=10.0.0.0/8 \
+-e Security__CookieSecurePolicyAlways=true \
+-e Security__UseDefaultSecurityHeaders=true
+```
+
+* `UseForwardedHeaders` tells the application that the visitor uses `https`, see
+  [Behind a load balancer](#behind-a-load-balancer) for the address or network to list. Set it up first: with
+  `CookieSecurePolicyAlways` on, pages with forms fail when the application sees a request as plain `http`.
+* `CookieSecurePolicyAlways` marks every cookie `Secure`, so signing in and the cart no longer work over plain HTTP.
+  Without it a cookie is marked `Secure` only when the application sees its request as `https`.
+* `UseDefaultSecurityHeaders` adds `Strict-Transport-Security` (one year, subdomains included), a content security
+  policy that upgrades `http` resources to `https`, and the other headers listed in `App_Data/appsettings.json`.
+  Browsers remember `Strict-Transport-Security`, so turn it on once the site and its subdomains all work over HTTPS.
+
+Redirect `http` to `https` in the proxy. Where the application itself receives the plain HTTP requests, set
+`Security__UseHttpsRedirection=true`.
+
 ## Running more than one instance
 
 Give every instance the connection string with the `ConnectionStrings:Mongodb` setting
@@ -238,7 +263,8 @@ the application. The application has its own limits: `Application:MaxRequestBody
 32 MB, raise the nginx value too.
 
 Pass the original `Host` header: the application matches it against the store's *Hosts* and does not apply
-`X-Forwarded-Host`. Add TLS (for example with certbot) so the store is served over `https`.
+`X-Forwarded-Host`. Add TLS (for example with certbot) so the store is served over `https`, then turn on the settings
+of [Serving the store over HTTPS](#serving-the-store-over-https).
 
 The forwarded headers are not applied until the database is configured, so an installation through nginx saves the
 address of the store as `http://`, also when you open `/install` over `https`. After the installation, restart the
