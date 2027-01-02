@@ -894,6 +894,9 @@ public class DiscountServiceTests
         var valid = await _discountValidationService.ValidateDiscount(discount, customer, new Store(),
             new Currency { CurrencyCode = "USD" });
         await InsertUsage(discount.Id, customer.Id);
+        //a use is recorded by the discount service, which publishes this event
+        await new DiscountCacheEventHandler(_cacheBase).Handle(
+            new EntityInserted<DiscountUsageHistory>(new DiscountUsageHistory()), CancellationToken.None);
         var used = await _discountValidationService.ValidateDiscount(discount, customer, new Store(),
             new Currency { CurrencyCode = "USD" });
         //Assert
