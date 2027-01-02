@@ -261,6 +261,18 @@ public class PluginManagerTests
     }
 
     [TestMethod]
+    public void Load_ShadowCopyOff_CreatesNoShadowCopyFolder()
+    {
+        _fixture.AddPlugin("ReadOnly", "Manager.ReadOnly", "Manager.ReadOnly",
+            "public class ReadOnlyPlugin : BasePlugin { }");
+
+        Load("Manager.ReadOnly");
+
+        Assert.IsTrue(Plugin("Manager.ReadOnly").IsActive);
+        Assert.IsFalse(Directory.Exists(Path.Combine(_fixture.PluginsFolder, "bin")));
+    }
+
+    [TestMethod]
     public void Load_SecondFolderOfAnInstalledSystemName_IsNotInstalledAndDoesNotStopTheApplication()
     {
         _fixture.AddPlugin("A", "Manager.TwiceA", "Manager.Twice", "public class TwiceA : BasePlugin { }");
@@ -285,7 +297,7 @@ public class PluginManagerTests
         Load(logs: logs);
 
         Assert.IsTrue(logs.Entries.Any(x =>
-            x.Category == "PluginManager" && x.Message.Contains("Creating shadow copy folder")));
+            x.Category == "PluginManager" && x.Message.Contains("Querying the plugin folders")));
     }
 
     [TestMethod]
